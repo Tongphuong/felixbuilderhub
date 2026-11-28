@@ -374,13 +374,16 @@
   .rh__hw-step-text { font-size: 17px; }
   .rh__cal-title { font-size: 24px; }
   .rh__cal-today { font-size: 16px; }
+  .rh__col-b { gap: 24px; }
+}
+/* the picture's laptop calendar: 12 doors a row with the count in the header (only where the column is wide enough) */
+@media (min-width: 1200px) {
   .rh__cal-today::after { content: attr(data-count); }
   .rh__doors { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
   .rh__door { height: 42px; }
   .rh__cal-count { display: none; }
   .rh__cal-note { order: 5; }
   .rh__cal-next { order: 6; }
-  .rh__col-b { gap: 24px; }
 }
 @media (min-width: 1024px) {
   .rh .rh__board-col .reading-home__rank-empty { color: inherit; }

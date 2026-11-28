@@ -55,7 +55,7 @@ test('the library page ships its own copy of the switch (it is a standalone Work
 
 test('AC5: only the kid screens load the season switch; the parent page, main site and layout never do', () => {
   const read = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-  for (const p of ['src/scripts/read2lead-child-home.ts', 'src/scripts/read2lead-homework.ts', 'src/scripts/read2lead-companion.ts', 'src/scripts/read2lead-stars.ts']) assert.match(read(p), /import '\.\/r2l-season';/, p);
+  for (const p of ['src/scripts/read2lead-child-home.ts', 'src/scripts/read2lead-homework.ts', 'src/scripts/read2lead-companion.ts', 'src/scripts/read2lead-stars.ts']) assert.match(read(p), /import '\.\/r2l-season';|import\('\.\/r2l-season'\)/, p);
   for (const p of ['src/layouts/BaseLayout.astro', 'src/pages/ho-so/ho-so.ts', 'src/pages/ho-so/ho-so-parent-view.ts', 'src/pages/ho-so/index.astro', 'src/pages/index.astro']) {
     if (!fs.existsSync(new URL('../' + p, import.meta.url))) continue;
     assert.doesNotMatch(read(p), /r2l-season/, p + ' must not load the season look');
