@@ -75,6 +75,33 @@
         </div>
       </div>
 
+      <!-- One Story a Day video homework (R2L-XMAS-OSAD): pick level -> month ->
+           story and how the child answers (dub | retell). Titles come from the
+           private catalogue via /api/admin/osad-catalogue; nothing here holds
+           story text. "Thêm bài video" pushes an osad_video task into the same
+           task list above. -->
+      <div class="rounded-lg border border-cream-dim/20 bg-navy-950/50 p-3" id="homework-osad-box">
+        <p class="mb-2 text-sm font-medium text-cream-muted">🎬 Truyện One Story a Day (con xem video rồi quay lại)</p>
+        <div class="grid gap-2 sm:grid-cols-3">
+          <select id="homework-osad-level" aria-label="Cấp độ" class="fx-field rounded-lg border border-cream-dim/30 bg-navy-950 px-2 py-2 text-sm text-cream focus:border-accent focus:outline-none"></select>
+          <select id="homework-osad-month" aria-label="Tháng" class="fx-field rounded-lg border border-cream-dim/30 bg-navy-950 px-2 py-2 text-sm text-cream focus:border-accent focus:outline-none"></select>
+          <select id="homework-osad-story" aria-label="Truyện" class="fx-field rounded-lg border border-cream-dim/30 bg-navy-950 px-2 py-2 text-sm text-cream focus:border-accent focus:outline-none"></select>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-4 text-sm text-cream-muted" role="radiogroup" aria-label="Cách làm bài">
+          <label class="flex items-center gap-2"><input type="radio" name="homework-osad-mode" value="retell" checked /> Kể lại truyện</label>
+          <label class="flex items-center gap-2"><input type="radio" name="homework-osad-mode" value="dub" /> Lồng tiếng</label>
+          <label class="flex items-center gap-2">Hạn nộp <input type="date" id="homework-osad-due" class="fx-field rounded-lg border border-cream-dim/30 bg-navy-950 px-2 py-1 text-sm text-cream focus:border-accent focus:outline-none" /></label>
+        </div>
+        <button
+          type="button"
+          id="homework-osad-add-btn"
+          class="mt-2 rounded-lg border border-cream-dim/30 px-3 py-2 text-xs font-medium text-cream transition hover:border-accent hover:text-accent"
+        >
+          + Thêm bài video
+        </button>
+        <p id="homework-osad-status" class="mt-1 hidden text-xs font-medium text-accent" role="status" aria-live="polite"></p>
+      </div>
+
       <div>
         <label class="mb-1 block text-sm font-medium text-cream-muted">Ảnh bài tập (tuỳ chọn)</label>
         <input type="file" id="homework-photo-input" accept="image/jpeg,image/png,image/webp" class="hidden" />

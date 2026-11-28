@@ -5,6 +5,7 @@ import {
   normalizeCode,
   json,
 } from '../../_classes.js';
+import { osadStoryKeysForTasks } from '../../../../lib/read2lead/osad-homework.mjs';
 import { validateHomeworkInput, validateHomeworkTasksInput, buildHomeworkRecord } from '../../../_homework.js';
 
 // Accepts BOTH the NEW schema v3 payload shape ({ tasks: [...] }) and the
@@ -27,8 +28,17 @@ export async function onRequestPost(context) {
     const klass = findClass(store, params.id);
     if (!klass) return json({ ok: false, error: 'class_not_found' }, 404);
 
+    // osad_video tasks must name a story that exists in the private catalogue.
+    let osadStoryKeys = null;
+    if (Array.isArray(body.tasks)) {
+      const osad = await osadStoryKeysForTasks(env, body.tasks);
+      if (!osad.ok) return json({ ok: false, error: 'validation_failed', error_vi: osad.error_vi }, 400);
+      osadStoryKeys = osad.keys;
+    }
+
     const validation = Array.isArray(body.tasks)
       ? validateHomeworkTasksInput({
+          osadStoryKeys,
           tasks: body.tasks,
           note_vi: body.note_vi,
           photo: body.photo,

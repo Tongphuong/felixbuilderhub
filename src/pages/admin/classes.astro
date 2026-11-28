@@ -60,6 +60,12 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
             <div id="preset-editor" class="mt-4 grid gap-5 xl:grid-cols-2"></div>
           </details>
 
+          <details id="osad-submissions" class="mt-4 rounded-lg border border-cream-dim/20 bg-navy-900/70 p-4">
+            <summary class="cursor-pointer font-semibold text-cream">🎬 Bài nộp video (One Story a Day)</summary>
+            <p id="osad-submissions-status" class="mt-3 text-xs text-cream-dim" role="status" aria-live="polite"></p>
+            <div id="osad-submissions-list" class="mt-3 space-y-3"></div>
+          </details>
+
           <div id="class-board" class="mt-5 grid gap-4 xl:grid-cols-2"></div>
         </div>
       </section>
@@ -97,6 +103,12 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
       use_photo?: boolean; columns?: { id: string; label_en?: string; options?: string[] }[];
       sentences_required?: number; anchors?: string[];
       cards?: { id: string; question_en?: string; stem?: { text_en: string } }[];
+      story_key?: string; mode?: string; due_date?: string;
+    };
+    type OsadStory = { key: string; level: number; month: string; num: number; title: string };
+    type OsadSubmission = {
+      code: string; student_name?: string; id: string; story_key: string; title: string;
+      mode: string; submitted_at: string; size?: number;
     };
     type HomeworkPhoto = { r2_key: string };
     type Homework = {
@@ -557,6 +569,7 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
         hwTasksState = Array.isArray(hw?.tasks) ? hw.tasks.map(hwCloneTask) : [];
         renderTaskList();
         hwPhotoPrefill(hw?.photo || null, klass.id);
+        void osadInitPicker();
         modal.showModal();
         return;
       }
@@ -684,7 +697,138 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
       build: { emoji: '🧩', label: 'Ghép câu' },
       picture: { emoji: '🖼️', label: 'Tả ảnh' },
       qa: { emoji: '❓', label: 'Hỏi đáp' },
+      osad_video: { emoji: '🎬', label: 'Truyện video' },
     };
+
+    // --- One Story a Day video homework (R2L-XMAS-OSAD) -------------------
+    // Titles come from the private catalogue (/api/admin/osad-catalogue); this
+    // page never holds story text. Loaded once, on first need.
+    const OSAD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    let osadStories: OsadStory[] | null = null;
+    let osadStoriesPromise: Promise<OsadStory[]> | null = null;
+
+    function loadOsadStories(): Promise<OsadStory[]> {
+      if (osadStories) return Promise.resolve(osadStories);
+      if (!osadStoriesPromise) {
+        osadStoriesPromise = fetch('/api/admin/osad-catalogue')
+          .then(async (res) => {
+            const result = await res.json();
+            if (!res.ok || !result.ok) throw new Error(result.error_vi || result.message || 'Không tải được thư viện truyện');
+            osadStories = result.stories as OsadStory[];
+            return osadStories;
+          })
+          .catch((err) => { osadStoriesPromise = null; throw err; });
+      }
+      return osadStoriesPromise;
+    }
+
+    function osadStatus(text: string) {
+      const el = document.getElementById('homework-osad-status');
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle('hidden', !text);
+    }
+
+    function osadFillSelect(select: HTMLSelectElement, options: { value: string; label: string }[], placeholder: string) {
+      select.replaceChildren();
+      const first = document.createElement('option');
+      first.value = '';
+      first.textContent = placeholder;
+      select.appendChild(first);
+      for (const opt of options) {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        select.appendChild(o);
+      }
+    }
+
+    // level -> month -> story, each step narrowing the next.
+    function osadRefreshPicker(from: 'level' | 'month' | 'init') {
+      const stories = osadStories || [];
+      const levelSel = document.getElementById('homework-osad-level') as HTMLSelectElement;
+      const monthSel = document.getElementById('homework-osad-month') as HTMLSelectElement;
+      const storySel = document.getElementById('homework-osad-story') as HTMLSelectElement;
+      if (from === 'init') {
+        const levels = [...new Set(stories.map((s) => s.level))].sort((a, b) => a - b);
+        osadFillSelect(levelSel, levels.map((l) => ({ value: String(l), label: `Cấp ${l}` })), 'Cấp độ');
+      }
+      if (from === 'init' || from === 'level') {
+        const level = Number(levelSel.value);
+        const months = [...new Set(stories.filter((s) => s.level === level).map((s) => s.month))]
+          .sort((a, b) => OSAD_MONTHS.indexOf(a) - OSAD_MONTHS.indexOf(b));
+        osadFillSelect(monthSel, months.map((m) => ({ value: m, label: m })), 'Tháng');
+      }
+      const level = Number(levelSel.value);
+      const month = monthSel.value;
+      const list = stories.filter((s) => s.level === level && s.month === month).sort((a, b) => a.num - b.num);
+      osadFillSelect(storySel, list.map((s) => ({ value: s.key, label: `${s.num}. ${s.title}` })), 'Truyện');
+    }
+
+    async function osadInitPicker() {
+      try {
+        osadStatus('Đang tải thư viện truyện...');
+        await loadOsadStories();
+        osadRefreshPicker('init');
+        osadStatus('');
+      } catch (err) {
+        osadStatus('⚠ ' + (err as Error).message);
+      }
+    }
+    // Per-class list of the children's submitted recordings, with playback.
+    // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
+    async function loadOsadSubmissions() {
+      const klass = currentClass();
+      const statusEl = document.getElementById('osad-submissions-status') as HTMLElement;
+      const listEl = document.getElementById('osad-submissions-list') as HTMLElement;
+      listEl.replaceChildren();
+      if (!klass) { statusEl.textContent = ''; return; }
+      statusEl.textContent = 'Đang tải bài nộp...';
+      try {
+        const res = await fetch(`/api/admin/classes/${encodeURIComponent(klass.id)}/osad-submissions`);
+        const result = await res.json();
+        if (!res.ok || !result.ok) throw new Error(result.error_vi || result.message || 'Không tải được bài nộp');
+        const rows = (result.submissions || []) as OsadSubmission[];
+        statusEl.textContent = rows.length ? `${rows.length} bài nộp` : 'Chưa có bài nộp nào.';
+        for (const row of rows) {
+          const card = document.createElement('div');
+          card.className = 'rounded-lg border border-cream-dim/15 bg-navy-950/70 p-3';
+          const head = document.createElement('p');
+          head.className = 'text-sm text-cream';
+          head.textContent = `${row.student_name || row.code} · ${row.title} · ${row.mode === 'dub' ? 'Lồng tiếng' : 'Kể lại'} · ${new Date(row.submitted_at).toLocaleString('vi-VN')}`;
+          const video = document.createElement('video');
+          video.controls = true;
+          video.playsInline = true;
+          video.preload = 'none';
+          video.className = 'mt-2 w-full max-w-md rounded-lg bg-black';
+          video.src = `/api/admin/classes/${encodeURIComponent(klass.id)}/osad-submissions?code=${encodeURIComponent(row.code)}&sub=${encodeURIComponent(row.id)}`;
+          card.append(head, video);
+          listEl.appendChild(card);
+        }
+      } catch (err) {
+        statusEl.textContent = '⚠ ' + (err as Error).message;
+      }
+    }
+    document.getElementById('osad-submissions')?.addEventListener('toggle', (event) => {
+      if ((event.target as HTMLDetailsElement).open) void loadOsadSubmissions();
+    });
+    document.getElementById('homework-osad-level')?.addEventListener('change', () => osadRefreshPicker('level'));
+    document.getElementById('homework-osad-month')?.addEventListener('change', () => osadRefreshPicker('month'));
+    document.getElementById('homework-osad-add-btn')?.addEventListener('click', () => {
+      const key = (document.getElementById('homework-osad-story') as HTMLSelectElement).value;
+      if (!key) { osadStatus('Thầy chọn cấp độ, tháng và truyện trước nhé.'); return; }
+      const mode = (document.querySelector('input[name="homework-osad-mode"]:checked') as HTMLInputElement | null)?.value || 'retell';
+      const due = (document.getElementById('homework-osad-due') as HTMLInputElement).value;
+      hwTasksState.push({
+        id: 'ov_' + Math.random().toString(36).slice(2, 12).padEnd(10, '0'),
+        type: 'osad_video',
+        story_key: key,
+        mode,
+        ...(due ? { due_date: due } : {}),
+      });
+      osadStatus('');
+      renderTaskList();
+    });
 
     function hwTaskId() {
       return 't' + Math.random().toString(36).slice(2, 9);
@@ -732,6 +876,10 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
         case 'qa': {
           const cards = task.cards || [];
           return `${cards.length} câu hỏi`;
+        }
+        case 'osad_video': {
+          const title = osadStories?.find((s) => s.key === task.story_key)?.title || task.story_key || '';
+          return `${title} · ${task.mode === 'dub' ? 'Lồng tiếng' : 'Kể lại'}${task.due_date ? ' · hạn ' + task.due_date : ''}`;
         }
         default:
           return '';
@@ -1025,6 +1173,7 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
       hwTasksState = [];
       renderTaskList();
       hwPhotoClear();
+      void osadInitPicker();
       modal.showModal();
     });
 

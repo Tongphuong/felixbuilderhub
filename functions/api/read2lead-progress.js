@@ -8,6 +8,7 @@ import { loadProgressState, PACKS_TO_NEXT_LEVEL, publicProgressState, spendUse }
 import { isV2PackSchemaVersion, packHasV2Schema } from './_read2lead-pack-schema.js';
 import { reconcileStrandedPack } from './_read2lead-reconcile-stranded.js';
 import { christmasView, isUnfinishedOriginalPack } from '../lib/read2lead/osad-listen.mjs';
+import { homeworkTodayFor, loadHomeworkAccount } from '../lib/read2lead/osad-homework.mjs';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -59,8 +60,17 @@ export async function onRequestGet(context) {
   // `context.now` is a test seam only (never a request value). `christmas` exists only 1 Dec - 1 Jan (Vietnam).
   const christmas = christmasView(codeData, { now: context.now });
 
+  // Homework card (R2L-XMAS-OSAD Lane H). Fail soft: any problem loading it must never break progress.
+  let homework_today = null;
+  try {
+    homework_today = homeworkTodayFor(await loadHomeworkAccount(env, code, codeData));
+  } catch {
+    homework_today = null;
+  }
+
   return json({
     ok: true,
+    homework_today,
     ...(isUnfinishedOriginalPack(codeData.progress?.current_pack) ? { original_pack_retired: true } : {}),
     ...(christmas ? { christmas } : {}),
     state,
