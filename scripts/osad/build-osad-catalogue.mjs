@@ -21,8 +21,8 @@
 // stories); --keys only chooses which story VIDEOS are in the plan.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const KEY_PATTERN = /^L[12]_[A-Z][a-z]{2}_\d{2}$/;
 export const CATALOGUE_R2_KEY = 'osad/catalogue/stories.json';
@@ -106,11 +106,22 @@ function parseArgs(argv) {
   return { positional, flags };
 }
 
-export async function main(argv, { log = console.log } = {}) {
+const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** The catalogue holds full story text and the repo is PUBLIC: never write it under the repo root. */
+export function isInsideRepo(outputPath, repoRoot = DEFAULT_REPO_ROOT) {
+  const rel = relative(resolve(repoRoot), resolve(outputPath));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+export async function main(argv, { log = console.log, repoRoot = DEFAULT_REPO_ROOT } = {}) {
   const { positional, flags } = parseArgs(argv);
   if (positional.length !== 2) throw new Error('usage: build-osad-catalogue.mjs <stories.json> <out-catalogue.json> [--upload --keys a,b --videos-dir DIR [--apply --bucket NAME]]');
   if (flags.apply && !flags.upload) throw new Error('--apply requires --upload');
   const [inputPath, outputPath] = positional;
+  if (isInsideRepo(outputPath, repoRoot)) {
+    throw new Error(`refusing to write the catalogue inside the repo (${repoRoot}): it holds full story text and the repo is public. Choose an output path outside it.`);
+  }
   const catalogue = buildCatalogue(JSON.parse(readFileSync(inputPath, 'utf8')));
   writeFileSync(outputPath, JSON.stringify(publishableCatalogue(catalogue)));
   log(`catalogue: ${catalogue.stories.length} stories -> ${outputPath}`);

@@ -570,3 +570,169 @@ test('catalogue builder CLI: --upload without --apply writes only the local cata
   await assert.rejects(() => catalogueMain([input, out, '--upload', '--apply', '--keys', 'L1_Apr_01', '--videos-dir', dir], { log() {} }), /requires --bucket/);
   await assert.rejects(() => catalogueMain([input, out, '--upload', '--apply', '--bucket', 'b', '--keys', 'L1_Apr_01', '--videos-dir', dir], { log() {} }), /refusing to apply/);
 });
+
+// ---- phase 2: door, progress, homework save, repo guard, concurrency ------
+
+import { mock } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { onRequestGet as progressGet } from '../functions/api/read2lead-progress.js';
+import { onRequestPost as saveHomework } from '../functions/api/admin/classes/[id]/homework.js';
+import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
+import { isInsideRepo } from '../scripts/osad/build-osad-catalogue.mjs';
+
+const at = (iso) => Date.parse(iso);
+// VN dates: 29 Nov 17:00Z = 30 Nov VN; 5 Dec 03:00Z = 5 Dec 10:00 VN; 2 Jan 2027 = out of season.
+const NOV30 = at('2026-11-29T17:00:00Z');
+const DEC5 = at('2026-12-05T03:00:00Z');
+const JAN2 = at('2027-01-02T03:00:00Z');
+
+async function submitAt(env, now, fields) {
+  const res = await handleSubmit({ request: reqWith(fields), env, now });
+  return { res, body: await res.json() };
+}
+const doorsOf = async (env, code) => (await env.READ2LEAD_CODES.get(code, { type: 'json' })).christmas_2026?.doors ?? [];
+
+test('door: first paid submit on 5 Dec opens exactly one door and returns door_opened + christmas view; persisted', async () => {
+  const { env } = world();
+  const { res, body } = await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
+  assert.equal(res.status, 201);
+  assert.equal(body.door_opened, 1);
+  assert.equal(body.christmas.active, true);
+  assert.deepEqual(body.christmas.doors_open, [1]);
+  assert.equal(body.christmas.next_door, 2);
+  assert.deepEqual(await doorsOf(env, CODE_A), [1]);
+});
+
+test('door: 30 Nov (before season) and 2 Jan (after) pay but open no door; christmas is null', async () => {
+  for (const when of [NOV30, JAN2]) {
+    const { env } = world();
+    const { res, body } = await submitAt(env, when, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
+    assert.equal(res.status, 201);
+    assert.equal(body.diamonds_awarded, 20);
+    assert.equal(body.door_opened, null);
+    assert.equal(body.christmas, null);
+    assert.deepEqual(await doorsOf(env, CODE_A), []);
+  }
+});
+
+test('door: a replay never opens a second door (and rule 30: replay x oversize x door -> calm replay, no door, no pay)', async () => {
+  const { env } = world();
+  await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
+  const bal = await diamondsOf(env, CODE_A);
+  for (const video of [videoFile(), fakeBigVideo(MAX_VIDEO_BYTES + 1), fakeBigVideo(100, 'image/png')]) {
+    const { res, body } = await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video });
+    assert.equal(res.status, 200);
+    assert.equal(body.door_opened, null);
+    assert.equal(body.already_submitted, true);
+  }
+  assert.deepEqual(await doorsOf(env, CODE_A), [1]);
+  assert.equal(await diamondsOf(env, CODE_A), bal);
+});
+
+test('door: oversize on a FIRST submit opens no door and pays nothing', async () => {
+  const { env } = world();
+  const { res, body } = await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video: fakeBigVideo(MAX_VIDEO_BYTES + 1) });
+  assert.equal(res.status, 413);
+  assert.equal(body.door_opened, undefined);
+  assert.deepEqual(await doorsOf(env, CODE_A), []);
+});
+
+test('door: two different assignments open doors 1 then 2 (one per activity)', async () => {
+  const { env } = world({ tasksA: [osadTask('ov_first01', 'L1_Apr_01'), osadTask('ov_second2', 'L1_Apr_02')] });
+  const a = await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_first01', video: videoFile() });
+  const b = await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_second2', video: videoFile() });
+  assert.deepEqual([a.body.door_opened, b.body.door_opened], [1, 2]);
+});
+
+test('progress: homework_today todo -> submitted; null when the catalogue cannot load (never breaks progress)', async () => {
+  const { env } = world();
+  const progress = async (e) => {
+    const res = await progressGet({ request: { url: `https://x.test/api/read2lead-progress?code=${CODE_A}`, headers: new Headers() }, env: e, now: DEC5 });
+    return { res, body: await res.json() };
+  };
+  const first = await progress(env);
+  assert.equal(first.res.status, 200);
+  assert.equal(first.body.homework_today.status, 'todo');
+  assert.equal(first.body.homework_today.title, 'Zorp Visits The Moon');
+  await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
+  const second = await progress(env);
+  assert.equal(second.body.homework_today.status, 'submitted');
+  assert.deepEqual(second.body.christmas.doors_open, [1]);
+
+  env.R2L_MEDIA.objects.delete(OSAD_CATALOGUE_KEY);
+  const broken = await progress(env);
+  assert.equal(broken.res.status, 200);
+  assert.equal(broken.body.homework_today, null);
+  const throwing = await progress({ ...env, R2L_MEDIA: { get() { throw new Error('r2 down'); } } });
+  assert.equal(throwing.res.status, 200);
+  assert.equal(throwing.body.homework_today, null);
+});
+
+test('admin homework save: an unknown story_key is refused at save time; a catalogued one is saved', async () => {
+  const { env, kv } = world();
+  const save = async (story_key) => {
+    const res = await saveHomework({ request: { json: async () => ({ tasks: [{ type: 'osad_video', story_key, mode: 'dub' }], note_vi: '', codes: [CODE_A] }) }, env, params: { id: 'class-a' } });
+    return { res, body: await res.json() };
+  };
+  const bad = await save('L1_Apr_09');
+  assert.equal(bad.res.status, 400);
+  assert.match(bad.body.error_vi, /không tìm thấy truyện/);
+  const good = await save('L1_Apr_02');
+  assert.equal(good.res.status, 200);
+  const stored = (await kv.get(CODE_A, { type: 'json' })).homework.tasks[0];
+  assert.equal(stored.story_key, 'L1_Apr_02');
+  assert.match(stored.id, /^ov_/);
+  const noCat = await saveHomework({ request: { json: async () => ({ tasks: [{ type: 'osad_video', story_key: 'L1_Apr_02', mode: 'dub' }], codes: [CODE_A] }) }, env: { ...env, R2L_MEDIA: fakeR2() }, params: { id: 'class-a' } });
+  assert.equal(noCat.status, 400);
+});
+
+test('catalogue builder refuses an output path inside the repo (full story text, public repo)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'osad-repo-'));
+  const input = join(root, 'in.json');
+  writeFileSync(input, JSON.stringify(RAW));
+  assert.equal(isInsideRepo(join(root, 'sub', 'out.json'), root), true);
+  assert.equal(isInsideRepo(join(root, '..', 'elsewhere.json'), root), false);
+  await assert.rejects(() => catalogueMain([input, join(root, 'out.json')], { log() {}, repoRoot: root }), /inside the repo/);
+  const outside = mkdtempSync(join(tmpdir(), 'osad-out-'));
+  await catalogueMain([input, join(outside, 'out.json')], { log() {}, repoRoot: root });
+  // and the real default root is this repo
+  await assert.rejects(() => catalogueMain([input, 'scratch-catalogue.json'], { log() {} }), /inside the repo/);
+});
+
+test('concurrency through the REAL account transaction runner: 3 simultaneous submits -> one record, one payment, one door', async () => {
+  mock.timers.enable({ apis: ['Date'], now: DEC5 });
+  const db = new DatabaseSync(':memory:');
+  try {
+    const transaction = (work) => { db.exec('BEGIN IMMEDIATE'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+    const bucket = fakeR2({ [OSAD_CATALOGUE_KEY]: JSON.stringify(CATALOGUE), 'osad/stories/L1_Apr_01.mp4': 'A'.repeat(100) });
+    const forbidden = { async get() { throw Error('legacy KV must not be reached'); }, async put() { throw Error('legacy KV must not be reached'); } };
+    const service = createRead2LeadAccountService({ db, transaction, infrastructure: { READ2LEAD_CODES: forbidden, READ2LEAD_PROGRESS: forbidden, R2L_MEDIA: bucket } });
+    const hw = buildHomeworkRecord({ tasks: [osadTask('ov_aaaaaa1')], note_vi: '', photo: null }, null);
+    const put = (ns, key, value) => db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run(ns, key, JSON.stringify(value));
+    // the runner creates its tables on first use; touch it with a harmless request
+    await service(new Request('https://x.test/api/read2lead-osad-video?code=NONE&story=L1_Apr_01'));
+    put('codes', 'admin:classes:v1', { classes: [{ id: 'class-a', name: 'A', student_codes: [CODE_A] }] });
+    put('codes', CODE_A, { student_profile: { student_name: 'Testa', level: 'L1' }, homework: hw, progress: { current_level: 'L1' } });
+
+    const send = () => {
+      const fd = new FormData();
+      fd.set('code', CODE_A); fd.set('task_id', 'ov_aaaaaa1');
+      fd.set('video', new File([new Uint8Array(64)], 'v.mp4', { type: 'video/mp4' }));
+      return service(new Request('https://x.test/api/read2lead-homework-submit', { method: 'POST', body: fd }));
+    };
+    const responses = await Promise.all([send(), send(), send()]);
+    const bodies = await Promise.all(responses.map((r) => r.json()));
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 200, 201], JSON.stringify(bodies));
+    assert.equal(bodies.filter((b) => b.door_opened === 1).length, 1);
+    assert.equal(bodies.filter((b) => b.diamonds_awarded === 20).length, 1);
+
+    const get = (key) => JSON.parse(db.prepare("SELECT value FROM read2lead_account_kv WHERE key=?").get(key).value);
+    assert.equal(get(`osad_hw:${CODE_A}`).submissions.length, 1);
+    assert.equal(get(`progress:${CODE_A}`).diamonds, 20);
+    assert.deepEqual(get(CODE_A).christmas_2026.doors, [1]);
+    assert.equal([...bucket.objects.keys()].filter((k) => k.startsWith('osad/subs/')).length, 1);
+  } finally {
+    mock.timers.reset();
+    db.close();
+  }
+});

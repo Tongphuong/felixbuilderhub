@@ -7,7 +7,8 @@
 // records the submission in the account store (key osad_hw:{CODE}), and pays
 // 20 diamonds ONCE per assignment (R2L-XMAS-OSAD, Lane H).
 //
-// 201 {ok, already_submitted:false, submission, diamonds_awarded:20, diamonds}
+// 201 {ok, already_submitted:false, submission, diamonds_awarded:20, diamonds,
+//      door_opened: n|null (Christmas door, first paid submit only), christmas: view|null}
 // 200 {ok, already_submitted:true,  submission, diamonds_awarded:0,  diamonds}
 //     (a second submit for the same assignment: nothing stored, nothing paid)
 // Errors {ok:false, error, message(vi)}: 400 invalid_form | code_missing |
@@ -17,6 +18,7 @@
 import { authorizeParentCode, json } from './parent/portfolio.js';
 import { validateVideoFile } from './admin/portfolio/upload.js';
 import { classKv } from './admin/_classes.js';
+import { christmasView, openChristmasDoor, resolveNow } from '../lib/read2lead/osad-listen.mjs';
 import { loadProgressState } from './_read2lead-v2-state.js';
 import {
   assignedOsadTasks,
@@ -66,8 +68,9 @@ const publicSubmission = (sub) => ({
   content_type: sub.content_type,
 });
 
-/** `now` is an injectable clock for tests (ms since epoch); production never passes it. */
+/** `context.now` (a Date, ms, ISO string or function) is the test clock seam; production never sets it. */
 export async function handleSubmit(context, { now = () => Date.now() } = {}) {
+  const clock = context.now ?? now;
   const { request, env } = context;
   if (!env.R2L_MEDIA) {
     return json({ ok: false, error: 'config_error', message: 'Hệ thống video chưa được cấu hình.' }, 500);
@@ -109,6 +112,8 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
       submission: publicSubmission(existing),
       diamonds_awarded: 0,
       diamonds: Number(state.diamonds) || 0,
+      door_opened: null, // a replay never opens a door
+      christmas: christmasView(auth.codeRecord, { now: clock }),
     }, 200);
   }
 
@@ -118,7 +123,7 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     return json({ ok: false, error: validation.error, message: VIDEO_ERRORS_VI[validation.error] }, validation.status);
   }
 
-  const nowMs = now();
+  const nowMs = resolveNow(clock).getTime();
   const id = makeSubmissionId();
   const videoKey = `osad/subs/${code}/${vnDateFromMs(nowMs)}-${id}.${validation.extension}`;
   const contentType = String(video.type).split(';')[0].trim().toLowerCase();
@@ -141,12 +146,23 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     diamonds_paid: OSAD_HOMEWORK_DIAMONDS,
   };
 
-  let diamonds;
+  let diamonds, doorOpened = null, christmas = null;
   try {
     const kv = classKv(env);
     const record = await loadOsadRecord(kv, code);
     await saveOsadRecord(kv, code, { submissions: [submission, ...record.submissions] });
     diamonds = await payOsadHomework(env, code, auth.codeRecord);
+    // First paid submit of this assignment only (the replay branch above returned already).
+    // One door per activity; out of season / door not yet / all open -> no door, no error.
+    const fresh = (await kv.get(code, { type: 'json' })) || auth.codeRecord;
+    const door = openChristmasDoor(fresh, { now: clock });
+    if (door.ok) {
+      await kv.put(code, JSON.stringify(door.account));
+      doorOpened = door.door;
+      christmas = christmasView(door.account, { now: clock });
+    } else {
+      christmas = christmasView(fresh, { now: clock });
+    }
   } catch {
     // Roll the object back (best effort; the gateway's media effects also do).
     try { await env.R2L_MEDIA.delete(videoKey); } catch { /* unreferenced private object */ }
@@ -159,6 +175,8 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     submission: publicSubmission(submission),
     diamonds_awarded: OSAD_HOMEWORK_DIAMONDS,
     diamonds,
+    door_opened: doorOpened,
+    christmas,
   }, 201);
 }
 
