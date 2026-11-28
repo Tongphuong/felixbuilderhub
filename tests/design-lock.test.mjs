@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOCKED = path.join(root, '_design', 'read2lead-dao-phieu-luu');
+// R2L-XMAS-OSAD: the approved Christmas pictures are locked the same way (a seasonal layer, not a replacement).
+const LOCKED_XMAS = path.join(root, '_design', 'read2lead-giang-sinh');
 
 function walk(dir, base = dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -75,4 +77,32 @@ test('_design/ is outside src/ and public/, so Astro/Vite never builds or serves
   assert.ok(!LOCKED.startsWith(path.join(root, 'src')) && !LOCKED.startsWith(path.join(root, 'public')));
   const dist = path.join(root, 'dist');
   if (fs.existsSync(dist)) assert.ok(!fs.existsSync(path.join(dist, '_design')), 'dist/ must not contain _design');
+});
+
+test('Christmas design (_design/read2lead-giang-sinh) matches its MANIFEST.sha256 exactly', () => {
+  assert.deepEqual(verifyLock(LOCKED_XMAS), []);
+  const text = fs.readFileSync(path.join(LOCKED_XMAS, 'MANIFEST.sha256'), 'utf8');
+  assert.equal(text.trim().split('\n').length, 28);
+  for (const must of ['mocks/xmas-home-390.html', 'mocks/xmas-home-1280.html', 'mocks/xmas-prize-390.html', 'screenshots/xmas-library-390.png', 'design-system/fonts/fonts.css', 'assets/mon-cheer.png'])
+    assert.ok(text.includes('  ' + must), must);
+  const dist = path.join(root, 'dist');
+  if (fs.existsSync(dist)) assert.ok(!fs.existsSync(path.join(dist, '_design')), 'dist/ must not contain _design');
+});
+
+test('BITE (Christmas lock): a changed, added or removed file is caught', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'design-lock-xmas-'));
+  try {
+    fs.cpSync(LOCKED_XMAS, tmp, { recursive: true });
+    assert.deepEqual(verifyLock(tmp), [], 'pristine copy must verify');
+    const f = path.join(tmp, 'mocks', 'xmas-home-390.html');
+    const orig = fs.readFileSync(f);
+    fs.appendFileSync(f, ' ');
+    assert.deepEqual(verifyLock(tmp), ['CHANGED: mocks/xmas-home-390.html']);
+    fs.writeFileSync(f, orig);
+    fs.writeFileSync(path.join(tmp, 'extra.txt'), 'x');
+    assert.deepEqual(verifyLock(tmp), ['ADDED (not in manifest): extra.txt']);
+    fs.rmSync(path.join(tmp, 'extra.txt'));
+    fs.rmSync(path.join(tmp, 'assets', 'mon-wow.png'));
+    assert.deepEqual(verifyLock(tmp), ['REMOVED: assets/mon-wow.png']);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
