@@ -106,3 +106,18 @@ test('companion hat list: the locked Santa tile is LAST so stepping reads 1, 2, 
   assert.match(b, /if \(lockedTile\) nodes\.push\(make\(lockedTile\)\)/);
   assert.match(b, /getAvailablePartsForSlot\(selectedSlot, state\)\.filter\(p => !isLockedPart\(p\.id\)\)/);
 });
+
+test('homework page: day header and day done-sky all year; the night art only under the season', () => {
+  const css = read('src/styles/read2lead-homework.css');
+  assert.match(hwPage, /<svg class="hw__dayhead"/);
+  assert.match(hwPage, /<svg class="hw__daysky"/);
+  // night art is display:none unless the season is on
+  assert.match(css, /^\.hw__night, \.hw__sky, \.hw__daysky \{ display: none;/m);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__night \{ display: block; \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw\[data-state="done"\] \.hw__sky \{ display: block; \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__dayhead, html\[data-season="christmas"\] \.hw__daysky \{ display: none !important; \}/);
+  assert.match(css, /^\.hw\[data-state="done"\] \{ background: #6CC7F5; \}/m);
+  // header / done text is ink on the day art, cream only in season
+  assert.match(css, /\.hw__h1 \{ margin: 0; font-size: 22px; color: var\(--r2l-ink\); \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__doneh, html\[data-season="christmas"\] \.hw__donep \{ color: #FFF8E7; \}/);
+});

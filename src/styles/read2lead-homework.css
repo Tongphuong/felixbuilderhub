@@ -6,15 +6,27 @@ body:has(.hw) { background: #EAF4FB; }
 .hw *, .hw *::before, .hw *::after { box-sizing: border-box; }
 .hw [hidden] { display: none !important; }
 .hw :focus-visible { outline: 4px solid var(--r2l-ink-deep); outline-offset: 3px; }
-.hw__night { position: absolute; left: 0; top: 0; width: 100%; height: 150px; pointer-events: none; }
-.hw__sky { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-.hw[data-state="done"] { background: #1B3358; }
-.hw[data-state="done"] .hw__sky { display: block; }
-.hw[data-state="done"] .hw__night, .hw[data-state="done"] .hw__top { display: none; }
+.hw__night, .hw__sky, .hw__daysky { display: none; position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
+.hw__night, .hw__dayhead { height: 150px; }
+.hw__sky, .hw__daysky { height: 100%; }
+.hw__dayhead { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
+/* Day look all year (matches the island home); the night sky is the Christmas season only (1 Dec - 1 Jan). */
+.hw[data-state="done"] { background: #6CC7F5; }
+.hw[data-state="done"] .hw__daysky { display: block; }
+.hw[data-state="done"] .hw__dayhead, .hw[data-state="done"] .hw__top { display: none; }
+/* wide screens: the 390px sky picture would scale 3x (giant sun), so it is a plain sky with a flat green horizon */
+@media (min-width: 720px) { .hw[data-state="done"] .hw__daysky { display: none; } .hw[data-state="done"] { background: linear-gradient(#6CC7F5 0, #6CC7F5 78%, #4FB868 78%); } }
+html[data-season="christmas"] .hw__dayhead, html[data-season="christmas"] .hw__daysky { display: none !important; }
+html[data-season="christmas"] .hw__night { display: block; }
+html[data-season="christmas"] .hw[data-state="done"] { background: #1B3358; }
+html[data-season="christmas"] .hw[data-state="done"] .hw__sky { display: block; }
+html[data-season="christmas"] .hw[data-state="done"] .hw__night { display: none; }
 .hw__wrap { position: relative; max-width: 560px; margin: 0 auto; padding: 0 16px 32px; display: flex; flex-direction: column; gap: 22px; }
 .hw__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 14px; }
-.hw__back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; color: #FFF8E7; font-weight: 900; font-size: 17px; text-decoration: none; }
-.hw__h1 { margin: 0; font-size: 22px; color: #FFF8E7; }
+.hw__back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; color: var(--r2l-ink); font-weight: 900; font-size: 17px; text-decoration: none; }
+.hw__h1 { margin: 0; font-size: 22px; color: var(--r2l-ink); }
+.hw__back path { stroke: currentColor; }
+html[data-season="christmas"] .hw__back, html[data-season="christmas"] .hw__h1 { color: #FFF8E7; }
 .hw__note { margin: 40px 0 0; text-align: center; font-weight: 800; font-size: 18px; }
 
 /* step strip: Xem / Quay / Nộp */
@@ -79,8 +91,8 @@ body:has(.hw) { background: #EAF4FB; }
 /* done */
 .hw__donehero { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 56px; text-align: center; }
 .hw__bigcheck { width: 112px; height: 112px; border-radius: 50%; border: 4px solid var(--r2l-ink); background: var(--r2l-leaf); box-shadow: 0 0 0 10px rgba(255, 200, 61, .35); display: flex; align-items: center; justify-content: center; }
-.hw__doneh { margin: 0; font-size: 44px; color: #FFF8E7; outline: none; }
-.hw__donep { margin: 0; font-weight: 800; font-size: 18px; color: #FFF8E7; line-height: 1.35; }
+.hw__doneh { margin: 0; font-size: 44px; color: var(--r2l-ink); outline: none; }
+.hw__donep { margin: 0; font-weight: 800; font-size: 18px; color: var(--r2l-ink); line-height: 1.35; }
 .hw__door { display: flex; flex-direction: row; align-items: center; gap: 16px; margin-top: 8px; }
 .hw__doorbox { width: 88px; height: 88px; flex: none; border-radius: 18px; border: 3px solid var(--r2l-ink); background: var(--r2l-leaf); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 5px var(--r2l-sand); }
 .hw__doortext { display: flex; flex-direction: column; gap: 4px; text-align: left; }
@@ -95,3 +107,5 @@ body:has(.hw) { background: #EAF4FB; }
 .hw__own { margin-top: 8px; }
 .hw__own .hw__video { height: 220px; }
 .hw__own [hidden] { display: none !important; }
+
+html[data-season="christmas"] .hw__doneh, html[data-season="christmas"] .hw__donep { color: #FFF8E7; }
