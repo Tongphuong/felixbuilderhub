@@ -15,6 +15,16 @@ Usage:
       --repo <repo root with fresh dist/> --out <new candidate dir> \
       --build-env <json recording PUBLIC_* used for the build> [--full-verify] [--allow-dirty]
       [--student-voice-grant <approval.json>] [--student-voice-assessor {gpt-oss-120b,gpt-oss-20b}]
+      [--add-pages /read2lead/homework[,...]] [--allow-unshipped-pages <path>[,...]]
+
+--add-pages is the ONE way a NEW page reaches the Worker: `pages` is a protected manifest key and the Worker
+serves a page only through manifest.pages[pathname], so a page that is merely built into dist/ is NOT shipped.
+Each listed path is approved per release by Elon; the tool adds `<path>` and `<path>/` -> `<path>/index.html`,
+ships the built HTML, and refuses an existing page, a missing dist file, a path outside /read2lead/ and /ho-so/,
+or a page that references an /_astro file outside publicAssets. Existing pages are never modified or removed.
+
+After every build a DETECTOR lists each dist page under /read2lead/ and /ho-so/ that the candidate does NOT serve.
+Any such page not named in --add-pages or --allow-unshipped-pages FAILS the build (it would 404 for children).
 
 --student-voice-grant is the ONE narrow exception to "the manifest never changes except publicAssets/
 scriptHashes": it swaps only `studentRelease.approvedGrant` (and the matching fields of the
@@ -41,6 +51,9 @@ SOURCE_DIRS = ["cloudflare", "functions", "schemas", "scripts", "src"]
 WORKER_ENTRY = "cloudflare/read2lead-private-preview/worker.mjs"
 MANIFEST_REL = "assets/__private/package.json"
 MUTABLE_MANIFEST_KEYS = {"publicAssets", "scriptHashes"}
+# `pages` is mutable ONLY by explicit addition through --add-pages (see add_pages_to_manifest); never otherwise.
+PAGE_PREFIXES = ("/read2lead/", "/ho-so/")  # what the gateway/Worker serves as kid/parent pages
+PAGE_PATH_RE = re.compile(r"^/(?:read2lead|ho-so)/[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*$")
 LOCAL_FILE_EXT = r"(?:js|mjs|css|png|jpe?g|webp|svg|woff2?|mp3|mp4|json|ico)"
 GRANT_CHECK_SCRIPT = Path(__file__).resolve().parent / "check_student_grant.mjs"
 VOICE_APPROVAL_FORMAT = "read2lead-voice-approval-v1"
@@ -337,6 +350,68 @@ def check_astro_refs(assets, manifest):
         raise ReleaseError("asset reference check failed:\n  - " + "\n  - ".join(problems))
 
 
+# ---------------------------------------------------------------- new pages (--add-pages) and the unshipped-page detector
+
+def parse_page_list(raw, flag):
+    """'/a,/b' (or a list) -> ['/a', '/b'] with trailing slashes and a trailing /index.html stripped; refuses junk."""
+    out = []
+    for item in ([raw] if isinstance(raw, str) else (raw or [])):
+        for part in item.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if part.endswith("/index.html"):
+                part = part[: -len("/index.html")]
+            part = part.rstrip("/")
+            if not PAGE_PATH_RE.match(part):
+                raise ReleaseError("%s: %r is not a page path under %s (lowercase letters, digits, - _ only)" % (flag, part, " or ".join(PAGE_PREFIXES)))
+            out.append(part)
+    return list(dict.fromkeys(out))
+
+
+def add_pages_to_manifest(manifest, base_pages, add, dist):
+    """Add `<p>` and `<p>/` -> `<p>/index.html` for each approved path. Returns the list of added manifest keys."""
+    added = []
+    for p in add:
+        url = p + "/index.html"
+        if p in base_pages or (p + "/") in base_pages:
+            raise ReleaseError("--add-pages %s: the page already exists in the base manifest (existing pages are never modified or removed)" % p)
+        if url in set(base_pages.values()):
+            raise ReleaseError("--add-pages %s: the base manifest already serves %s" % (p, url))
+        if not (dist / url.lstrip("/")).is_file():
+            raise ReleaseError("--add-pages %s: dist file missing (%s): build dist/ from a commit that has the page" % (p, dist / url.lstrip("/")))
+        manifest["pages"][p] = url
+        manifest["pages"][p + "/"] = url
+        added += [p, p + "/"]
+    return added
+
+
+def unshipped_dist_pages(dist, manifest):
+    """Every dist HTML page under the gateway-served prefixes that the manifest does not serve (as /dir, /dir/ or its file)."""
+    served = set(manifest["pages"].values())
+    missing = []
+    for rel in sorted(walk_files(dist)):
+        if not rel.endswith(".html"):
+            continue
+        url = "/" + rel
+        if not url.startswith(PAGE_PREFIXES):
+            continue
+        if url not in served:
+            missing.append(url[: -len("/index.html")] if url.endswith("/index.html") else url)
+    return missing
+
+
+def check_unshipped_pages(dist, manifest, added, allowed):
+    """FAIL unless every unshipped dist page was explicitly added or explicitly allowed. Returns the intentional list."""
+    unshipped = unshipped_dist_pages(dist, manifest)
+    bad = [u for u in unshipped if u not in set(allowed)]
+    if bad:
+        raise ReleaseError(
+            "dist has page(s) the candidate does NOT serve (the Worker serves a page only through manifest.pages, so these would 404): %s\n"
+            "  Ship them with --add-pages %s, or list them as intentional with --allow-unshipped-pages." % (", ".join(bad), ",".join(bad)))
+    return unshipped
+
+
 # ---------------------------------------------------------------- source sync
 
 IMPORT_RE = re.compile(r'''(?:from|import)\s*\(?\s*['"](\.{1,2}/[^'"]+)['"]''')
@@ -457,6 +532,11 @@ def build(a):
     for k in ("pages", "publicAssets", "scriptHashes"):
         if k not in base_manifest:
             raise ReleaseError("base manifest lacks %r" % k)
+    add_pages = parse_page_list(getattr(a, "add_pages", None), "--add-pages")
+    allow_unshipped = parse_page_list(getattr(a, "allow_unshipped_pages", None), "--allow-unshipped-pages")
+    overlap = sorted(set(add_pages) & set(allow_unshipped))
+    if overlap:
+        raise ReleaseError("a page cannot be both added and allowed-unshipped: %s" % overlap)
 
     # --- guard snapshot of the base BEFORE we touch anything
     before = snapshot_stat(base)
@@ -470,6 +550,7 @@ def build(a):
             raise ReleaseError("hard-link copy failed (out must be on the same filesystem as base): %s" % e)
 
         manifest = json.loads(json.dumps(base_manifest))
+        added_page_keys = add_pages_to_manifest(manifest, base_manifest["pages"], add_pages, dist)
         assets = out / "assets"
         changed_assets, missing_pages = [], []
 
@@ -534,6 +615,7 @@ def build(a):
         manifest["scriptHashes"] = sorted(hashes)
 
         check_astro_refs(assets, manifest)
+        intentional_unshipped = check_unshipped_pages(dist, manifest, add_pages, allow_unshipped)
 
         # the ONE explicit exception: studentRelease.approvedGrant, only when --student-voice-grant is given
         previous_approval = None
@@ -543,6 +625,11 @@ def build(a):
         # protected manifest fields
         for k in base_manifest:
             if k in MUTABLE_MANIFEST_KEYS:
+                continue
+            if k == "pages":  # additions only, and only the ones --add-pages named: every base entry must be unchanged
+                if any(manifest["pages"].get(u) != v for u, v in base_manifest["pages"].items()) or \
+                        set(manifest["pages"]) - set(base_manifest["pages"]) != set(added_page_keys):
+                    raise ReleaseError("protected manifest field changed: pages (beyond --add-pages)")
                 continue
             if grant and k == "studentRelease":
                 strip = lambda d: {x: y for x, y in d.items() if x != "approvedGrant"}
@@ -628,6 +715,8 @@ def build(a):
             "buildEnv": build_env,
             "changedAssets": changed_assets,
             "pagesMissingFromDistKeptFromBase": missing_pages,
+            "addedPages": added_page_keys,
+            "unshippedDistPagesAllowed": intentional_unshipped,
             "publicAssetsAdded": added_public,
             "scriptHashesAdded": added_hashes,
             "manifestChanged": manifest_changed,
@@ -705,6 +794,10 @@ def main(argv=None):
                     help="swap ONLY studentRelease.approvedGrant + the matching R2L_STUDENT_VOICE_CONFIG fields to this pool approval")
     ap.add_argument("--student-voice-assessor", choices=ASSESSOR_MODELS, metavar="{gpt-oss-120b,gpt-oss-20b}",
                     help="rewrite ONLY assessorModel in R2L_STUDENT_VOICE_CONFIG (default: leave the base value alone)")
+    ap.add_argument("--add-pages", metavar="PATH[,PATH]",
+                    help="NEW pages to ship, e.g. /read2lead/homework (approved per release; existing pages are refused)")
+    ap.add_argument("--allow-unshipped-pages", metavar="PATH[,PATH]",
+                    help="dist pages that are intentionally NOT served by the Worker (otherwise an unshipped dist page fails the build)")
     ap.add_argument("--keep-failed", action="store_true", help="keep the out dir when the run fails")
     a = ap.parse_args(argv)
     try:
@@ -714,7 +807,7 @@ def main(argv=None):
         return 1
     summary = {k: (len(v) if isinstance(v, list) else v) for k, v in proof.items()
                if k in ("status", "repoCommit", "changedAssets", "publicAssetsAdded", "scriptHashesAdded", "sourceChanged",
-                        "sourceAdded", "protectedFilesVerified", "baseFilesStatChecked", "manifestChanged", "manifestSha256")}
+                        "sourceAdded", "addedPages", "protectedFilesVerified", "baseFilesStatChecked", "manifestChanged", "manifestSha256")}
     print("PASS " + json.dumps(summary, indent=2))
     print("changed assets:", proof["changedAssets"][:40])
     print("changed source:", proof["sourceChanged"], proof["sourceAdded"])

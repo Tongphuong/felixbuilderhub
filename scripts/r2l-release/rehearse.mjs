@@ -72,6 +72,24 @@ if (!process.env.R2L_REHEARSAL_NO_CANDIDATE_STORY_ASSETS_FOR_BITE_TEST) {
   fixture.text = JSON.stringify(manifest);
   fixture.packageSha256 = digest(fixture.text);
 }
+// NEW pages: the Worker serves a page only through manifest.pages, and the external fixture's page list is frozen.
+// Merge in (in memory) every page the CANDIDATE adds on top of the fixture, when its built HTML is in the candidate bundle
+// (build_candidate.py --add-pages); an existing fixture page is never replaced. Re-serialise and re-hash, as above.
+// The env var is a bite-test hook only (it restores the pre-fix behaviour so the routing test can prove it discriminates).
+if (!process.env.R2L_REHEARSAL_NO_CANDIDATE_PAGES_FOR_BITE_TEST) {
+  const own = JSON.parse(await fs.readFile(path.join(candAssets, '__private/package.json'), 'utf8'));
+  const manifest = JSON.parse(fixture.text);
+  const added = [];
+  for (const [url, file] of Object.entries(own.pages || {})) {
+    if (Object.hasOwn(manifest.pages || {}, url) || typeof file !== 'string' || !existsSync(path.join(candAssets, file))) continue;
+    manifest.pages = {...(manifest.pages || {}), [url]: file}; added.push(url);
+  }
+  if (added.length) {
+    fixture.text = JSON.stringify(manifest);
+    fixture.packageSha256 = digest(fixture.text);
+    console.error('rehearsal: serving candidate-added pages: ' + added.join(', '));
+  }
+}
 const bundle = await build({entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:workers'], logLevel: 'silent'});
 
 const mime = {'.mjs': 'text/javascript', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2'};
