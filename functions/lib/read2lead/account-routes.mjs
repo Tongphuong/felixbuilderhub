@@ -51,6 +51,7 @@ import * as route64 from '../../api/submit-read2lead-lesson.js';
 import * as route65 from '../../api/task-state.js';
 import * as route66 from '../../api/voice-quota.js';
 import * as route67 from '../../api/admin/signup-config.js';
+import * as route68 from '../../api/read2lead-library-complete.js';
 
 import * as hostRoute0 from '../../api/admin/classes/[id]/homework-extract.js';
 import * as hostRoute1 from '../../api/admin/classes/[id]/homework-photo.js';
@@ -118,6 +119,7 @@ export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/read2lead-leaderboard", file: "functions/api/read2lead-leaderboard.js", state: "transactional", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route49 }),
   Object.freeze({ pattern: "/api/read2lead-lesson", file: "functions/api/read2lead-lesson.js", state: "transactional", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route50 }),
   Object.freeze({ pattern: "/api/read2lead-library", file: "functions/api/read2lead-library.js", state: "transactional", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route51 }),
+  Object.freeze({ pattern: "/api/read2lead-library-complete", file: "functions/api/read2lead-library-complete.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "R2L-XMAS-OSAD: library listening completion; pays once per story inside the account transaction and opens a Christmas door.", handlers: route68 }),
   Object.freeze({ pattern: "/api/read2lead-progress", file: "functions/api/read2lead-progress.js", state: "transactional", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route52 }),
   Object.freeze({ pattern: "/api/read2lead-progress-update", file: "functions/api/read2lead-progress-update.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route53 }),
   Object.freeze({ pattern: "/api/read2lead-quest-claim", file: "functions/api/read2lead-quest-claim.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route54 }),

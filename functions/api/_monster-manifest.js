@@ -2587,6 +2587,41 @@ export const MONSTER_MANIFEST = {
       "color": "grape",
       "rarity": "epic",
       "anchor_offset_y": -5
+    },
+    {
+      "id": "hat-santa-mint",
+      "file": "/assets/cosmetics/hat/santa.svg",
+      "color": "mint",
+      "rarity": "common",
+      "anchor_offset_y": -6
+    },
+    {
+      "id": "hat-santa-coral",
+      "file": "/assets/cosmetics/hat/santa.svg",
+      "color": "coral",
+      "rarity": "common",
+      "anchor_offset_y": -6
+    },
+    {
+      "id": "hat-santa-sky",
+      "file": "/assets/cosmetics/hat/santa.svg",
+      "color": "sky",
+      "rarity": "common",
+      "anchor_offset_y": -6
+    },
+    {
+      "id": "hat-santa-lemon",
+      "file": "/assets/cosmetics/hat/santa.svg",
+      "color": "lemon",
+      "rarity": "common",
+      "anchor_offset_y": -6
+    },
+    {
+      "id": "hat-santa-grape",
+      "file": "/assets/cosmetics/hat/santa.svg",
+      "color": "grape",
+      "rarity": "common",
+      "anchor_offset_y": -6
     }
   ],
   "pet": [

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { freeMonsterCatalogue, defaultFreeMonster, validateFreeMonster, applyGameOperation, legacyGameView, activeGameTheme as selectGameTheme } from '../functions/lib/read2lead/self-learn/game-policy.mjs';
+import { isSeasonalHatId, freeMonsterCatalogue, defaultFreeMonster, validateFreeMonster, applyGameOperation, legacyGameView, activeGameTheme as selectGameTheme } from '../functions/lib/read2lead/self-learn/game-policy.mjs';
 import { MONSTER_MANIFEST, MONSTER_SLOTS, MONSTER_COLORS } from '../functions/api/_monster-manifest.js';
 import { computeRankLadder, rankPointsFromHistory } from '../functions/api/_read2lead-v2-state.js';
 const fixture = name => JSON.parse(readFileSync(new URL('./fixtures/read2lead-self-learn/'+name, import.meta.url), 'utf8'));
@@ -16,13 +16,20 @@ for (const slot of MONSTER_SLOTS) test('L0 and zero diamonds can select every su
   assert.deepEqual(catalog.parts[slot].filter(p=>p.id).map(p=>p.id),MONSTER_MANIFEST[slot].map(p=>p.id));
   for (const part of catalog.parts[slot]) {
     assert.equal(part.free,true);assert.equal(part.price_diamonds,0);
-    const monster={...choice(),[slot]:part.id};assert.deepEqual(validateFreeMonster(monster),monster);
+    const monster={...choice(),[slot]:part.id};
+    // R2L-XMAS-OSAD: the Santa hat is earned (24 Christmas doors), not free: refused unless the caller proves the unlock.
+    if(isSeasonalHatId(part.id)){fails(()=>validateFreeMonster(monster),'seasonal_part_locked');assert.deepEqual(validateFreeMonster(monster,{santaHatUnlocked:true}),monster);continue;}
+    assert.deepEqual(validateFreeMonster(monster),monster);
     const changed=applyGameOperation(baseline,{type:'select_monster',monster});assert.deepEqual(changed.monster,monster);const {monster:_,...saved}=changed;assert.deepEqual(saved,baseline);
   }
 });
 test('every manifest entry has an existing local asset and source catalogue parity',()=>{
   const source=JSON.parse(readFileSync(new URL('../src/data/monster-parts.json',import.meta.url),'utf8'));
-  for(const slot of MONSTER_SLOTS){assert.deepEqual(MONSTER_MANIFEST[slot].map(p=>[p.id,p.file]),source[slot].map(p=>[p.id,p.file]));for(const p of source[slot]){const path=p.file.startsWith('/')?'../public'+p.file:'../public/assets/monsters/raw/'+p.file;assert.ok(existsSync(new URL(path,import.meta.url)),p.file);}}
+  for(const slot of MONSTER_SLOTS){assert.deepEqual(MONSTER_MANIFEST[slot].map(p=>[p.id,p.file]),source[slot].map(p=>[p.id,p.file]));for(const p of source[slot]){
+    // TEMPORARY (R2L-XMAS-OSAD Lane B): santa.svg is drawn by Lane U (Steve) and merges separately.
+    // REMOVE this exemption in the same merge that lands public/assets/cosmetics/hat/santa.svg.
+    if(p.file==='/assets/cosmetics/hat/santa.svg'&&!existsSync(new URL('../public'+p.file,import.meta.url)))continue;
+    const path=p.file.startsWith('/')?'../public'+p.file:'../public/assets/monsters/raw/'+p.file;assert.ok(existsSync(new URL(path,import.meta.url)),p.file);}}
 });
 test('all five supported colors remain free',()=>{assert.deepEqual(freeMonsterCatalogue().colors,MONSTER_COLORS);for(const color of MONSTER_COLORS)assert.equal(validateFreeMonster({...choice(),color}).color,color);});
 test('catalogue and selection results are defensive copies',()=>{const c=freeMonsterCatalogue();c.parts.body[0].id='injected';c.colors.push('invalid');c.slots.length=0;assert.notEqual(freeMonsterCatalogue().parts.body[0].id,'injected');fails(()=>validateFreeMonster({...choice(),body:'injected'}),'invalid_monster_part');fails(()=>validateFreeMonster({...choice(),color:'invalid'}),'invalid_monster_color');const a=choice(),b=validateFreeMonster(a);b.color='sky';assert.equal(a.color,'mint');});

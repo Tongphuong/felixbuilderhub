@@ -23,20 +23,25 @@ export function defaultFreeMonster() {
   const defaults = { body: 'png-default-body-whitea', eyes: 'png-default-eye-blue', mouth: 'png-default-moutha', arms: 'png-default-arm-whitea' };
   return validateFreeMonster(Object.fromEntries([...slots.map(slot => [slot, optionalSlots.has(slot) ? '' : defaults[slot]]), ['color', 'mint']]));
 }
-export function validateFreeMonster(choice) {
+// R2L-XMAS-OSAD: the Santa hat is earned (all 24 Christmas doors), never free. Server-side lock,
+// fail-closed: a caller must pass santaHatUnlocked === true (derived from the account's
+// christmas_2026 state by the caller) or every hat-santa-* choice is refused.
+export const isSeasonalHatId = x => typeof x === 'string' && x.startsWith('hat-santa-');
+export function validateFreeMonster(choice, { santaHatUnlocked = false } = {}) {
   requireThat(exact(choice, [...slots, 'color']), 'invalid_monster_shape');
   for (const slot of slots) requireThat(typeof choice[slot] === 'string' && (ids[slot].has(choice[slot]) || choice[slot] === '' && optionalSlots.has(slot)), 'invalid_monster_part');
   requireThat(colors.includes(choice.color), 'invalid_monster_color');
+  requireThat(!isSeasonalHatId(choice.hat) || santaHatUnlocked === true, 'seasonal_part_locked');
   return structuredClone(choice);
 }
 /** Pure transition only; the transactional adapter must authenticate and check revision/replay. */
-export function applyGameOperation(snapshot, operation) {
+export function applyGameOperation(snapshot, operation, { santaHatUnlocked = false } = {}) {
   requireThat(object(snapshot), 'invalid_game_snapshot');
   requireThat(object(operation), 'invalid_game_operation');
   if (['buy_monster', 'buy_cosmetic', 'equip_cosmetic_paid'].includes(operation.type)) throw new GamePolicyError('monster_purchase_retired');
   requireThat(operation.type === 'select_monster', 'game_operation_not_supported');
   requireThat(exact(operation, ['type', 'monster']), 'invalid_game_operation');
-  return { ...structuredClone(snapshot), monster: validateFreeMonster(operation.monster) };
+  return { ...structuredClone(snapshot), monster: validateFreeMonster(operation.monster, { santaHatUnlocked }) };
 }
 function numberOrUnknown(raw, key) {
   if (!Object.hasOwn(raw, key)) return null;

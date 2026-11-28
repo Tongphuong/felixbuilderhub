@@ -97,14 +97,15 @@ test('private founder assignments never extend to other test accounts; absent or
   assert.throws(()=>createUnifiedAccountApp({...g.options,founderVoiceConfig:{...g.options.ordinaryStory.voiceConfig}}),/ordinary_story_policy_required/,'a shallow config copy must not share the founder budget');
 });
 
-test('one-click auto falls back to a retained original and resumes it without a new grant or wallet change',async t=>{
+// R2L-XMAS-OSAD: this used to prove one-click auto falls back to a retained original book. Original
+// books are retired for new picks: with a full book shelf, auto answers "no story" and starts nothing.
+test('one-click auto never falls back to an original book: no pack, no grant, no wallet change, no provider call',async t=>{
   const f=await fixture(t,{policy:false});
   for(const [key,value] of [['config:book_levels',['L0','L1','L2','L3','L4']],['book_index:L1',['book_1']],['book:book_1',makeStoredBookPack('book_1')]])
     f.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes',key,JSON.stringify(value));
-  const response=await f.call('/api/generate-read2lead-pack',{access_code:A,collection:'auto'});assert.equal(response.status,200,await response.clone().text());
-  const assigned=await response.json();assert.match(JSON.stringify(f.value(A).progress.current_pack),/"book_slug":"book_1"/);
-  const again=await f.call('/api/generate-read2lead-pack',{access_code:A,collection:'auto'});assert.equal(again.status,409);assert.equal(f.value(A).progress.current_pack.pack_id,assigned.pack_id);
-  assert.equal((await f.call('/api/read2lead-lesson?code='+A+'&pack_id='+assigned.pack_id)).status,200);
+  const response=await f.call('/api/generate-read2lead-pack',{access_code:A,collection:'auto'});assert.equal(response.status,503,await response.clone().text());
+  assert.match((await response.json()).message,/^Chưa có truyện phù hợp/);assert.equal(f.value(A).progress?.current_pack??null,null);
+  const again=await f.call('/api/generate-read2lead-pack',{access_code:A,collection:'auto'});assert.equal(again.status,503);assert.equal(f.value(A).progress?.current_pack??null,null);
   assert.equal(f.value('progress:'+A).diamonds,270);assert.equal(f.value('progress:'+QA).diamonds,520);assert.equal(f.counts().providerCalls,0);assert.equal(f.counts().legacyCalls,0);
 });
 
