@@ -8,17 +8,18 @@ import { makeStoredBookPack } from './helpers/book-pack-fixture.mjs';
 import pkg from './fixtures/read2lead-self-learn/publisher-package.json' with { type: 'json' };
 
 const CODE = 'R2L-SYNTHETIC-ASSIGNMENT', PART = 'png-default-detail-blue-horn-small';
-for (const isTest of [false, true]) test(`automatic assignment is safe across two tabs (test=${isTest})`, async () => {
+// R2L-XMAS-OSAD: the automatic path never starts a pack (no original book, no catalogue lesson), so
+// two tabs asking at once both get the "no story" answer and nothing is created, spent or locked.
+for (const isTest of [false, true]) test(`automatic assignment starts nothing, even across two tabs (test=${isTest})`, async () => {
   const f = fixture({isTest});
   try {
-    const wallet = f.wallet();
+    const wallet = f.wallet(), before = f.account();
     const results = await Promise.all([f.assign('auto'), f.assign('auto')]);
     const data = await Promise.all(results.map(response => response.json()));
-    assert.equal(f.account().progress.packs_created, 1);
+    assert.deepEqual(results.map(r => r.status), [503, 503]);
+    assert.ok(data.every(row => row.ok === false && /^Chưa có truyện phù hợp/.test(row.message)));
+    assert.deepEqual(f.account(), before);
     assert.deepEqual(f.wallet(), wallet);
-    const ids = data.map(row => row.pack_id || row.current_pack?.pack_id).filter(Boolean);
-    assert.equal(new Set(ids).size, 1);
-    assert.ok(results.every(response => [200,409].includes(response.status)));
   } finally { f.db.close(); }
 });
 function fixture({ isTest = false, books = true } = {}) {
@@ -61,10 +62,13 @@ function fixture({ isTest = false, books = true } = {}) {
     restart: () => { service = create(); }, legacyEnv: { ...infrastructure, READ2LEAD_CODES: kv('codes'), READ2LEAD_PROGRESS: kv('progress') } };
 }
 
-test('easier original story preserves partial work, permanent level and wallet; duplicate clicks return one replacement',async()=>{
+// R2L-XMAS-OSAD: "easier" used to swap an original book for a lower-level original book (or a lower
+// Minny lesson). The automatic path no longer starts either, so an easier request is refused and
+// everything the child has (partial work, level, wallet, history) stays exactly as it was.
+test('easier request in auto mode is refused: partial work, permanent level and wallet stay exact; duplicate clicks change nothing',async()=>{
   const f=fixture();
   try {
-    await f.assign('auto');
+    await f.assign('read2lead'); // seed an in-progress original book through the explicit (non-automatic) path
     const old=f.account();old.progress.current_pack.web_lesson_steps={listen_completed_at:'2026-10-14',answers:[1,0]};
     f.put('codes',CODE,old);
     f.put('codes','book_index:L0',['book_2']);f.put('codes','book:book_2',makeStoredBookPack('book_2',{level:'L0',pages:3,sentencesPerPage:1}));
@@ -72,14 +76,9 @@ test('easier original story preserves partial work, permanent level and wallet; 
     const body={access_code:CODE,collection:'auto',easier_from_pack:id};
     const responses=await Promise.all([f.call('/api/generate-read2lead-pack',body),f.call('/api/generate-read2lead-pack',body)]);
     const data=await Promise.all(responses.map(r=>r.json()));
-    assert.deepEqual(responses.map(r=>r.status),[200,200],JSON.stringify(data));
-    assert.equal(data[0].pack_id,data[1].pack_id);assert.notEqual(data[0].pack_id,id);
-    const after=f.account();assert.equal(after.progress.current_pack.level,'L0');
-    assert.equal(after.progress.current_level,'L1');assert.deepEqual(after.student_profile,before.student_profile);
-    assert.equal(after.progress.packs_created,before.progress.packs_created+1);
-    const paused={...after.story_pack_history[id]};assert.ok(paused.paused_at);delete paused.paused_at;
-    assert.deepEqual(paused,before.progress.current_pack);assert.deepEqual(f.wallet(),wallet);
-    assert.equal((await f.assign('auto')).status,409);assert.equal(f.account().progress.current_pack.pack_id,data[0].pack_id);
+    assert.deepEqual(responses.map(r=>r.status),[409,409],JSON.stringify(data));
+    assert.ok(data.every(row=>row.error==='easier_unavailable'));
+    assert.deepEqual(f.account(),before);assert.deepEqual(f.wallet(),wallet);
     const read=await f.call(`/api/read2lead-lesson?code=${CODE}&pack_id=${id}`);assert.equal(read.status,200);
   }finally{f.db.close();}
 });
@@ -87,7 +86,7 @@ test('easier original story preserves partial work, permanent level and wallet; 
 test('no easier content and L0 keep current work, account identity and all balances unchanged',async()=>{
   for(const level of ['L0','L1']){
     const f=fixture();try{
-      await f.assign('auto');const account=f.account();account.progress.current_pack.level=level;f.put('codes',CODE,account);
+      await f.assign('read2lead');const account=f.account();account.progress.current_pack.level=level;f.put('codes',CODE,account);
       const before=f.account(),wallet=f.wallet();
       const response=await f.call('/api/generate-read2lead-pack',{access_code:CODE,collection:'auto',easier_from_pack:before.progress.current_pack.pack_id});
       assert.ok([409,503].includes(response.status));assert.deepEqual(f.account(),before);assert.deepEqual(f.wallet(),wallet);
@@ -97,7 +96,7 @@ test('no easier content and L0 keep current work, account identity and all balan
 
 test('stale easier requests cannot replace another current lesson',async()=>{
   const f=fixture();try{
-    await f.assign('auto');const before=f.account();
+    await f.assign('read2lead');const before=f.account();
     const response=await f.call('/api/generate-read2lead-pack',{access_code:CODE,collection:'auto',easier_from_pack:'someone-elses-pack'});
     assert.equal(response.status,409);assert.deepEqual(f.account(),before);
   }finally{f.db.close();}
@@ -196,31 +195,31 @@ test('assignment commit failure leaves account, credit and prior records exact; 
 });
 
 
-test('exhausted ordinary shelf assigns same-level review once without spending a use or changing balance',async()=>{
+// R2L-XMAS-OSAD: the three tests below used to prove automatic selection (same-level review book,
+// server-side selection continuation, OSAD-first then easier then unread original). That selection is
+// retired: the automatic path starts nothing new. They now pin the new contract at the same seams.
+test('exhausted ordinary shelf: automatic hands out no same-level review book either, and spends nothing',async()=>{
  const f=fixture();try{
   const account=f.account();account.completed_books=['book_1'];f.put('codes',CODE,account);
   const before=f.account(),wallet=f.wallet();
   const responses=await Promise.all([f.assign('auto'),f.assign('auto')]);const data=await Promise.all(responses.map(r=>r.json()));
-  assert.equal(responses[0].status,200,JSON.stringify(data));assert.equal(data[0].current_pack.review_only,true);assert.match(data[0].lesson_link,/review=1/);
-  assert.equal(f.account().progress.packs_created,1);assert.equal(f.account().uses_remaining,before.uses_remaining);assert.deepEqual(f.wallet(),wallet);
-  assert.equal(f.account().progress.current_pack.level,'L1');assert.equal(f.account().student_profile.level,'L1');
-  assert.equal((await (await f.call('/api/read2lead-lesson?code='+CODE+'&pack_id='+data[0].pack_id)).json()).lesson.review_only,true);
+  assert.deepEqual(responses.map(r=>r.status),[503,503],JSON.stringify(data));
+  assert.deepEqual(f.account(),before);assert.deepEqual(f.wallet(),wallet);
  }finally{f.db.close();}
 });
-test('server continuation preserves old assignment and one eventual assignment across retries',async()=>{
+test('automatic never begins server-side story selection: no 202 cursor, no pack, nothing spent, even with a long catalogue',async()=>{
  const f=fixture({isTest:true});try{
   const get=f.infrastructure.R2L_STORY_CATALOGUE.get;
   f.infrastructure.R2L_STORY_CATALOGUE.get=async key=>key==='index:L1'?[...Array.from({length:20},(_,i)=>({id:'missing-'+i,version:'1'})),{id:f.catalog.lesson.id,version:f.catalog.lesson.version}]:get(key);
-  const before=f.account(),wallet=f.wallet();const first=await f.assign('auto');assert.equal(first.status,202);
-  assert.deepEqual(f.account().progress,before.progress);assert.equal(f.account().uses_remaining,before.uses_remaining);assert.deepEqual(f.wallet(),wallet);
-  assert.ok(f.account().story_selection.offset>=16);
-  const results=await Promise.all([f.assign('auto'),f.assign('auto')]);const data=await Promise.all(results.map(r=>r.json()));
-  assert.deepEqual(results.map(r=>r.status),[200,200]);assert.equal(data[0].pack_id,data[1].pack_id);assert.equal(f.account().progress.packs_created,1);assert.equal(f.account().story_selection,null);
+  const before=f.account(),wallet=f.wallet();
+  const results=await Promise.all([f.assign('auto'),f.assign('auto')]);
+  assert.deepEqual(results.map(r=>r.status),[503,503]);
+  assert.deepEqual(f.account(),before);assert.equal(f.account().story_selection,undefined);assert.deepEqual(f.wallet(),wallet);
  }finally{f.db.close();}
 });
 
 
-test('ordinary learner prefers released OSAD, switches one level easier, then uses unread original before review',async()=>{
+test('released OSAD stories and unread originals are NOT started automatically; a pinned in-progress story still resumes',async()=>{
  const f=fixture();try{
   const l1=await fixturePackage(f.catalog.assets);
   f.put('codes','book_index:L0',['book_2']);f.put('codes','book:book_2',makeStoredBookPack('book_2',{level:'L0',pages:3,sentencesPerPage:1}));
@@ -229,14 +228,14 @@ test('ordinary learner prefers released OSAD, switches one level easier, then us
    rows.set(`package:${p.lesson.id}@${p.lesson.version}`,{status:'accepted',package:p,assetProofs:p.assets.map(a=>({id:a.id,sha256:a.sha256,bytes:a.bytes,mime:a.mime,decoded:true}))});
   }
   f.infrastructure.R2L_STORY_CATALOGUE.get=async key=>structuredClone(rows.get(key));
-  const first=await f.assign('auto'),firstData=await first.json();assert.equal(first.status,200,JSON.stringify(firstData));assert.equal(firstData.current_pack.schema_version,'story-mission-v1');
   const wallet=f.wallet(),before=f.account();
-  const easier=await f.call('/api/generate-read2lead-pack',{access_code:CODE,collection:'auto',easier_from_pack:firstData.pack_id}),data=await easier.json();
-  assert.equal(easier.status,200,JSON.stringify(data));assert.equal(data.level,'L0');assert.equal(data.current_pack.schema_version,2);
-  assert.deepEqual(f.account().student_profile,before.student_profile);assert.deepEqual(f.wallet(),wallet);assert.equal(f.account().story_pack_history[firstData.pack_id].pack_id,firstData.pack_id);
-  let account=f.account();account.progress.current_pack=null;account.progress.review_history=[{story_complete:true,story_source_id:l1.lesson.source.source_id,story_id:l1.lesson.id}];f.put('codes',CODE,account);
-  const original=await (await f.assign('auto')).json();assert.equal(original.current_pack.schema_version,2);assert.equal(original.current_pack.review_only,false);
-  account=f.account();account.completed_books=['book_1'];account.progress.current_pack.status='reviewed_pass_web_v2';f.put('codes',CODE,account);
-  const review=await (await f.assign('auto')).json();assert.equal(review.current_pack.schema_version,'story-mission-v1');assert.equal(review.current_pack.review_only,true);assert.match(review.lesson_link,/review=1/);assert.deepEqual(f.wallet(),wallet);
+  const none=await f.assign('auto');assert.equal(none.status,503);assert.deepEqual(f.account(),before);assert.deepEqual(f.wallet(),wallet);
+  // The explicit story-collection request is unchanged: it pins a story; the automatic path then resumes it (Sky stays finishable).
+  const pinned=await f.assign('one-story-a-day'),pinnedData=await pinned.json();assert.equal(pinned.status,200,JSON.stringify(pinnedData));assert.equal(pinnedData.current_pack.schema_version,'story-mission-v1');
+  const resumed=await f.assign('auto'),resumedData=await resumed.json();assert.equal(resumed.status,200);assert.equal(resumedData.pack_id,pinnedData.pack_id);
+  assert.equal(f.account().progress.packs_created,1);assert.deepEqual(f.wallet(),wallet);
+  // An easier request cannot start a lower-level Minny lesson or original book either.
+  const easier=await f.call('/api/generate-read2lead-pack',{access_code:CODE,collection:'auto',easier_from_pack:pinnedData.pack_id});
+  assert.equal(easier.status,409);assert.equal(f.account().progress.current_pack.pack_id,pinnedData.pack_id);assert.deepEqual(f.wallet(),wallet);
  }finally{f.db.close();}
 });

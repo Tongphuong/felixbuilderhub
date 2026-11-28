@@ -1,5 +1,5 @@
 /** Synthetic accounts, publication proofs and provider evidence only. */
-import test from 'node:test';
+import test, { mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
@@ -7,6 +7,13 @@ import { fixturePackage } from './fixtures/read2lead-self-learn/publisher-test-t
 import { privateVoiceConfiguration } from '../functions/lib/read2lead/private-voice.mjs';
 import { publisherDigest } from '../functions/lib/read2lead/self-learn/publisher-contract.mjs';
 import { createAccountStoryApi } from '../functions/lib/read2lead/account-story-api.mjs';
+
+// Pin the real clock to the fixture's date. loadProgressState()/normalizeProgressState()
+// default nowIso to the wall clock, so on or after 2026-11-01 (Vietnam; season 2026-S3)
+// they roll the fixture's 2026-S2 season over and credit a season-end bonus (+5 diamonds),
+// failing every exact-balance assertion. The fixtures all live on 2026-09-28.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-28T08:00:00Z') });
+after(() => mock.timers.reset());
 
 const CODE = 'R2L-SYNTHETIC-STORY-HTTP', OTHER = 'R2L-SYNTHETIC-OTHER-HTTP', origin = 'https://synthetic.test';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };

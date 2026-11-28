@@ -12,6 +12,8 @@ import { assessBookHealth } from '../../src/lib/read2lead-book-health.mjs';
 import { bandForReadingLoad, readingLoadOf } from './publish-read2lead-book.js';
 import { usesStoryCatalogue, storyCatalogueEnabled, isStoryPack, selectAssignedStory, storyAssignmentPack, storyLessonLink, withStoryRetellRequirement, loadAssignedStory } from '../lib/read2lead/story-catalogue.mjs';
 
+import { isUnfinishedOriginalPack } from '../lib/read2lead/osad-listen.mjs';
+
 const GENERATION_LOCK_STALE_MS = 15 * 60 * 1000;
 
 // Hard cap on how many books we read+assess per assignment request, so a badly
@@ -120,6 +122,31 @@ export async function assignRead2LeadPack(context, { allowExternalGeneration = t
       (progress.current_pack.picture_retell_required === true && progress.current_pack.story_session?.picture_retell_complete !== true))) {
     return assignedResponse(accessCode, progress.current_pack, progress);
   }
+  // R2L-XMAS-OSAD: the automatic path never starts anything NEW. No original
+  // (StoryWeaver) book, and no catalogue Minny lesson: the daily story is the
+  // teacher's homework, or the One Story a Day library. Only an already-pinned
+  // story (resumed above, e.g. Sky) may still be finished. An unfinished
+  // original-book pack is archived (history, parent list and balance kept) and
+  // the child gets the existing "no story" answer, which home turns into the
+  // homework/library state.
+  if (automatic) {
+    if (support) {
+      return json({ok:false,error:'easier_unavailable',message:'Con giữ truyện này và nghe lại từng phần nhé.'},409);
+    }
+    const stored = codeData.progress?.current_pack;
+    let retired = false;
+    if (isUnfinishedOriginalPack(stored)) {
+      const history = {...(codeData.story_pack_history||{}), [stored.pack_id]:{...stored,paused_at:new Date().toISOString()}};
+      await env.READ2LEAD_CODES.put(accessCode,JSON.stringify({...codeData,story_selection:null,story_pack_history:history,
+        progress:{...(codeData.progress||{}),current_pack:null}}));
+      retired = true;
+    }
+    // The account host rolls back every write behind a 5xx answer, so the answer that
+    // carries the archive is a 409 (same error code and message; home matches the text).
+    return json({ ok: false, error: 'account_generation_job_not_integrated',
+      message: 'Chưa có truyện phù hợp lúc này. Bài đã lưu của con vẫn còn. Con quay lại sau nhé.',
+      ...(retired ? { original_pack_retired: true } : {}) }, retired ? 409 : 503);
+  }
   // Collection selection must never discard an unfinished old lesson, including
   // adult QA/shared accounts that historically allow unrestricted generation.
   const requireReviewBeforeNextPack = data.collection !== undefined
@@ -176,6 +203,12 @@ export async function assignRead2LeadPack(context, { allowExternalGeneration = t
     }
     if(loaded)return assignStory(loaded);
   }
+  // R2L-XMAS-OSAD (Phuong: "never hand out the old books again"): on a combined host NO collection value
+  // (none, 'read2lead', anything else) may start a NEW original book or backend-generated lesson.
+  // Resuming/reviewing an assigned pack (handled above) and the explicit story collection are unchanged.
+  // Exception: the founder's isolated adult QA host (R2L_PRIVATE_QA='adult-isolated', a server-set env the
+  // ordinary child host deletes) keeps the old books so the original lesson flow stays testable.
+  if (env.R2L_CONTENT_SOURCE === 'combined' && env.R2L_PRIVATE_QA !== 'adult-isolated') return noStoryResponse();
   const useBookPool = (await loadBookLevels(env)).has(bandForLevel(levelForPack));
   if (!useBookPool && automatic && reviewReference) return assignStory(await loadAssignedStory(env,codeData,reviewReference),true);
   if (!useBookPool && allowExternalGeneration !== true) {
@@ -855,6 +888,11 @@ function publicPack(pack) {
     level: pack.level,
     schema_version: pack.schema_version || pack.review_context?.schema_version || null,
   };
+}
+
+function noStoryResponse(status = 503, extra = {}) {
+  return json({ ok: false, error: 'account_generation_job_not_integrated',
+    message: 'Chưa có truyện phù hợp lúc này. Bài đã lưu của con vẫn còn. Con quay lại sau nhé.', ...extra }, status);
 }
 
 function assignedResponse(accessCode, pack, progress) {

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {normalizeProgressState} from '../functions/api/_read2lead-v2-state.js';
@@ -6,6 +6,11 @@ import {StorySqlStore} from '../functions/lib/read2lead/story-store.mjs';
 import {connectStoryProfileRewards} from '../functions/lib/read2lead/story-profile.mjs';
 import {createPrivateSiteApi,PRIVATE_SITE_CODE as owner} from '../functions/lib/read2lead/private-site.mjs';
 import pkg from './fixtures/read2lead-self-learn/publisher-package.json' with {type:'json'};
+
+// Pin the real clock to the fixture's date (see read2lead-account-story-api.test.mjs):
+// from 2026-11-01 the wall clock rolls the fixtures' 2026-S2 season over, +5 diamonds.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-28T08:00:00Z') });
+after(() => mock.timers.reset());
 
 test('older question-complete sessions recover pending-retell metadata without changing answers or paying again',t=>{
  const lesson=structuredClone(pkg.lesson);lesson.version='1.2.8';lesson.source.source_id='osad-51fda697ea22c07a08f16b8f-s01';

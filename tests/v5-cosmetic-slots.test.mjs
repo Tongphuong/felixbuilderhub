@@ -21,8 +21,8 @@ test('manifest includes hat pet wings slots', () => {
   assert.ok(MONSTER_SLOTS.includes('wings'));
 });
 
-test('manifest counts: 100 hat + 60 pet + 8 wings', () => {
-  assert.equal(manifest.hat.length, 100);
+test('manifest counts: 105 hat (100 + 5 Santa, R2L-XMAS-OSAD) + 60 pet + 8 wings', () => {
+  assert.equal(manifest.hat.length, 105);
   assert.equal(manifest.pet.length, 60);
   assert.equal(manifest.wings.length, 8);
 });
@@ -96,7 +96,7 @@ test('monster-avatar source declares z-order wings before hat', () => {
 });
 
 test('MONSTER_MANIFEST hat pet wings synced in functions runtime', () => {
-  assert.equal(MONSTER_MANIFEST.hat.length, 100);
+  assert.equal(MONSTER_MANIFEST.hat.length, 105);
   assert.equal(MONSTER_MANIFEST.pet.length, 60);
   assert.equal(MONSTER_MANIFEST.wings.length, 8);
 });

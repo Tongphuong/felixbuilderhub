@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createAccountTransactionRunner } from '../functions/lib/read2lead/account-transactions.mjs';
@@ -9,6 +9,11 @@ import { storyRubric } from '../functions/lib/read2lead/story-rubric.mjs';
 import { onRequestPost as buy } from '../functions/api/read2lead-shop-buy.js';
 import { STORY_RECALL_DELAY_MS } from '../src/lib/read2lead-story-mission.mjs';
 import pkg from './fixtures/read2lead-self-learn/publisher-package.json' with { type: 'json' };
+
+// Pin the real clock to the fixture's date (see read2lead-account-story-api.test.mjs):
+// from 2026-11-01 the wall clock rolls the fixtures' 2026-S2 season over, +5 diamonds.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-28T08:00:00Z') });
+after(() => mock.timers.reset());
 
 const CODE = 'R2L-SYNTHETIC-STORY', OTHER = 'R2L-SYNTHETIC-OTHER', PART = 'png-default-detail-blue-horn-small';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };

@@ -9,12 +9,16 @@ import { STORY_MISSION_VERSION } from '../src/lib/read2lead-story-mission.mjs';
 import { makeStoredBookPack } from './helpers/book-pack-fixture.mjs';
 
 const code = 'ADULT-STORY-QA';
-test('automatic selection prefers eligible stories and ordinary accounts fall back without exposing drafts', async () => {
+// R2L-XMAS-OSAD: the automatic path never starts anything new (no catalogue story, no original book).
+// The explicit One Story a Day collection (QA / adult accounts) still works and is covered right below.
+test('automatic selection starts NOTHING new for anyone; the explicit story collection still assigns for adult QA', async () => {
   const adult=setup(); addExistingBooks(adult); adult.env.R2L_CONTENT_SOURCE='combined';
-  assert.equal((await assign(adult,'auto')).data.current_pack.schema_version,STORY_MISSION_VERSION);
+  const auto=await assign(adult,'auto');assert.equal(auto.status,503);assert.equal(adult.codes.rows.get(code).progress.current_pack??null,null);
+  assert.equal((await assign(adult,'one-story-a-day')).data.current_pack.schema_version,STORY_MISSION_VERSION);
   const child=setup({isTest:false});addExistingBooks(child);child.env.R2L_CONTENT_SOURCE='combined';
   const wallet=structuredClone(child.codes.rows.get('progress:'+code));
-  const selected=await assign(child,'auto');assert.equal(selected.status,200);assert.equal(selected.data.current_pack.schema_version,2);
+  const selected=await assign(child,'auto');assert.equal(selected.status,503);assert.match(selected.data.message,/^Chưa có truyện phù hợp/);
+  assert.equal(child.codes.rows.get(code).progress.current_pack??null,null);
   assert.deepEqual(child.codes.rows.get('progress:'+code),wallet);
 });
 
@@ -26,7 +30,8 @@ test('automatic selection never calls a paid generator when there is no eligible
 
 test('invalid early catalogue rows do not hide a later suitable story',async()=>{
   const s=setup();s.catalog.rows.set('index:L1',[...Array.from({length:12},(_,i)=>({id:'missing-'+i,version:'1'})),{id:fixture.lesson.id,version:fixture.lesson.version}]);
-  assert.equal((await assign(s,'auto')).status,200);
+  // The bounded selector is still how an EXPLICIT story-collection request finds the later row.
+  assert.equal((await assign(s,'one-story-a-day')).status,200);
 });
 
 test('question completion resumes pending picture retelling without a new assignment',async()=>{

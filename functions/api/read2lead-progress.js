@@ -7,6 +7,7 @@ import { buildSkillQuality } from './_read2lead-profile-quality.js';
 import { loadProgressState, PACKS_TO_NEXT_LEVEL, publicProgressState, spendUse } from './_read2lead-v2-state.js';
 import { isV2PackSchemaVersion, packHasV2Schema } from './_read2lead-pack-schema.js';
 import { reconcileStrandedPack } from './_read2lead-reconcile-stranded.js';
+import { christmasView, isUnfinishedOriginalPack } from '../lib/read2lead/osad-listen.mjs';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -54,9 +55,14 @@ export async function onRequestGet(context) {
   const requireReviewBeforeNextPack = shouldRequireReviewBeforeNextPack(codeData);
   const nextPackLocked = currentPackBlocksGeneration(progress.current_pack, requireReviewBeforeNextPack);
   const state = dashboardState(progress.current_pack);
+  // R2L-XMAS-OSAD: original books are retired; home must not offer "Đọc tiếp" for one.
+  // `context.now` is a test seam only (never a request value). `christmas` exists only 1 Dec - 1 Jan (Vietnam).
+  const christmas = christmasView(codeData, { now: context.now });
 
   return json({
     ok: true,
+    ...(isUnfinishedOriginalPack(codeData.progress?.current_pack) ? { original_pack_retired: true } : {}),
+    ...(christmas ? { christmas } : {}),
     state,
     state_label: stateLabel(state),
     primary_action: primaryAction(state, code, nextPackLocked),

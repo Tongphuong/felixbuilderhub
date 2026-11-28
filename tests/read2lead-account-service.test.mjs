@@ -166,7 +166,10 @@ test('route matrix covers every existing transitive account-storage entry point 
         if (!externalRead) assert.doesNotMatch(code, /\b(?:AI|ai)\.run\s*\(/, 'AI dependency needs integration: ' + dep);
         const guardedAssignment = row.execution === 'catalogue-only' && row.pattern === '/api/generate-read2lead-pack'
           && dep === path.join(repo, 'functions/api/generate-read2lead-pack.js');
-        if (!guardedAssignment && !externalRead) assert.doesNotMatch(code, /\bfetch\s*\(/, 'external dependency needs explicit integration: ' + dep);
+        // R2L-XMAS-OSAD: the library-complete route reads the bundled (static, hash-pinned) ASSETS
+        // book-library.json only: not an external service. Exempt that one file, nothing else.
+        const bundledAssetRead = row.pattern === '/api/read2lead-library-complete' && dep === file;
+        if (!guardedAssignment && !externalRead && !bundledAssetRead) assert.doesNotMatch(code, /\bfetch\s*\(/, 'external dependency needs explicit integration: ' + dep);
       }
       for (const method of row.methods) assert.equal(typeof row.handlers['onRequest' + method[0] + method.slice(1).toLowerCase()], 'function', relative);
     } else assert.ok(row.reason.length > 30);
