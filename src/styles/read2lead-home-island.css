@@ -572,7 +572,7 @@
 /* homework / "more" primaries fill their card (the >=1200 story-grid rule above sizes the legacy story button) */
 .rh__hw .rh__primary, .rh__more .rh__primary { width: 100%; align-self: stretch; min-width: 0; grid-column: auto; grid-row: auto; margin-top: 0; }
 @media (min-width: 1024px) {
-  .rh__hw-step-text { white-space: nowrap; font-size: 16px; }
+  .rh__hw-step-text { font-size: 16px; line-height: 1.15; min-width: 0; }
 }
 .rh[data-home-state="hw-done"] .rh__cal-note { display: none; }
 @media (min-width: 1024px) { .rh[data-home-state="hw-done"] .rh__cal-note { display: block; } }
