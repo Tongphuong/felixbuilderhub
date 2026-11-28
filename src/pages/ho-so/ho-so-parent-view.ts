@@ -1,4 +1,5 @@
 import type { ProgressPayload } from './ho-so';
+import { libraryStoryHref } from '../../lib/r2l-xmas-home.mjs';
 import { escapeHtml, firstName, qs } from './ho-so';
 import { renderGiftGoalCard, type GiftGoalItem, type GiftGoalRedemption } from '../../lib/gift-goal-card';
 
@@ -126,7 +127,7 @@ function renderQuality(data: ProgressPayload) {
 function renderStories(data: ProgressPayload) {
   const storyProgress = (data.story_progress || {}) as Record<string, unknown>;
   const stories = Array.isArray(storyProgress.stories) ? storyProgress.stories as Array<Record<string, unknown>> : [];
-  const body = stories.slice(0, 6).map((story) => `<a class="ho-so-story" href="${escapeHtml(story.lesson_path || '#')}"><span class="ho-so-story__icon" aria-hidden="true">${escapeHtml(story.emoji || '📖')}</span><span class="ho-so-story__copy"><strong>${escapeHtml(story.title || 'Truyện')}</strong><small>${escapeHtml([story.topic, formatLevel(story.level), formatDate(story.completed_at)].filter(Boolean).join(' · '))}</small></span>${story.score_percent != null ? `<span class="ho-so-story__score">${Number(story.score_percent)}%</span>` : ''}</a>`).join('');
+  const body = stories.slice(0, 6).map((story) => `<a class="ho-so-story" href="${escapeHtml(libraryStoryHref(story) || story.lesson_path || '#')}"><span class="ho-so-story__icon" aria-hidden="true">${escapeHtml(story.emoji || '📖')}</span><span class="ho-so-story__copy"><strong>${escapeHtml(story.title || 'Truyện')}</strong><small>${escapeHtml([story.topic, formatLevel(story.level), formatDate(story.completed_at)].filter(Boolean).join(' · '))}</small></span>${story.score_percent != null ? `<span class="ho-so-story__score">${Number(story.score_percent)}%</span>` : ''}</a>`).join('');
   return `<div class="ho-so-card-head"><h3>Truyện đã đọc</h3><small>${Number(storyProgress.total_completed || 0)} bài</small></div>${body || `<div class="ho-so-empty">Chưa có truyện nào — bắt đầu bằng cách tạo bài đầu tiên.<div class="mt-3"><a class="fx-btn fx-btn--primary" href="/read2lead#form">Tạo bài đầu tiên →</a></div></div>`}`;
 }
 

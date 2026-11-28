@@ -3,6 +3,7 @@
  * Extracted and adapted from the old hoc-sinh page (now deleted).
  */
 import type { ProgressPayload } from './ho-so';
+import { isNoStoryMessage, noStoryLinks } from '../../lib/r2l-xmas-home.mjs';
 import { escapeHtml, firstName, qs } from './ho-so';
 
 import { isV3Enabled } from '../../config/flags';
@@ -222,6 +223,18 @@ function showError(message: string) {
   const el = qs('#ho-so-error');
   if (!el) return;
   el.textContent = message;
+  // "No story right now": the child is offered the library and home, not only a retry (R2L-XMAS-OSAD).
+  if (isNoStoryMessage(message)) {
+    const row = document.createElement('p');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;margin:12px 0 0';
+    for (const link of noStoryLinks(currentAccessCode)) {
+      const a = document.createElement('a');
+      a.className = 'fx-btn fx-btn--secondary'; a.href = link.href; a.textContent = link.text;
+      a.style.cssText = 'min-height:48px;display:inline-flex;align-items:center';
+      row.append(a);
+    }
+    el.append(row);
+  }
   el.classList.remove('hidden');
 }
 

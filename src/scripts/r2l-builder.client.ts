@@ -11,6 +11,7 @@
  * /api/check-generation-status. The 4-stage label rotation is PURELY COSMETIC —
  * phase transitions are driven only by a real API `done`, never by the timer.
  */
+import { isNoStoryMessage, noStoryLinks } from '../lib/r2l-xmas-home.mjs';
 
 type Phase = 'build' | 'generating' | 'result' | 'error';
 
@@ -220,7 +221,23 @@ function initBuilder(): void {
     if (errorMessage) {
       errorMessage.textContent = msg || 'Có lỗi xảy ra, vui lòng thử lại.';
     }
+    showNoStoryWays(msg);
     setPhase('error');
+  }
+
+  // "No story right now": offer the library and home next to "Thử lại" (R2L-XMAS-OSAD), never a dead end.
+  function showNoStoryWays(msg: string): void {
+    const actions = document.querySelector<HTMLElement>('#error-card .r2l-result-actions');
+    if (!actions) return;
+    actions.querySelectorAll('[data-nostory]').forEach((node) => node.remove());
+    if (!isNoStoryMessage(msg)) return;
+    let code = '';
+    try { code = new URLSearchParams(location.search).get('code') || sessionStorage.getItem('r2l_access_code') || ''; } catch { code = ''; }
+    for (const link of noStoryLinks(code)) {
+      const a = document.createElement('a');
+      a.className = 'fx-btn fx-btn--secondary fx-btn--lg'; a.href = link.href; a.textContent = link.text; a.setAttribute('data-nostory', '');
+      actions.append(a);
+    }
   }
 
   function backToBuild(): void {
