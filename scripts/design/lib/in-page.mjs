@@ -27,15 +27,27 @@ export function scanText() {
   const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const ratio = (a, b) => { const l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
 
-  function backdrop(el) {
+  function backdrop(el, rect) {
     const layers = [];
-    let opaque = false;
+    let holder = null; // the ancestor that supplied the opaque colour (null: none did)
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
       const c = parse(cs.backgroundColor);
       if (c === null) return null;
-      if (c[3] > 0) { layers.push(c); if (c[3] >= 1) { opaque = true; break; } }
+      if (c[3] > 0) { layers.push(c); if (c[3] >= 1) { holder = n; break; } }
+    }
+    // A picture (an inline <svg> sky, an <img>, a <video>, a <canvas>) painted inside that colour and UNDER the text hides the colour from the
+    // text: the real backdrop is unknowable from the DOM, so report "unknown" (null) and let the screenshot sampler read it. Without this,
+    // cream text on an inline-SVG night sky was judged against the page colour and called "invisible" (2026-11-28, Christmas home).
+    if (rect) {
+      const cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
+      // geometry, not hit-testing: decorative pictures are usually pointer-events:none, which elementsFromPoint skips
+      for (const under of document.querySelectorAll('svg,img,video,canvas')) {
+        if (el.contains(under) || under.contains(el) || (holder && !holder.contains(under))) continue;
+        const r = under.getBoundingClientRect();
+        if (r.width >= 24 && r.height >= 24 && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return null;
+      }
     }
     let base = [255, 255, 255, 1];
     for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
@@ -113,7 +125,7 @@ export function scanText() {
     if (fg && svg) fg[3] *= parseFloat(cs.fillOpacity || '1');
     if (fg) fg = [fg[0], fg[1], fg[2], fg[3] * opacity];
     it.fg = fg;
-    it.bg = svg ? null : backdrop(el);
+    it.bg = svg ? null : backdrop(el, u);
     if (!it.why) {
       it.vis = true;
       if (fg && it.bg) { const eff = over(fg, it.bg); it.ratio = ratio(eff, it.bg); it.fgEff = eff; if (it.ratio < 1.1) { it.vis = false; it.why = 'text colour equals its background'; } }
@@ -177,7 +189,9 @@ export function contractChecks(args) {
     const all = args.primary ? [...document.querySelectorAll(sel(args.primary.id))] : [];
     const vis = all.filter(visible);
     const p = [];
-    if (args.primary && all.length !== 1) p.push('expected exactly 1 element with data-design="' + args.primary.id + '", found ' + all.length);
+    // One VISIBLE primary per screen state. A multi-state page (homework: record / review / camera-off / done) may carry the same id on the
+    // primary of each state, the other states being hidden; two VISIBLE ones, or none at all, still fail.
+    if (args.primary && (all.length === 0 || vis.length > 1)) p.push('expected exactly 1 element with data-design="' + args.primary.id + '", found ' + all.length);
     if (args.primary && all.length >= 1 && vis.length === 0) p.push('primary is not visible');
     const el = vis[0] || all[0];
     let height = null;

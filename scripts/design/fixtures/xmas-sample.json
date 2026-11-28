@@ -1,0 +1,21 @@
+{
+  "_source": "Sample data shown in the locked Christmas mocks (_design/read2lead-giang-sinh/mocks/*). Merged OVER mock-sample.json (the island sample: Minh, Bạc ★★, the Hoang/Hieuenzo/Percy boards) by drivers/r2l-xmas.mjs. The driver puts these VALUES into the real API response SHAPES so the pixel diff measures design, not data.",
+  "season_now": "2026-12-05T10:00:00+07:00",
+  "today_vn": "2026-12-05",
+  "task": { "title": "The Sky Is Blue!", "mode": "retell", "story_key": "c1-b01-s01", "due_date": "2026-12-07" },
+  "states": {
+    "todo": { "child": { "diamonds": 55, "streak_days": 3 }, "doors_open": [1, 2, 3, 4], "next_door": 5, "hw_status": "todo" },
+    "submitted": { "child": { "diamonds": 75, "streak_days": 4 }, "doors_open": [1, 2, 3, 4, 5], "next_door": 6, "hw_status": "submitted" },
+    "prize": { "child": { "diamonds": 55, "streak_days": 3 }, "doors_open": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], "next_door": null, "hat_unlocked": true, "hw_status": "submitted" }
+  },
+  "done": { "awarded": 20, "diamonds": 75, "door_opened": 5, "doors_open": [1, 2, 3, 4, 5], "next_door": 6 },
+  "library": {
+    "audio_seconds": 102,
+    "books": [
+      { "id": "b1", "collection": 1, "month": 1 },
+      { "id": "b2", "collection": 2, "month": 1 },
+      { "id": "b3", "collection": 3, "month": 1 }
+    ],
+    "story": { "id": "c1-b01-s01", "bookId": "b1", "number": 1, "title": "The Sky Is Blue!", "pages": [4, 5] }
+  }
+}
