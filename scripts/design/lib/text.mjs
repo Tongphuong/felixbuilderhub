@@ -27,7 +27,9 @@ export function sampleBackdrop(png, rect, fg) {
     e.n++; e.r += r; e.g += g; e.b += b; buckets.set(k, e);
     used++;
   }
-  if (!used) return null;
+  // every sampled pixel is the text colour (or within 60 of it): the text is painted on its own colour, i.e. invisible. Report the text colour
+  // as the backdrop so the caller sees ratio 1 and marks the item invisible, instead of "unmeasurable" (which still counts as visible).
+  if (!used) return fg ? [fg[0], fg[1], fg[2]] : null;
   let best = null;
   for (const e of buckets.values()) if (!best || e.n > best.n) best = e;
   return [best.r / best.n, best.g / best.n, best.b / best.n];

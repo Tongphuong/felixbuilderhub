@@ -45,6 +45,9 @@ export function scanText() {
       // geometry, not hit-testing: decorative pictures are usually pointer-events:none, which elementsFromPoint skips
       for (const under of document.querySelectorAll('svg,img,video,canvas')) {
         if (el.contains(under) || under.contains(el) || (holder && !holder.contains(under))) continue;
+        // it must actually PAINT something and sit BEHIND the text (earlier in document order): an empty <svg> overlay paints nothing
+        if (!(under.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        if (under.tagName.toLowerCase() === 'svg' && !under.querySelector('rect,path,circle,ellipse,polygon,polyline,line,image,g,use')) continue;
         const r = under.getBoundingClientRect();
         if (r.width >= 24 && r.height >= 24 && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return null;
       }
