@@ -1925,6 +1925,8 @@ export function publicProgressState(state) {
     avatar: state.avatar,
     monster_parts: publicMonsterManifest(),
     unlocked_parts: Array.isArray(state.unlocked_parts) ? state.unlocked_parts : [],
+    // R2L-XMAS-OSAD: derived server-side from the account (see accountSantaHatUnlocked); survives the season, unlike progress.christmas.
+    santa_hat_unlocked: state.santa_hat_unlocked === true,
     gift_goal: normalizeGiftGoal(state.gift_goal),
     redemptions: normalizeRedemptions(state.redemptions),
     inventory: normalizeInventory(state.inventory),
