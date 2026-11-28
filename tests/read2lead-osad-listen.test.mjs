@@ -433,3 +433,67 @@ test('Santa hat on the LIVE save path (shop routes): refused at 23 doors, accept
     await at(AT.jan2, async () => { assert.equal((await shop(f24, { hat: 'hat-santa-sky' })).status, 200); });
   } finally { f24.db.close(); }
 });
+
+test('daily cap: 5 paid, the 6th unpaid but recorded; the next Vietnam day pays again; doors unaffected', async () => {
+  const f = fixture();
+  try {
+    // 23:59 Vietnam on 5 Dec = 16:59Z; 00:00 on 6 Dec = 17:00Z.
+    await at('2026-12-05T16:59:00Z', async () => {
+      for (let n = 1; n <= 5; n++) assert.equal((await (await f.finish(S(n))).json()).diamonds_awarded, 10);
+      const sixth = await f.finish(S(6)), body = await sixth.json();
+      assert.equal(sixth.status, 200); assert.equal(body.ok, true); assert.equal(body.diamonds_awarded, 0);
+      assert.equal(body.daily_limit_reached, true); assert.match(body.message, /^Hôm nay con đã nhận đủ kim cương/);
+      assert.equal(f.wallet().diamonds, 2050); assert.equal(f.wallet().completed_packs, 5);
+      assert.equal(f.account().library_completions[S(6)].diamonds, 0); // recorded for the parent history
+      assert.ok(f.account().progress.review_history.some(r => r.library_story_id === S(6)));
+      assert.equal(learningStarTotals(f.wallet().learning_receipts, { now: new Date(), startsAt: '2026-01-01T00:00:00Z' }).reading, 5);
+      assert.equal((await (await f.finish(S(6))).json()).already_completed, true); // still pay-once, no second record
+      assert.equal(body.door_opened, 6 > 5 ? null : body.door_opened); // door 6 is not available on 5 Dec; date rule, not the cap
+    });
+    await at('2026-12-05T17:00:00Z', async () => {
+      const next = await (await f.finish(S(7))).json();
+      assert.equal(next.diamonds_awarded, 10); assert.equal(next.daily_limit_reached, undefined);
+      assert.equal(f.wallet().diamonds, 2060);
+    });
+    // A capped story opens its door when the date allows (catch-up on 24 Dec).
+    await at(AT.dec24, async () => {
+      const g = fixture({ account: doors(3) });
+      try {
+        for (let n = 1; n <= 5; n++) await g.finish(S(n));
+        const capped = await (await g.finish(S(6))).json();
+        assert.equal(capped.diamonds_awarded, 0); assert.equal(capped.door_opened, 9); assert.equal(g.account().christmas_2026.doors.length, 9);
+      } finally { g.db.close(); }
+    });
+  } finally { f.db.close(); }
+});
+
+test('daily cap holds under 7 concurrent finishes of 7 different stories through the real runner', async () => {
+  const f = fixture();
+  try {
+    await at(AT.nov28, async () => {
+      const bodies = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async n => (await f.finish(S(n))).json()));
+      const paid = bodies.filter(b => b.diamonds_awarded === 10).length;
+      assert.equal(paid, 5, JSON.stringify(bodies.map(b => [b.ok, b.diamonds_awarded, b.error])));
+      assert.equal(f.wallet().diamonds, 2050); assert.equal(f.wallet().completed_packs, 5);
+      assert.equal(Object.values(f.account().library_completions).filter(r => r.diamonds > 0).length, 5);
+    });
+  } finally { f.db.close(); }
+});
+
+test('library completions never touch pack_history or level_progress (the level quality-gate window)', async () => {
+  const f = fixture({ wallet: { pack_history: [{ pack_id: 'real', completed_at: '2026-10-01T00:00:00.000Z', score_percent: 90, passed: true }], level_progress: { L1: 2 } } });
+  try {
+    const before = f.wallet();
+    // All 31 library stories, 5 per Vietnam day over 7 days (the synthetic library has 31).
+    for (let day = 0; day < 7; day++) {
+      await at(new Date(Date.parse('2026-11-01T05:00:00Z') + day * 86400000).toISOString(), async () => {
+        for (let n = day * 5 + 1; n <= Math.min(31, day * 5 + 5); n++) assert.equal((await (await f.finish(S(n))).json()).diamonds_awarded, 10);
+      });
+    }
+    const after = f.wallet();
+    assert.equal(JSON.stringify(after.pack_history), JSON.stringify(before.pack_history));
+    assert.equal(after.level_progress.L1, 2); assert.equal(Object.values(after.level_progress).reduce((a, b) => a + b, 0), 2); // normalisation only adds zero levels
+    assert.equal(Object.keys(f.account().library_completions).length, 31);
+    assert.equal(after.completed_packs, 31);
+  } finally { f.db.close(); }
+});

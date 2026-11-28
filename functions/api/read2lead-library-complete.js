@@ -64,13 +64,14 @@ export async function onRequestPost(context) {
     return json({ ok: true, already_completed: true, story_id: story.id, diamonds_awarded: 0,
       diamonds: state.diamonds, christmas: christmasView(account, { now }), door_opened: null });
   }
-  // One door per finished activity, and only for an activity that actually paid.
+  // One door per finished activity (date-limited by §1.6, so the daily pay cap does not apply to doors).
   const door = openChristmasDoor(done.account, { now });
   const nextAccount = door.account;
   await saveProgressState(env, code, done.state);
   await env.READ2LEAD_CODES.put(code, JSON.stringify(nextAccount));
   return json({ ok: true, already_completed: false, story_id: story.id, diamonds_awarded: done.paid,
-    diamonds: done.state.diamonds, christmas: christmasView(nextAccount, { now }), door_opened: door.ok ? door.door : null });
+    diamonds: done.state.diamonds, christmas: christmasView(nextAccount, { now }), door_opened: door.ok ? door.door : null,
+    ...(done.limited ? { daily_limit_reached: true, message: 'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!' } : {}) });
 }
 
 function json(body, status = 200) {

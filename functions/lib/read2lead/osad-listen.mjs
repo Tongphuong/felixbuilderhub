@@ -6,8 +6,10 @@
 // `library_completions`), never inside `progress`: normalizeProgressState() drops
 // unknown fields (takeover map, landmine 5).
 import { isStoryPack } from './story-catalogue.mjs';
-import { applyPackCompletion, vietnamDateKey } from '../../api/_read2lead-v2-state.js';
+import { vietnamDateKey } from '../../api/_read2lead-v2-state.js';
+import { recordLearningReceipt } from './learning-stars.mjs';
 
+export const LIBRARY_PAID_PER_DAY = 5;        // paid completions per child per Vietnam day (Phuong may change)
 export const LIBRARY_STORY_DIAMONDS = 10;      // 5 per page x 2 pages (Phuong, 2026-11-27)
 export const CHRISTMAS_DOORS = 24;
 export const CHRISTMAS_FIRST_DAY = '2026-12-01'; // inclusive, Vietnam date
@@ -94,36 +96,37 @@ export function openChristmasDoor(account, { now } = {}) {
 }
 
 /**
- * Library completion, pure. Pays LIBRARY_STORY_DIAMONDS once per story_id through the existing
- * per-pack diamond ledger (page_diamonds_paid) via applyPackCompletion, so completed_packs, the
- * pack history and the weekly Stars reading board credit it exactly like one finished book.
- * The account-level `library_completions[story_id]` is the authority for "already paid"
- * (completed_pack_ids only remembers the last 100).
+ * Library completion, pure. Pays LIBRARY_STORY_DIAMONDS once per story_id, at most LIBRARY_PAID_PER_DAY
+ * paid completions per Vietnam day. A paid one adds the balance, completed_packs +1 and the weekly Stars
+ * receipt. It deliberately writes NO pack_history row and leaves level_progress alone: pack_history is the
+ * window passesLevelQualityGate reads, and a listen is not a graded lesson. Over the cap the story is
+ * still recorded (library_completions + the parent's review_history row) but pays 0 and credits nothing.
+ * `library_completions[story_id]` is the authority for "already done" (completed_pack_ids keeps only 100).
  */
 export function applyLibraryCompletion({ account, state, story, now }) {
-  const id = story.id, key = 'library:' + id, at = resolveNow(now).toISOString();
+  const id = story.id, key = 'library:' + id, at = resolveNow(now).toISOString(), today = vietnamDateKey(at);
   const done = account.library_completions && typeof account.library_completions === 'object' ? account.library_completions : {};
-  if (Object.hasOwn(done, id)) return { already: true, paid: 0, account, state };
-  let nextState = state, paid = 0;
-  // Recovery: a previous attempt saved the balance but not the account record.
-  if (!state.completed_pack_ids.includes(key)) {
-    const applied = applyPackCompletion(state, {
-      packId: key, completedAt: at, pageDiamonds: LIBRARY_STORY_DIAMONDS,
-      rewardsEarned: { diamonds: 0, xp: 0 }, learningSource: key, learningKind: 'story_questions',
-    });
-    paid = applied.diamonds_credited;
-    // Titles for the parent surfaces: pack_history rows are free-form.
-    nextState = { ...applied.state, pack_history: [{ ...applied.state.pack_history[0], story_title: story.title,
-      library_story_id: id, review_summary: { completed: true } }, ...applied.state.pack_history.slice(1)] };
+  if (Object.hasOwn(done, id)) return { already: true, paid: 0, limited: false, account, state };
+  const paidToday = Object.values(done).filter(row => row?.diamonds > 0 && typeof row.at === 'string' && vietnamDateKey(row.at) === today).length;
+  let nextState = state, paid = 0, recorded = 0, limited = false;
+  if (state.completed_pack_ids.includes(key)) {
+    recorded = LIBRARY_STORY_DIAMONDS; // recovery: a previous attempt saved the balance but not the account record
+  } else if (paidToday >= LIBRARY_PAID_PER_DAY) {
+    limited = true;
+  } else {
+    paid = recorded = LIBRARY_STORY_DIAMONDS;
+    nextState = { ...state, diamonds: state.diamonds + paid, completed_packs: state.completed_packs + 1,
+      completed_pack_ids: [...state.completed_pack_ids, key].slice(-100),
+      learning_receipts: recordLearningReceipt(state.learning_receipts, { source: key, kind: 'story_questions', at, diamonds: paid }) };
   }
   const progress = account.progress || {};
   const nextAccount = {
     ...account,
-    library_completions: { ...done, [id]: { at, diamonds: paid, title: story.title } },
-    progress: { ...progress, completed_packs: nextState.completed_packs, last_activity_at: at,
-      review_history: [{ pack_id: key, status: 'reviewed_library_listen', title: story.title, topic: '',
-        level: nextState.current_level, reviewed_at: at, library_story_id: id, schema_version: 2 },
+    library_completions: { ...done, [id]: { at, diamonds: recorded, title: story.title } },
+    progress: { ...progress, ...(paid ? { completed_packs: nextState.completed_packs } : {}), last_activity_at: at,
+      review_history: [{ pack_id: key, status: 'reviewed_library_listen', title: story.title, story_title: story.title, topic: '',
+        level: nextState.current_level, reviewed_at: at, library_story_id: id, review_summary: { completed: true }, schema_version: 2 },
       ...(Array.isArray(progress.review_history) ? progress.review_history : [])].slice(0, 20) },
   };
-  return { already: false, paid, account: nextAccount, state: nextState };
+  return { already: false, paid, limited, account: nextAccount, state: nextState };
 }
