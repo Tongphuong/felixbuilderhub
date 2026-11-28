@@ -1,0 +1,167 @@
+// POST /api/read2lead-homework-submit  (multipart/form-data)
+//   code     the child's access code
+//   task_id  the assignment id (homework_today.task_id)
+//   video    the recording: mp4 / webm / mov, at most 80 MB
+//
+// Stores the video to private R2 at osad/subs/{CODE}/{YYYY-MM-DD}-{id}.{ext},
+// records the submission in the account store (key osad_hw:{CODE}), and pays
+// 20 diamonds ONCE per assignment (R2L-XMAS-OSAD, Lane H).
+//
+// 201 {ok, already_submitted:false, submission, diamonds_awarded:20, diamonds}
+// 200 {ok, already_submitted:true,  submission, diamonds_awarded:0,  diamonds}
+//     (a second submit for the same assignment: nothing stored, nothing paid)
+// Errors {ok:false, error, message(vi)}: 400 invalid_form | code_missing |
+//   task_required | video_required | video_empty | code_invalid, 403
+//   task_not_assigned, 404 code_not_found, 413 video_too_large, 415
+//   video_type_invalid, 429 rate limited, 500 config_error, 502 storage_error.
+import { authorizeParentCode, json } from './parent/portfolio.js';
+import { validateVideoFile } from './admin/portfolio/upload.js';
+import { classKv } from './admin/_classes.js';
+import { loadProgressState } from './_read2lead-v2-state.js';
+import {
+  assignedOsadTasks,
+  findSubmission,
+  loadHomeworkAccount,
+  loadOsadRecord,
+  payOsadHomework,
+  saveOsadRecord,
+  vnDateFromMs,
+  OSAD_HOMEWORK_DIAMONDS,
+} from '../lib/read2lead/osad-homework.mjs';
+
+const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const VIDEO_ERRORS_VI = {
+  video_required: 'Con chưa chọn video. Con quay hoặc chọn một video nhé.',
+  video_type_invalid: 'Con hãy chọn video MP4, WebM hoặc MOV nhé.',
+  video_empty: 'Video này đang trống. Con quay lại hoặc chọn video khác nhé.',
+  video_too_large: 'Video lớn hơn 80MB. Con quay ngắn hơn hoặc chọn video nhẹ hơn nhé.',
+};
+
+function makeSubmissionId() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let value = '';
+  for (const byte of bytes) {
+    if (byte >= 252) continue;
+    value += ID_CHARS[byte % ID_CHARS.length];
+    if (value.length === 12) return `sub_${value}`;
+  }
+  return makeSubmissionId();
+}
+
+// MediaRecorder reports types like "video/webm;codecs=vp9"; validateVideoFile
+// does an exact lookup, so judge the bare media type.
+function bareVideo(video) {
+  if (!video || typeof video.type !== 'string') return video;
+  return { size: video.size, type: video.type.split(';')[0].trim().toLowerCase() };
+}
+
+const publicSubmission = (sub) => ({
+  id: sub.id,
+  task_id: sub.task_id,
+  story_key: sub.story_key,
+  mode: sub.mode,
+  submitted_at: sub.submitted_at,
+  size: sub.size,
+  content_type: sub.content_type,
+});
+
+/** `now` is an injectable clock for tests (ms since epoch); production never passes it. */
+export async function handleSubmit(context, { now = () => Date.now() } = {}) {
+  const { request, env } = context;
+  if (!env.R2L_MEDIA) {
+    return json({ ok: false, error: 'config_error', message: 'Hệ thống video chưa được cấu hình.' }, 500);
+  }
+
+  let formData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return json({ ok: false, error: 'invalid_form', message: 'Không đọc được bài nộp. Con thử lại nhé.' }, 400);
+  }
+
+  const auth = await authorizeParentCode(context, formData.get('code') ?? formData.get('access_code'));
+  if (auth.response) return auth.response;
+  const code = auth.code;
+  // The code becomes an R2 key segment: refuse anything path-like.
+  if (!/^[A-Z0-9_-]{3,64}$/.test(code)) {
+    return json({ ok: false, error: 'code_invalid', message: 'Mã học sinh không hợp lệ.' }, 400);
+  }
+
+  const taskId = String(formData.get('task_id') || '').trim();
+  if (!taskId) {
+    return json({ ok: false, error: 'task_required', message: 'Thiếu bài tập. Con quay lại trang chủ và mở bài nhé.' }, 400);
+  }
+
+  const account = await loadHomeworkAccount(env, code, auth.codeRecord, { catalogue: null });
+  const task = assignedOsadTasks(account).find((t) => t.id === taskId);
+  if (!task) {
+    return json({ ok: false, error: 'task_not_assigned', message: 'Bài này chưa được giao cho lớp của con.' }, 403);
+  }
+
+  // Already submitted: one record, one payment. Nothing is stored or paid again.
+  const existing = findSubmission(account, taskId);
+  if (existing) {
+    const state = await loadProgressState(env, code, auth.codeRecord);
+    return json({
+      ok: true,
+      already_submitted: true,
+      submission: publicSubmission(existing),
+      diamonds_awarded: 0,
+      diamonds: Number(state.diamonds) || 0,
+    }, 200);
+  }
+
+  const video = formData.get('video');
+  const validation = validateVideoFile(bareVideo(video));
+  if (!validation.ok) {
+    return json({ ok: false, error: validation.error, message: VIDEO_ERRORS_VI[validation.error] }, validation.status);
+  }
+
+  const nowMs = now();
+  const id = makeSubmissionId();
+  const videoKey = `osad/subs/${code}/${vnDateFromMs(nowMs)}-${id}.${validation.extension}`;
+  const contentType = String(video.type).split(';')[0].trim().toLowerCase();
+
+  try {
+    await env.R2L_MEDIA.put(videoKey, video, { httpMetadata: { contentType } });
+  } catch {
+    return json({ ok: false, error: 'storage_error', message: 'Chưa lưu được video. Con thử lại nhé.' }, 502);
+  }
+
+  const submission = {
+    id,
+    task_id: taskId,
+    story_key: task.story_key,
+    mode: task.mode,
+    submitted_at: new Date(nowMs).toISOString(),
+    video_key: videoKey,
+    size: video.size,
+    content_type: contentType,
+    diamonds_paid: OSAD_HOMEWORK_DIAMONDS,
+  };
+
+  let diamonds;
+  try {
+    const kv = classKv(env);
+    const record = await loadOsadRecord(kv, code);
+    await saveOsadRecord(kv, code, { submissions: [submission, ...record.submissions] });
+    diamonds = await payOsadHomework(env, code, auth.codeRecord);
+  } catch {
+    // Roll the object back (best effort; the gateway's media effects also do).
+    try { await env.R2L_MEDIA.delete(videoKey); } catch { /* unreferenced private object */ }
+    return json({ ok: false, error: 'storage_error', message: 'Chưa lưu được bài nộp. Con thử lại nhé.' }, 502);
+  }
+
+  return json({
+    ok: true,
+    already_submitted: false,
+    submission: publicSubmission(submission),
+    diamonds_awarded: OSAD_HOMEWORK_DIAMONDS,
+    diamonds,
+  }, 201);
+}
+
+export async function onRequestPost(context) {
+  return handleSubmit(context);
+}

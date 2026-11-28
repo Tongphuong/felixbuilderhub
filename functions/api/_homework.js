@@ -290,7 +290,58 @@ export function parseFrameStems(frame_text) {
 // Schema v3 task validators
 // ---------------------------------------------------------------------------
 
-const TASK_TYPES = new Set(['read', 'present', 'story', 'build', 'picture', 'qa']);
+const TASK_TYPES = new Set(['read', 'present', 'story', 'build', 'picture', 'qa', 'osad_video']);
+
+// ---------------------------------------------------------------------------
+// osad_video (R2L-XMAS-OSAD, 2026-11-28): "watch this One Story a Day story,
+// then record yourself dubbing or retelling it". The task carries ONLY a
+// catalogue key, never any story text (the repo is public; the catalogue
+// lives in private R2). The task id doubles as the ASSIGNMENT id: the child's
+// submission and its 20-diamond reward are keyed on it, so re-assigning the
+// same story later is a new assignment and pays again, while re-saving the
+// same task keeps its id and pays nothing twice.
+// ---------------------------------------------------------------------------
+export const OSAD_STORY_KEY_PATTERN = /^L[12]_[A-Z][a-z]{2}_\d{2}$/;
+export const OSAD_MODES = Object.freeze(['dub', 'retell']);
+const OSAD_TASK_ID_PATTERN = /^ov_[a-z0-9]{6,20}$/;
+
+function makeOsadTaskId() {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return 'ov_' + Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+function validDateString(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+// `osadStoryKeys` is optional: a Set (or anything with .has) of the keys in
+// the private catalogue. When supplied, an unknown key is refused. This pure
+// validator cannot fetch the catalogue (no I/O here); callers that can pass it.
+function validateOsadVideoTask(taskRaw, index, osadStoryKeys) {
+  const label = `Nhiệm vụ ${index + 1}`;
+  const story_key = String(taskRaw.story_key || '');
+  if (!OSAD_STORY_KEY_PATTERN.test(story_key)) {
+    return { ok: false, error_vi: `${label}: chưa chọn truyện hợp lệ.` };
+  }
+  if (osadStoryKeys && typeof osadStoryKeys.has === 'function' && !osadStoryKeys.has(story_key)) {
+    return { ok: false, error_vi: `${label}: không tìm thấy truyện này trong thư viện.` };
+  }
+  const mode = String(taskRaw.mode || '');
+  if (!OSAD_MODES.includes(mode)) {
+    return { ok: false, error_vi: `${label}: chọn lồng tiếng hoặc kể lại.` };
+  }
+  let due_date = null;
+  if (taskRaw.due_date !== undefined && taskRaw.due_date !== null && taskRaw.due_date !== '') {
+    due_date = String(taskRaw.due_date);
+    if (!validDateString(due_date)) return { ok: false, error_vi: `${label}: ngày hạn nộp không hợp lệ.` };
+  }
+  const id = OSAD_TASK_ID_PATTERN.test(String(taskRaw.id || '')) ? String(taskRaw.id) : makeOsadTaskId();
+  return { ok: true, value: { id, type: 'osad_video', story_key, mode, ...(due_date ? { due_date } : {}) } };
+}
 
 function validateReadTask(taskRaw, id, index) {
   const label = `Nhiệm vụ ${index + 1}`;
@@ -413,7 +464,7 @@ function validateQaTask(taskRaw, id, index) {
  * @param {{photo?: object|null}} [ctx]
  * @returns {{ok:true, value:object}|{ok:false, error_vi:string}}
  */
-export function validateTask(taskRaw, index, { photo = null } = {}) {
+export function validateTask(taskRaw, index, { photo = null, osadStoryKeys = null } = {}) {
   if (!taskRaw || typeof taskRaw !== 'object' || Array.isArray(taskRaw)) {
     return { ok: false, error_vi: `Nhiệm vụ ${index + 1} không hợp lệ.` };
   }
@@ -421,6 +472,7 @@ export function validateTask(taskRaw, index, { photo = null } = {}) {
   if (!TASK_TYPES.has(type)) {
     return { ok: false, error_vi: `Nhiệm vụ ${index + 1} có loại không hợp lệ.` };
   }
+  if (type === 'osad_video') return validateOsadVideoTask(taskRaw, index, osadStoryKeys);
   const id = resolveId(taskRaw.id, `t${index + 1}`);
   switch (type) {
     case 'read': return validateReadTask(taskRaw, id, index);
@@ -441,7 +493,7 @@ export function validateTask(taskRaw, index, { photo = null } = {}) {
  * @param {object} input
  * @returns {{ok:true, value:{tasks:object[], note_vi:string, photo:object|null}}|{ok:false, error_vi:string}}
  */
-export function validateHomeworkTasksInput({ tasks, note_vi, photo, class_id } = {}) {
+export function validateHomeworkTasksInput({ tasks, note_vi, photo, class_id, osadStoryKeys = null } = {}) {
   const photoResult = validatePhotoRef(photo, class_id);
   if (!photoResult.ok) return photoResult;
 
@@ -455,7 +507,7 @@ export function validateHomeworkTasksInput({ tasks, note_vi, photo, class_id } =
 
   const validated = [];
   for (let i = 0; i < tasksRaw.length; i++) {
-    const result = validateTask(tasksRaw[i], i, { photo: photoResult.value });
+    const result = validateTask(tasksRaw[i], i, { photo: photoResult.value, osadStoryKeys });
     if (!result.ok) return result;
     validated.push(result.value);
   }
