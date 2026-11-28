@@ -434,6 +434,25 @@ test('Santa hat on the LIVE save path (shop routes): refused at 23 doors, accept
   } finally { f24.db.close(); }
 });
 
+test('Santa hat flag in the public shop list: true at 24 doors even on 2 Jan 2027 (and the save works), false at 23', async () => {
+  const list = async f => (await (await f.call('/api/read2lead-shop', { code: CODE, action: 'list' })).json()).read2lead_state;
+  const f24 = fixture({ account: doors(24) });
+  try {
+    await at(AT.jan2, async () => {
+      assert.equal(christmasView(f24.account(), { now: AT.jan2 }), null, 'the season view is gone');
+      assert.equal((await list(f24)).santa_hat_unlocked, true);
+      assert.equal((await f24.call('/api/read2lead-shop', { code: CODE, action: 'avatar', monster: { hat: 'hat-santa-mint' } })).status, 200);
+    });
+  } finally { f24.db.close(); }
+  const f23 = fixture({ account: doors(23) });
+  try {
+    await at(AT.jan2, async () => {
+      assert.equal((await list(f23)).santa_hat_unlocked, false);
+      assert.equal((await f23.call('/api/read2lead-shop', { code: CODE, action: 'avatar', monster: { hat: 'hat-santa-mint' } })).status, 400);
+    });
+  } finally { f23.db.close(); }
+});
+
 test('daily cap: 5 paid, the 6th unpaid but recorded; the next Vietnam day pays again; doors unaffected', async () => {
   const f = fixture();
   try {

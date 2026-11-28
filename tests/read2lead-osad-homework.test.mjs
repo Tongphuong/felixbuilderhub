@@ -24,6 +24,7 @@ import {
 } from '../functions/lib/read2lead/osad-homework.mjs';
 import { handleSubmit } from '../functions/api/read2lead-homework-submit.js';
 import { onRequestGet as streamVideo } from '../functions/api/read2lead-osad-video.js';
+import { onRequestGet as replayVideo } from '../functions/api/read2lead-homework-video.js';
 import { onRequestGet as adminCatalogue } from '../functions/api/admin/osad-catalogue.js';
 import { onRequestGet as adminSubmissions } from '../functions/api/admin/classes/[id]/osad-submissions.js';
 import { loadProgressState, publicProgressState } from '../functions/api/_read2lead-v2-state.js';
@@ -697,6 +698,81 @@ test('catalogue builder refuses an output path inside the repo (full story text,
   await catalogueMain([input, join(outside, 'out.json')], { log() {}, repoRoot: root });
   // and the real default root is this repo
   await assert.rejects(() => catalogueMain([input, 'scratch-catalogue.json'], { log() {} }), /inside the repo/);
+});
+
+// ---- own-video replay (Xem lại video của con) ------------------------------
+
+function replayReq(code, task, headers = {}) {
+  const url = `https://x.test/api/read2lead-homework-video?code=${encodeURIComponent(code)}&task=${encodeURIComponent(task)}`;
+  return { url, headers: new Headers(headers) };
+}
+
+test('replay: a child streams their OWN submitted video (200 full, 206 Range, 416 past the end)', async () => {
+  const { env, bucket } = world();
+  assert.equal((await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile(64) })).res.status, 201);
+  const key = JSON.parse(env.READ2LEAD_CODES.values.get(`osad_hw:${CODE_A}`)).submissions[0].video_key;
+  assert.ok(bucket.objects.has(key), 'the stored key points at the uploaded object');
+  bucket.objects.set(key, 'V'.repeat(64)); // the fake bucket keeps the raw File; give it byte-addressable content
+
+  const full = await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1'), env });
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('Accept-Ranges'), 'bytes');
+  assert.equal((await full.arrayBuffer()).byteLength, 64);
+
+  const part = await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1', { Range: 'bytes=10-19' }), env });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('Content-Range'), 'bytes 10-19/64');
+  assert.equal((await part.arrayBuffer()).byteLength, 10);
+
+  // open-ended and over-long ends are clamped to the object size
+  const tail = await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1', { Range: 'bytes=60-999' }), env });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get('Content-Range'), 'bytes 60-63/64');
+
+  // real R2 rejects an unsatisfiable range; mirror that in the fake so the 416 branch is exercised
+  const realGet = bucket.get.bind(bucket);
+  bucket.get = async (k, o) => {
+    const m = /^bytes=(\d+)-/.exec(o?.range?.get?.('range') || '');
+    if (m && Number(m[1]) >= 64) throw new Error('range not satisfiable');
+    return realGet(k, o);
+  };
+  const beyond = await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1', { Range: 'bytes=500-600' }), env });
+  assert.equal(beyond.status, 416);
+});
+
+test("replay: another child's task id is refused 403 and never serves their bytes (both directions)", async () => {
+  const { env } = world();
+  await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile(64) });
+  await submit(env, { code: CODE_B, task_id: 'ov_bbbbbb2', video: videoFile(32) });
+  for (const [code, task] of [[CODE_B, 'ov_aaaaaa1'], [CODE_A, 'ov_bbbbbb2']]) {
+    const res = await replayVideo({ request: replayReq(code, task), env });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.equal(body.error, 'not_submitted');
+    assert.equal(body.message, 'Con chưa nộp bài này.');
+  }
+  assert.equal((await replayVideo({ request: replayReq(CODE_B, 'ov_bbbbbb2'), env })).status, 200);
+});
+
+test('replay: an assigned task with NO submission yet is refused 403 (Vietnamese)', async () => {
+  const { env } = world();
+  const res = await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1'), env });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).message, 'Con chưa nộp bài này.');
+});
+
+test('replay: path-like or empty task ids are 400, unknown code 404, missing object 404', async () => {
+  const { env, bucket } = world();
+  await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile(64) });
+  for (const bad of ['../x', 'osad/stories/L1_Apr_01', 'a/b', '..', '', 'x'.repeat(65), 'a b']) {
+    const res = await replayVideo({ request: replayReq(CODE_A, bad), env });
+    assert.equal(res.status, 400, JSON.stringify(bad));
+    assert.match((await res.json()).message, /không hợp lệ/);
+  }
+  assert.equal((await replayVideo({ request: replayReq('R2L-NOPE-9999', 'ov_aaaaaa1'), env })).status, 404);
+  const key = JSON.parse(env.READ2LEAD_CODES.values.get(`osad_hw:${CODE_A}`)).submissions[0].video_key;
+  bucket.objects.delete(key);
+  assert.equal((await replayVideo({ request: replayReq(CODE_A, 'ov_aaaaaa1'), env })).status, 404);
 });
 
 test('concurrency through the REAL account transaction runner: 3 simultaneous submits -> one record, one payment, one door', async () => {
