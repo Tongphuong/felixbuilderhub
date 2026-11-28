@@ -161,3 +161,14 @@ test('companion page sets the season flag from data-season, and from progress.ch
 test('library: a disabled "Bài tiếp theo" is grey, never a faded sun', () => {
   assert.match(libCss, /#next-story:disabled,#next-story\.is-primary:disabled\{background:#E8ECF0/);
 });
+
+test('library: disabled nav buttons ("Bài trước", "Bài tiếp theo", pages) are styled grey, never merely faded', () => {
+  assert.match(libCss, /#previous-story:disabled\{background:#E8ECF0;color:#4F6478;opacity:1;border-style:dashed/);
+  assert.match(libCss, /#next-story:disabled svg path,#previous-story:disabled svg path\{stroke:#4F6478\}/);
+  assert.match(libCss, /\.page-controls button:disabled\{opacity:1;/);
+  assert.match(libCss, /\.finish \.btn:disabled\{[^}]*opacity:1/);
+  // the only remaining generic fade must be overridden by every nav button the page disables
+  for (const id of ['previous-story', 'next-story']) {
+    assert.match(libCss, new RegExp('#' + id + ':disabled'), id + ' needs its own disabled style');
+  }
+});
