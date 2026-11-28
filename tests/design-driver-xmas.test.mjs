@@ -112,3 +112,12 @@ test('offSeasonProgress: the server answer after 1 Jan has no `christmas` but ke
   assert.equal(j.progress.homework_today.status, 'todo');
   assert.ok(xmasProgress(real(), S, 'todo').christmas, 'control: the in-season answer HAS it');
 });
+
+test('offSeason option: no `christmas` in progress, no door in the submit answer; library label is "Bài 1" and XP is a constant expectation', () => {
+  assert.equal(xmasProgress(real(), S, 'todo', { offSeason: true }).christmas, undefined);
+  const s = submitResponse(S, { offSeason: true });
+  assert.equal(s.door_opened, null);
+  assert.equal(s.christmas, undefined);
+  assert.ok(xmasBinding(S, 'story-heard-to-end').expect.includes('Bộ 1 · Quyển 1 · Bài 1'));
+  assert.ok(xmasBinding(ALT, 'christmas-homework-todo', S).expect.includes('XP'));
+});

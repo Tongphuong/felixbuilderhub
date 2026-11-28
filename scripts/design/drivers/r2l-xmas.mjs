@@ -45,17 +45,19 @@ const calendar = (st, today) => ({ active: true, today_vn: today, doors_open: st
 
 // ---- value replacement (pure, tested) ---------------------------------------------------------------------------------------------
 // The REAL progress response keeps its shape; only values change. `kind` is a key of S.states (todo | submitted | prize).
-export function xmasProgress(json, S, kind, { mode = S.task.mode } = {}) {
+export function xmasProgress(json, S, kind, { mode = S.task.mode, offSeason = false } = {}) {
   const st = S.states[kind];
   sampleProgress(json, 'xmas', { ...S, child: { ...S.child, ...st.child } });
   json.christmas = calendar(st, S.today_vn);
   json.progress = json.progress || {};
   json.progress.homework_today = { task_id: 'task_1', ...S.task, mode, status: st.hw_status };
   json.homework_today = json.progress.homework_today;
+  if (offSeason) delete json.christmas; // after 1 Jan the server omits it
   return json;
 }
-export function submitResponse(S) {
+export function submitResponse(S, { offSeason = false } = {}) {
   const d = S.done;
+  if (offSeason) return { ok: true, already_submitted: false, submission: { id: 'sub_fidelity' }, diamonds_awarded: d.awarded, diamonds: d.diamonds, door_opened: null };
   return { ok: true, already_submitted: false, submission: { id: 'sub_fidelity' }, diamonds_awarded: d.awarded, diamonds: d.diamonds, door_opened: d.door_opened, christmas: { active: true, today_vn: S.today_vn, doors_open: d.doors_open, next_door: d.next_door, hat_unlocked: false } };
 }
 export function libraryCatalogue(S, { audio = true } = {}) {
@@ -118,7 +120,7 @@ export function xmasBinding(S, state, Base = null, width = 390) {
     if (kind === 'todo') {
       both(s => `Hạn: ${weekdayVi(s.task.due_date)}`);
       both(s => dm(s.today_vn), d => `Hôm nay: ${d}`);
-      expect.push('Kể lại');
+      expect.push('Kể lại', 'XP'); // the mode tag and the XP board's heading (constants: they must still show with another sample)
       both(s => `Sắp lên ${s.rank.next_label_vi}`);
       both(s => `${s.rank.stars} / ${s.rank.stars_per_division} ★`);
       for (const k of ['xp', 'diamonds']) S.leaderboard[k].forEach((row, i) => {
@@ -139,8 +141,8 @@ export function xmasBinding(S, state, Base = null, width = 390) {
     both(s => s.done.doors_open.length, n => `Lịch Giáng sinh: ${n} / 24 cửa. Đủ 24 cửa được mũ Giáng sinh.`);
   }
   if (state === 'story-heard-to-end') {
-    for (const c of new Set(S.library.books.map(b => b.collection))) expect.push(`Bộ ${c}`);
-    expect.push('Bộ 1 · Quyển 1 · Truyện 1');
+    // the book chips (Tất cả / Bộ N) are hidden while a story is open (contract `unbound`); the reader shows the story label instead
+    expect.push('Bộ 1 · Quyển 1 · Bài 1');
     both(s => s.library.story.title);
     both(s => s.library.audio_seconds, n => `Đã nghe hết · ${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`);
   }
@@ -152,14 +154,14 @@ const valueRoute = (page, pattern, mutate) => page.route(pattern, async r => {
   try { const res = await r.fetch(); let j; try { j = await res.json(); } catch { return await r.fulfill({ response: res }); } await r.fulfill({ response: res, json: mutate(j) }); } catch { /* page closed mid-request */ }
 });
 const sampleMp4 = () => fs.readFileSync(path.join(FIX, 'xmas-homework-sample.mp4'));
-async function seam(page, opts) {
+export async function seam(page, opts) {
   await page.addInitScript(now => { window.__R2L_SEASON_NOW__ = now; }, opts['season-now'] || DEFAULT_SEASON);
 }
-async function login(page, base, opts) {
+export async function login(page, base, opts) {
   await page.goto(opts.loginUrl || `${base}/r2l/start/?t=${encodeURIComponent(opts.token || LOGIN)}`, { waitUntil: 'networkidle' }).catch(() => {});
 }
-async function homeworkRoutes(page, S, { mode, delay } = {}) {
-  await valueRoute(page, '**/api/read2lead-progress*', j => xmasProgress(j, S, 'todo', { mode }));
+export async function homeworkRoutes(page, S, { mode, delay, offSeason } = {}) {
+  await valueRoute(page, '**/api/read2lead-progress*', j => xmasProgress(j, S, 'todo', { mode, offSeason }));
   const mp4 = sampleMp4();
   await page.route('**/api/read2lead-osad-video*', r => {
     const range = r.request().headers().range;
@@ -168,16 +170,16 @@ async function homeworkRoutes(page, S, { mode, delay } = {}) {
   });
   await page.route('**/api/read2lead-homework-submit', async r => {
     if (delay) await delay;
-    return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(submitResponse(S)) });
+    return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(submitResponse(S, { offSeason })) });
   });
 }
 const stateOf = page => page.evaluate(() => document.getElementById('main')?.dataset.state).catch(() => '?');
-async function openHomework(page, base) {
+export async function openHomework(page, base) {
   await page.goto(`${base}/read2lead/homework?code=${CODE}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.getElementById('main')?.dataset.state === 'watch', null, { timeout: 12000 })
     .catch(async () => { throw new Error(`wrong state: the homework page did not reach "watch" (data-state=${await stateOf(page)})`); });
 }
-async function record(page, ms = 3200) {
+export async function record(page, ms = 3200) {
   await page.click('#hw-rec');
   await page.waitForTimeout(ms);
   await page.click('#hw-rec');
@@ -217,15 +219,15 @@ async function homeworkProbes(page, contract, base, S, opts) {
 }
 
 // ---- library page ---------------------------------------------------------------------------------------------------------------------------
-async function libraryRoutes(page, S, { complete } = {}) {
+export async function libraryRoutes(page, S, { complete, offSeason } = {}) {
   const pdf = tinyPdf(8), wav = silentWav(S.library.audio_seconds);
   await page.route('**/api/read2lead-library', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(libraryCatalogue(S)) }));
   await page.route('**/api/read2lead-library-media/fidelity.pdf*', r => r.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'Accept-Ranges': 'none' }, body: pdf }));
   await page.route('**/api/read2lead-library-media/fidelity.mp3*', r => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
   if (complete) await page.route('**/api/read2lead-library-complete', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(complete) }));
-  await valueRoute(page, '**/api/read2lead-progress*', j => xmasProgress(j, S, 'todo'));
+  await valueRoute(page, '**/api/read2lead-progress*', j => xmasProgress(j, S, 'todo', { offSeason }));
 }
-async function openLibrary(page, base, S) {
+export async function openLibrary(page, base, S) {
   await page.addInitScript(c => { try { sessionStorage.setItem('r2l_access_code', c); } catch { /* optional */ } }, CODE);
   await page.goto(`${base}/read2lead/library/?code=${CODE}&story=${S.library.story.id}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('#reader:not([hidden])', { timeout: 12000 }).catch(() => { throw new Error('wrong state: the library reader (#reader) never opened the story'); });
@@ -234,7 +236,7 @@ async function openLibrary(page, base, S) {
   await page.waitForTimeout(500);
 }
 // The page's `ended` handler prints the audio's real duration, so load the metadata first (the page leaves preload lazy), then fire the event.
-async function endAudio(page) {
+export async function endAudio(page) {
   await page.evaluate(() => new Promise(resolve => {
     const a = document.getElementById('story-audio');
     const fire = () => { a.dispatchEvent(new Event('ended')); resolve(); };
