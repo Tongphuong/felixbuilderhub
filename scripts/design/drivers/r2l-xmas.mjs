@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import r2lDriver, { SAMPLE, loadSample, ALT_SAMPLE_PATH, sampleProgress, sampleBoards } from './r2l.mjs';
+import r2lDriver, { SAMPLE, loadSample, ALT_SAMPLE_PATH, sampleProgress, sampleBoards, installRoutes, previewHatOption2, bindingExpectations } from './r2l.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIX = path.join(here, '..', 'fixtures');
@@ -255,11 +255,32 @@ async function libraryProbes(page, contract, base, S, opts) {
   });
 }
 
+// Island screens that need only a logged-in child, never a pack. r2l.mjs prepares a generated pack first, but since R2L-XMAS-OSAD Lane B the child
+// host NEVER generates an original book (generate-read2lead-pack answers 503 `account_generation_job_not_integrated`), so the island driver cannot
+// reach ANY state on a Christmas candidate. These three do not need the pack: same routes, same markers, same expectations as r2l.mjs, minus the pack.
+const NO_PACK_MUST = { companion: ['Lưu bạn đồng hành'], 'leaderboard-xp': ['Con đây!'], 'shop-goal': ['★ Mục tiêu của con'] };
+export const NO_PACK_STATES = Object.keys(NO_PACK_MUST);
+async function islandNoPack(page, contract, base, ctx) {
+  const opts = ctx.opts || {}, state = contract.built.state, width = ctx.width || 1280;
+  const S = opts.sample ? loadSample(opts.sample) : SAMPLE, Base = opts.sample ? SAMPLE : null;
+  await installRoutes(page, state, S, width);
+  await login(page, base, opts);
+  await page.goto(`${base}${contract.built.path}${contract.built.path.includes('?') ? '&' : '?'}code=${CODE}`, { waitUntil: 'networkidle' });
+  if (state === 'companion') {
+    await previewHatOption2(page); await page.waitForTimeout(400);
+    await expectVisible(page, ['2 / ', 'Chưa lưu'], 'the companion preview (option 2, unsaved hint)');
+  }
+  await expectVisible(page, [contract.primary?.text, ...NO_PACK_MUST[state]].filter(Boolean), `marker for ${state}`);
+  await page.waitForTimeout(600);
+  return { dataBinding: bindingExpectations(S, state, Base, width), altSample: opts.sample ? undefined : ALT_SAMPLE_PATH };
+}
+
 export default async function xmasDriver(page, contract, base, ctx = {}) {
   const opts = ctx.opts || {};
   const state = contract.built.state;
   if (!XMAS_STATES.includes(state)) { // an island screen: same driver, optional season seam (out-of-season check)
     if (opts['season-now']) await seam(page, opts);
+    if (NO_PACK_STATES.includes(state)) return islandNoPack(page, contract, base, ctx);
     return r2lDriver(page, contract, base, ctx);
   }
   const S = loadXmasSample(opts.sample);

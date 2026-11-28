@@ -94,3 +94,21 @@ test('every Christmas contract state has a driver branch and the samples agree o
     assert.deepEqual(states.sort(), [...XMAS_STATES].sort(), 'the driver covers exactly the built.state of the 8 contracts');
   }
 });
+
+// island screens that need no pack (Lane B closed pack generation, so r2l.mjs cannot reach them on a Christmas candidate)
+import { NO_PACK_STATES } from '../scripts/design/drivers/r2l-xmas.mjs';
+test('NO_PACK_STATES: companion, leaderboard-xp, shop-goal; a blank page FAILS them (bite)', async () => {
+  assert.deepEqual([...NO_PACK_STATES].sort(), ['companion', 'leaderboard-xp', 'shop-goal']);
+  for (const state of NO_PACK_STATES) {
+    await assert.rejects(() => xmasDriver({ ...blankPage(), evaluate: async (fn, t) => (Array.isArray(t) ? t : null), getByRole: () => ({ first: () => ({ click: async () => { throw new Error('wrong state: no button'); } }) }) },
+      { built: { state, path: '/read2lead/x' }, primary: { text: 'x' } }, 'http://127.0.0.1:1', { width: 390, opts: {} }), /wrong state/);
+  }
+});
+
+import { offSeasonProgress } from '../scripts/design/xmas-offseason-shots.mjs';
+test('offSeasonProgress: the server answer after 1 Jan has no `christmas` but keeps the homework task (bite for the off-season check)', () => {
+  const j = offSeasonProgress(real(), S);
+  assert.equal(j.christmas, undefined);
+  assert.equal(j.progress.homework_today.status, 'todo');
+  assert.ok(xmasProgress(real(), S, 'todo').christmas, 'control: the in-season answer HAS it');
+});
