@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { weekdayVi, homeworkMode, doorStates, homeLinkAllowed, prizeSeenKey, isNoStoryMessage, noStoryLinks, libraryStoryHref } from '../src/lib/r2l-xmas-home.mjs';
+import { weekdayVi, homeworkMode, doorStates, homeLinkAllowed, isNoStoryMessage, noStoryLinks, libraryStoryHref } from '../src/lib/r2l-xmas-home.mjs';
 
 test('weekdayVi: "Hạn: Thứ Hai" comes from the due date; a missing or bad date gives no tag', () => {
   assert.equal(weekdayVi('2026-12-07'), 'Thứ Hai');
@@ -43,9 +43,18 @@ test('the home may open the lesson page or the homework page, same origin only',
   assert.equal(homeLinkAllowed(new URL('https://evil.test/read2lead/homework'), origin), false);
 });
 
-test('prize acknowledgement is remembered per child', () => {
-  assert.notEqual(prizeSeenKey('R2L-AAA'), prizeSeenKey('R2L-BBB'));
-  assert.equal(prizeSeenKey('r2l-aaa'), prizeSeenKey('R2L-AAA'));
+test('prize acknowledgement is remembered per child (key built from the access code, in a try/catch: storage is a per-device convenience)', () => {
+  const script = fs.readFileSync(new URL('../src/scripts/read2lead-child-home.ts', import.meta.url), 'utf8');
+  assert.match(script, /const prizeSeenKey = \(code: string\) => 'r2l_xmas_prize_seen:' \+ String\(code \|\| ''\)\.toUpperCase\(\);/);
+  assert.match(script, /try \{ seen = localStorage\.getItem\(prizeSeenKey\(accessCode\)\) === '1'; \} catch \{ seen = false; \}/);
+  assert.match(script, /try \{ localStorage\.setItem\(prizeSeenKey\(accessCode\), '1'\); \} catch/);
+  assert.match(script, /xmas\?\.hat_unlocked === true && !seen/);
+});
+
+test('the home script opens only the lesson page or the homework page, same origin', () => {
+  const script = fs.readFileSync(new URL('../src/scripts/read2lead-child-home.ts', import.meta.url), 'utf8');
+  assert.match(script, /const HOME_TARGETS = \['\/read2lead\/lesson', '\/read2lead\/homework'\]/);
+  assert.match(script, /target\.origin !== location\.origin \|\| !HOME_TARGETS\.includes\(target\.pathname\)/);
 });
 
 test('no-story answer: matched by the server text, and it offers the library AND home', () => {

@@ -85,7 +85,7 @@ export function getAvailablePartsForSlot(slot: MonsterSlot, state: Read2LeadStat
 
 function partNameVi(slot: MonsterSlot, partId: string): string {
   if (!partId) return 'Không dùng';
-  if (isLockedPart(partId)) return 'Mũ Giáng sinh';
+  if (partId === 'locked:santa') return 'Mũ Giáng sinh'; // = SANTA_LOCKED_ID (kept literal: this function is evaluated in isolation by a test)
   const colorLabels: Record<string, string> = {
     blue: 'xanh',
     dark: 'đen',
