@@ -1,9 +1,41 @@
 import {getDocument,GlobalWorkerOptions} from '/read2lead/library-assets/pdfjs/pdf.mjs';
 GlobalWorkerOptions.workerSrc='/read2lead/library-assets/pdfjs/pdf.worker.mjs';
+/* R2L-XMAS-OSAD season switch. A verbatim copy of src/lib/r2l-season.mjs logic (this file ships as a standalone Worker asset and cannot import from src/); tests/r2l-season.test.mjs asserts both agree. Test seam: window.__R2L_SEASON_NOW__, never a URL parameter. */
+try{const seam=window.__R2L_SEASON_NOW__,ms=seam!==undefined&&seam!==null?(typeof seam==='string'?Date.parse(seam):Number(seam)):Date.now(),d=Number.isFinite(ms)?new Date(ms+7*3600*1000).toISOString().slice(0,10):'',[,m,day]=d.split('-').map(Number);if(m===12||(m===1&&day===1))document.documentElement.setAttribute('data-season','christmas');else document.documentElement.removeAttribute('data-season');}catch{/* decoration only */}
 const $=id=>document.getElementById(id),status=$('library-status'),audio=$('story-audio');
 try{const c=new URLSearchParams(location.search).get('code')||sessionStorage.getItem('r2l_access_code')||'';if(c)$('library-home').href='/read2lead/?code='+encodeURIComponent(c);}catch{/* optional: plain /read2lead/ still works with the session */}
 let catalogue,selected,pdf,loading,renderTask,generation=0,page=0,renderGeneration=0;
 const label=b=>`Bộ ${b.collection} · Quyển ${b.month}`;
+/* ---- R2L-XMAS-OSAD: "Con nghe xong rồi!" (library finish). Enabled when the audio has played to the end (`ended`), or 60 s after the audio could not load (or the story has no audio), so a child is never stuck. Pays 10 diamonds once per story (server rule); the daily cap message and an already-completed story both read as success. ---- */
+const FINISH_FALLBACK_MS=60000;let finishTimer=0,finishOpen=false,finishBusy=false,finishDone=false;
+const finishBtn=$('finish-btn'),finishLabel=$('finish-label'),finishResult=$('finish-result'),listenStatus=$('listen-status');
+function accessCode(){try{return new URLSearchParams(location.search).get('code')||sessionStorage.getItem('r2l_access_code')||'';}catch{return '';}}
+function fmtTime(sec){const s=Math.max(0,Math.round(Number(sec)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;}
+function say(text,kind){finishResult.textContent=text;finishResult.hidden=!text;if(kind)finishResult.dataset.kind=kind;else delete finishResult.dataset.kind;}
+function resetFinish(){clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
+function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':'Con nghe xong rồi!');}
+function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
+audio.addEventListener('ended',()=>{listenStatus.textContent='Đã nghe hết · '+fmtTime(audio.duration);listenStatus.hidden=false;openFinish();});
+audio.addEventListener('error',()=>{if(audio.getAttribute('src'))armFallback();});
+finishBtn.onclick=async()=>{
+ if(finishBtn.disabled||finishBusy||!selected)return;const code=accessCode();
+ if(!code){say('Con mở link riêng của con ở trang nhà để nhận kim cương nhé. Con vẫn đọc và nghe được.');return;}
+ finishBusy=true;finishBtn.disabled=true;setFinish(false,'Đang gửi…');say('');
+ try{
+  const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:selected.id})});
+  let body=null;try{body=await response.json();}catch{body=null;}
+  if(!response.ok||!body||body.ok===false){const vi=/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.';say(vi);finishBusy=false;setFinish(true,'Con nghe xong rồi!');return;}
+  finishDone=true;finishBusy=false;
+  const parts=[];
+  if(body.daily_limit_reached)parts.push(body.message||'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!');
+  else if(body.already_completed)parts.push('Con đã nhận thưởng truyện này rồi. Giỏi lắm!');
+  else if(body.diamonds_awarded>0)parts.push('+'+body.diamonds_awarded+' kim cương! Giỏi lắm!');
+  if(Number.isInteger(body.door_opened))parts.push('Mở cửa '+body.door_opened+' của Lịch Giáng sinh!');
+  say(parts.join(' ')||'Giỏi lắm!',body.daily_limit_reached?'':'ok');
+  setFinish(false,'Đã nhận thưởng');finishBtn.disabled=true;
+ }catch{say('Mất kết nối. Con bấm thử lại nhé, truyện của con vẫn ở đây.');finishBusy=false;setFinish(true,'Con nghe xong rồi!');}
+};
 function stopAudio(){audio.pause();audio.removeAttribute('src');audio.load();}
 function updateUrl(){const u=new URL(location.href);u.search='';if(selected)u.searchParams.set('story',selected.id);history.replaceState(null,'',u);}
 let activeBook='all';
@@ -78,7 +110,7 @@ function listStories(){
  a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();openStory(s.id);};return a;}));
 }
 function leaveReader(){
- generation++;renderGeneration++;stopAudio();renderTask?.cancel();loading?.destroy().catch(()=>{});loading=null;pdf=null;selected=null;
+ generation++;renderGeneration++;stopAudio();resetFinish();renderTask?.cancel();loading?.destroy().catch(()=>{});loading=null;pdf=null;selected=null;
  $('reader').hidden=true;$('catalogue').hidden=false;status.textContent='';updateUrl();
 }
 async function renderPage(){
@@ -94,12 +126,12 @@ async function renderPage(){
   $('page-status').textContent=`Trang ${index+1} của câu chuyện đã mở.`;
  }catch(error){if(error.name!=='RenderingCancelledException'&&token===renderGeneration)$('page-status').textContent='Chưa mở được trang. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}
 }
-function chooseAudio(index=0){stopAudio();if(selected?.audio[index]){audio.src=selected.audio[index];audio.hidden=false;$('audio-status').textContent='Bấm phát để nghe câu chuyện này.';}else{audio.hidden=true;$('audio-status').textContent='Chưa tìm thấy bản ghi âm của câu chuyện này trong các tệp đã cung cấp.';}}
+function chooseAudio(index=0){stopAudio();if(selected?.audio[index]){audio.src=selected.audio[index];audio.hidden=false;$('audio-status').textContent='Bấm phát để nghe câu chuyện này.';}else{audio.hidden=true;$('audio-status').textContent='Chưa tìm thấy bản ghi âm của câu chuyện này trong các tệp đã cung cấp.';if(selected)armFallback();}}
 async function openStory(id){
  const story=catalogue.stories.find(s=>s.id===id);if(!story){status.textContent='Không tìm thấy câu chuyện này. Con chọn một bài trong thư viện nhé.';return;}
  const book=catalogue.books.find(b=>b.id===story.bookId),token=++generation;renderGeneration++;stopAudio();renderTask?.cancel();pdf=null;
  if(loading)await loading.destroy().catch(()=>{});if(token!==generation)return;loading=null;
- selected=story;page=0;$('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-title').focus({preventScroll:true});$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
+ selected=story;page=0;resetFinish();$('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-title').focus({preventScroll:true});$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
  $('audio-variant').replaceChildren(...story.audio.map((_,i)=>new Option(i?`Bản ghi ${i+1}`:'Bản ghi chính',String(i))));$('audio-variants').hidden=story.audio.length<2;chooseAudio();
  $('paper-content').hidden=!story.pages.length;$('missing-pages').hidden=!!story.pages.length;
  $('page-status').textContent='';$('pdf-page').width=0;$('pdf-page').removeAttribute('data-source-page');updateUrl();

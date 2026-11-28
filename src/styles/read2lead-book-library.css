@@ -293,3 +293,29 @@ footer{text-align:center;font-size:14px;padding:12px 16px 32px;max-width:1200px;
 .head h1{margin-top:4px}
 @media(min-width:1100px){.wrap{max-width:1280px}}
 @media(min-width:1100px){.top .scene{min-height:258px}#grid-title{font-size:26px}.top .today-body .d{font-size:30px}}
+
+/* ==== R2L-XMAS-OSAD: finish button ("Con nghe xong rồi!") + the Christmas night header ==== */
+.night{display:none;position:absolute;left:0;top:0;width:100%;height:190px;pointer-events:none}
+.wrap{position:relative}
+.finish{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.finish .btn{min-height:72px;font-size:30px}
+.finish .btn:disabled{background:#E8ECF0;color:#4F6478;box-shadow:0 4px 0 #8AA3BA;border-style:dashed;border-color:#17324D;cursor:not-allowed;opacity:1;font-size:22px;line-height:1.1;text-align:center}
+.finish .btn:disabled svg{display:none}
+.finish-note{font-weight:800;font-size:16px;text-align:center}
+.finish-result{padding:10px 14px;border-radius:14px;background:#FFE7A8;font-weight:800;font-size:16px;line-height:1.4;text-align:center}
+.finish-result[data-kind="ok"]{background:#DDF5E3}
+.listen{margin-top:10px;font-weight:900;font-size:15px;color:#1B6136}
+@media(max-width:760px){.audio-panel{order:0}}
+/* Christmas look, 1 Dec - 1 Jan (the attribute is set by library.mjs from the Vietnam date); colours only, no tokens */
+[data-season="christmas"] body{background:#EAF4FB}
+[data-season="christmas"] .night{display:block}
+[data-season="christmas"] .back{background:none;border:0;color:#FFF8E7;padding:0;font-family:'Nunito',system-ui,sans-serif;font-weight:900;font-size:17px}
+[data-season="christmas"] .back svg path{stroke:#FFF8E7}
+[data-season="christmas"] .head h1,[data-season="christmas"] .head .lab{color:#FFF8E7}
+[data-season="christmas"] .head .sum{color:#FFE7A8}
+[data-season="christmas"] .head img{display:none}
+@media(min-width:1100px){[data-season="christmas"] .night{height:220px}}
+[data-season="christmas"] .head .lab,[data-season="christmas"] .head .sum{display:none}
+[data-season="christmas"] .head h1{font-size:32px;margin:0}
+@media(min-width:768px){[data-season="christmas"] .head h1{font-size:40px}}
+[data-season="christmas"] .wrap{padding-bottom:40px}
