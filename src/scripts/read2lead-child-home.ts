@@ -270,7 +270,6 @@ if (root) {
         }
         phase('ready'); el('home-ready').hidden = true; el('home-prize').hidden = false;
         root.setAttribute('data-phase', 'prize');
-        el('prize-wear').focus({ preventScroll: true });
         return;
       }
       el('home-prize').hidden = true;
