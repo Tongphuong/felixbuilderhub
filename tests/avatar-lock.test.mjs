@@ -5,6 +5,7 @@ import { BASIC_MONSTER_CONFIG, MONSTER_MANIFEST, normalizeProgressState, saveAva
 for (const stage of ['egg','basic','custom']) test(`old ${stage} accounts can select every valid slot without purchase`, () => {
   const state=normalizeProgressState({schema_version:2,level_reset_version:20260606,current_level:'L0',avatar_stage:stage,diamonds:0,unlocked_parts:[]},{accessCode:'FREE-L0'});
   for (const [slot,parts] of Object.entries(MONSTER_MANIFEST)) for (const part of parts) {
+    if (part.id.startsWith('hat-santa-')) continue; // earned, not free (R2L-XMAS-OSAD): locked/unlocked cases live in read2lead-osad-listen.test.mjs
     const result=saveAvatarMonster(state,{[slot]:part.id},'FREE-L0');
     assert.equal(result.ok,true,part.id); assert.equal(result.state.avatar.monster[slot],part.id);
     assert.equal(result.state.diamonds,0);assert.deepEqual(result.state.unlocked_parts,[]);

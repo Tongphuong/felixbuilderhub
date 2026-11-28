@@ -34,10 +34,10 @@ const S = n => `c1-b01-s${String(n).padStart(2, '0')}`;
 const AT = { nov28: '2026-11-28T05:00:00Z', nov30: '2026-11-30T05:00:00Z', dec1: '2026-12-01T05:00:00Z', dec5: '2026-12-05T05:00:00Z',
   dec24: '2026-12-24T05:00:00Z', jan1: '2027-01-01T05:00:00Z', jan2: '2027-01-02T05:00:00Z' };
 
-function fixture({ account = {}, wallet = {}, bookPool = true, storyIndex = [], assets = true } = {}) {
+function fixture({ account = {}, wallet = {}, bookPool = true, storyIndex = [], assets = true, qa = false } = {}) {
   const db = new DatabaseSync(':memory:');
   const transaction = work => { db.exec('BEGIN'); try { const v = work(); db.exec('COMMIT'); return v; } catch (e) { db.exec('ROLLBACK'); throw e; } };
-  const infrastructure = { R2L_CONTENT_SOURCE: 'combined', READ2LEAD_BACKEND_URL: 'https://synthetic-provider.invalid', READ2LEAD_BACKEND_SECRET: 'x',
+  const infrastructure = { R2L_CONTENT_SOURCE: 'combined', ...(qa ? { R2L_PRIVATE_QA: 'adult-isolated' } : {}), READ2LEAD_BACKEND_URL: 'https://synthetic-provider.invalid', READ2LEAD_BACKEND_SECRET: 'x',
     // "Story voice off": the selection catalogue answers an empty shelf, exactly what the Worker serves.
     R2L_STORY_CATALOGUE: { async get(key) { return key.startsWith('index:') ? storyIndex : null; } },
     ...(assets ? { ASSETS: { fetch: async req => new URL(req.url).pathname === '/__private/book-library.json'
@@ -366,18 +366,70 @@ test('`now` is a test seam on the handlers, never a request value', async () => 
   } finally { f.db.close(); }
 });
 
-test('bite: the "never an original book" test is only green because of the selection change', async () => {
-  // Documented positive control (see the report): with `if (automatic) {...}` disabled in
-  // generate-read2lead-pack.js, an `auto` request on this exact fixture returns 200 with a book-pool pack.
-  // Here we assert the fixture really does offer an original book to the legacy path, so the AC1 test
-  // above cannot pass vacuously on an empty shelf.
-  const f = fixture({ bookPool: true });
+test('AC1 for EVERY collection value on a combined host: no collection, "read2lead", "auto" (others fail validation, 400)', async () => {
+  for (const collection of [undefined, 'read2lead', 'auto']) {
+    const f = fixture({ bookPool: true });
+    try {
+      await at(AT.nov28, async () => {
+        const before = f.account(), wallet = f.wallet();
+        const body = { access_code: CODE, ...(collection === undefined ? {} : { collection }) };
+        const r = await f.call('/api/generate-read2lead-pack', body), data = await r.json();
+        assert.equal(r.status, 503, String(collection)); assert.match(data.message, /^Chưa có truyện phù hợp/);
+        assert.deepEqual(f.account(), before); assert.deepEqual(f.wallet(), wallet);
+        // An easier request through the old path is a new original too: refused, nothing changes.
+        const easier = await f.call('/api/generate-read2lead-pack', { ...body, easier_from_pack: 'x' });
+        assert.ok(easier.status >= 400, String(easier.status)); assert.deepEqual(f.account(), before);
+      });
+    } finally { f.db.close(); }
+  }
+});
+
+test('AC1 leaves resume alone: an assigned unfinished original is still offered back, not replaced or archived', async () => {
+  for (const collection of [undefined, 'read2lead']) {
+    const f = fixture({ account: { progress: { current_level: 'L1', packs_created: 1, current_pack: oldBook(), review_history: [] } } });
+    try {
+      await at(AT.nov28, async () => {
+        const before = f.account();
+        const r = await f.call('/api/generate-read2lead-pack', { access_code: CODE, ...(collection ? { collection } : {}) }), data = await r.json();
+        assert.equal(r.status, 409); assert.equal(data.error, 'previous_pack_needs_review'); assert.match(data.lesson_link, /pack_id=old-book-pack/);
+        assert.deepEqual(f.account(), before);
+      });
+    } finally { f.db.close(); }
+  }
+});
+
+test('bite control: the same fixture DOES hand out an original book on the founder QA host, so the refusals above are not vacuous', async () => {
+  const f = fixture({ bookPool: true, qa: true });
   try {
     await at(AT.nov28, async () => {
-      assert.deepEqual(f.get('codes', 'config:book_levels'), ['L0', 'L1', 'L2', 'L3', 'L4']);
-      assert.deepEqual(f.get('codes', 'book_index:L1'), ['book_1']); assert.ok(f.get('codes', 'book:book_1'));
-      const legacy = await f.call('/api/generate-read2lead-pack', { access_code: CODE, collection: 'read2lead' }); // explicit non-auto request keeps the old pool
+      const legacy = await f.call('/api/generate-read2lead-pack', { access_code: CODE, collection: 'read2lead' });
       assert.equal(legacy.status, 200); assert.ok((await legacy.json()).pack_id);
     });
   } finally { f.db.close(); }
+});
+
+test('Santa hat on the LIVE save path (shop routes): refused at 23 doors, accepted at 24, still equippable after the season', async () => {
+  const shop = (f, monster) => f.call('/api/read2lead-shop', { code: CODE, action: 'avatar', monster });
+  const f23 = fixture({ account: doors(23) });
+  try {
+    await at(AT.dec24, async () => {
+      const before = f23.wallet();
+      const r = await shop(f23, { hat: 'hat-santa-mint' }), data = await r.json();
+      assert.equal(r.status, 400); assert.equal(data.error, 'seasonal_part_locked');
+      const buy = await f23.call('/api/read2lead-shop-buy', { code: CODE, part_id: 'hat-santa-coral' });
+      // shop-buy resolves parts from the geometry catalogue, which has no Santa entry: refused either way, never equipped.
+      assert.equal(buy.status, 400); assert.ok(['seasonal_part_locked', 'part_not_found'].includes((await buy.json()).error));
+      assert.deepEqual(f23.wallet(), before);
+      assert.notEqual(f23.wallet().avatar?.monster?.hat, 'hat-santa-mint');
+      assert.equal((await shop(f23, { hat: 'hat-crown-mint' })).status, 200); // other hats stay free
+    });
+  } finally { f23.db.close(); }
+  const f24 = fixture({ account: doors(24) });
+  try {
+    await at(AT.dec24, async () => {
+      assert.equal((await shop(f24, { hat: 'hat-santa-mint' })).status, 200);
+      assert.equal(f24.wallet().avatar.monster.hat, 'hat-santa-mint');
+    });
+    await at(AT.jan2, async () => { assert.equal((await shop(f24, { hat: 'hat-santa-sky' })).status, 200); });
+  } finally { f24.db.close(); }
 });

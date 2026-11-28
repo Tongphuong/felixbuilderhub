@@ -203,6 +203,12 @@ export async function assignRead2LeadPack(context, { allowExternalGeneration = t
     }
     if(loaded)return assignStory(loaded);
   }
+  // R2L-XMAS-OSAD (Phuong: "never hand out the old books again"): on a combined host NO collection value
+  // (none, 'read2lead', anything else) may start a NEW original book or backend-generated lesson.
+  // Resuming/reviewing an assigned pack (handled above) and the explicit story collection are unchanged.
+  // Exception: the founder's isolated adult QA host (R2L_PRIVATE_QA='adult-isolated', a server-set env the
+  // ordinary child host deletes) keeps the old books so the original lesson flow stays testable.
+  if (env.R2L_CONTENT_SOURCE === 'combined' && env.R2L_PRIVATE_QA !== 'adult-isolated') return noStoryResponse();
   const useBookPool = (await loadBookLevels(env)).has(bandForLevel(levelForPack));
   if (!useBookPool && automatic && reviewReference) return assignStory(await loadAssignedStory(env,codeData,reviewReference),true);
   if (!useBookPool && allowExternalGeneration !== true) {
@@ -882,6 +888,11 @@ function publicPack(pack) {
     level: pack.level,
     schema_version: pack.schema_version || pack.review_context?.schema_version || null,
   };
+}
+
+function noStoryResponse(status = 503, extra = {}) {
+  return json({ ok: false, error: 'account_generation_job_not_integrated',
+    message: 'Chưa có truyện phù hợp lúc này. Bài đã lưu của con vẫn còn. Con quay lại sau nhé.', ...extra }, status);
 }
 
 function assignedResponse(accessCode, pack, progress) {

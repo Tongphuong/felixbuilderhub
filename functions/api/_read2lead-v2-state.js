@@ -1268,6 +1268,9 @@ export function normalizeProgressState(raw, { accessCode, codeData = null, nowIs
     learning_receipts: normalizeLearningReceipts(raw?.learning_receipts),
     combo_lifetime_xu: numberOrZero(raw?.combo_lifetime_xu),
     page_diamonds_paid: normalizePageDiamondsPaid(raw?.page_diamonds_paid),
+    // R2L-XMAS-OSAD: derived EVERY load from the account record (never trusted from stored state),
+    // so saveAvatarMonster can lock the Santa hat without a new parameter. Fail-closed when no account is given.
+    santa_hat_unlocked: accountSantaHatUnlocked(codeData),
     unlocked_parts: unlockedParts,
     // Real-gift shop. These MUST stay on the whitelist: every endpoint that
     // loads, mutates and saves state would otherwise write the object back
@@ -1743,8 +1746,20 @@ export function normalizeAvatarMonster(raw, accessCode, manifest = MONSTER_MANIF
   };
 }
 
+/** True only when the account earned the Santa hat: all 24 valid Christmas doors, or the stored flag exactly true. */
+export function accountSantaHatUnlocked(account) {
+  const raw = account?.christmas_2026;
+  const doors = new Set((Array.isArray(raw?.doors) ? raw.doors : []).filter(n => Number.isInteger(n) && n >= 1 && n <= 24));
+  return raw?.hat_unlocked === true || doors.size === 24;
+}
+export const isSantaHatPart = id => typeof id === 'string' && id.startsWith('hat-santa-');
+export const SANTA_HAT_LOCKED_VI = 'Mũ Giáng sinh mở khi con mở đủ 24 cửa lịch nhé!';
+
 export function saveAvatarMonster(state, monster, accessCode, manifest = MONSTER_MANIFEST) {
   if (!monster || typeof monster !== 'object' || Array.isArray(monster)) return { ok: false, error: 'invalid_monster' };
+  if (isSantaHatPart(monster.hat) && state?.santa_hat_unlocked !== true) {
+    return { ok: false, error: 'seasonal_part_locked', message_vi: SANTA_HAT_LOCKED_VI };
+  }
   const optional = new Set(['detail', 'effects', 'frame', 'hat', 'pet', 'wings']);
   for (const [slot, value] of Object.entries(monster)) {
     if (slot === 'color') {

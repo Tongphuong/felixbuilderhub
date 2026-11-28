@@ -15,7 +15,7 @@ function fixture() {
 }
 test('free endpoint save, reload and repeat preserve wallet, progress, gift and purchase records',async()=>{
   const f=fixture(), originalCodes=structuredClone(f.codes), before=structuredClone(f.state);
-  const monster=Object.fromEntries(Object.entries(MONSTER_MANIFEST).map(([slot,parts])=>[slot,parts.at(-1).id]));
+  const monster=Object.fromEntries(Object.entries(MONSTER_MANIFEST).map(([slot,parts])=>[slot,parts.filter(p=>!p.id.startsWith('hat-santa-')).at(-1).id]));
   for(let i=0;i<2;i++) {
     const response=await f.request({action:'avatar',monster});assert.equal(response.status,200);
     const data=await response.json();for(const [slot,id] of Object.entries(monster))assert.equal(data.read2lead_state.avatar.monster[slot],id);
