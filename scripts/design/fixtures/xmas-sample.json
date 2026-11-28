@@ -2,6 +2,7 @@
   "_source": "Sample data shown in the locked Christmas mocks (_design/read2lead-giang-sinh/mocks/*). Merged OVER mock-sample.json (the island sample: Minh, Bạc ★★, the Hoang/Hieuenzo/Percy boards) by drivers/r2l-xmas.mjs. The driver puts these VALUES into the real API response SHAPES so the pixel diff measures design, not data.",
   "season_now": "2026-12-05T10:00:00+07:00",
   "today_vn": "2026-12-05",
+  "monster": { "body": "png-default-body-whitea", "eyes": "png-default-eye-cute-light", "mouth": "png-default-mouth-closed-fangs", "arms": "png-default-arm-whitea", "detail": "", "effects": "", "frame": "", "hat": "", "pet": "", "wings": "", "color": "mint" },
   "task": { "title": "The Sky Is Blue!", "mode": "retell", "story_key": "c1-b01-s01", "due_date": "2026-12-07" },
   "states": {
     "todo": { "child": { "diamonds": 55, "streak_days": 3 }, "doors_open": [1, 2, 3, 4], "next_door": 5, "hw_status": "todo" },

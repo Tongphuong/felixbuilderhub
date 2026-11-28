@@ -2,6 +2,7 @@
   "_source": "Alternate Christmas sample: every VALUE differs from xmas-sample.json (and from mock-sample.json via mock-sample-alt.json) so a hard-coded 'Minh', '55' or 'The Sky Is Blue!' fails the data-binding pass.",
   "season_now": "2026-12-05T10:00:00+07:00",
   "today_vn": "2026-12-09",
+  "monster": { "body": "png-default-body-whitea", "eyes": "png-default-eye-cute-light", "mouth": "png-default-mouth-closed-fangs", "arms": "png-default-arm-whitea", "detail": "", "effects": "", "frame": "", "hat": "", "pet": "", "wings": "", "color": "mint" },
   "task": { "title": "My Red Cat", "mode": "retell", "story_key": "c1-b01-s01", "due_date": "2026-12-11" },
   "states": {
     "todo": { "child": { "diamonds": 130, "streak_days": 6 }, "doors_open": [1, 2, 3, 4, 5, 6], "next_door": 7, "hw_status": "todo" },

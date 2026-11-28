@@ -48,6 +48,11 @@ const calendar = (st, today) => ({ active: true, today_vn: today, doors_open: st
 export function xmasProgress(json, S, kind, { mode = S.task.mode, offSeason = false } = {}) {
   const st = S.states[kind];
   sampleProgress(json, 'xmas', { ...S, child: { ...S.child, ...st.child } });
+  // The rehearsal fixture child has NO companion parts, so home.monster / prize.monster would render nothing. Put the sample companion
+  // (the product's default parts, no hat: the Santa hat appears only once unlocked and equipped) into the real avatar shape.
+  const state = json.read2lead_state || (json.read2lead_state = {});
+  state.avatar = { ...(state.avatar || {}), monster: { ...S.monster } };
+  state.equipped = state.equipped || {};
   json.christmas = calendar(st, S.today_vn);
   json.progress = json.progress || {};
   json.progress.homework_today = { task_id: 'task_1', ...S.task, mode, status: st.hw_status };
