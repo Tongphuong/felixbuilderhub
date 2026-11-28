@@ -80,3 +80,21 @@ test('tap targets >= 44px and one sun primary per state', () => {
   const page = fs.readFileSync(new URL('../src/pages/read2lead/homework.astro', import.meta.url), 'utf8');
   for (const id of ['hw-rec', 'hw-pick-off', 'hw-submit', 'hw-done-home']) assert.match(page, new RegExp(`id="${id}"[^>]*data-design="hw.primary"`));
 });
+
+test('own-video replay: shown only for a submitted task, from the replay endpoint, with a Vietnamese message and a way home on error', () => {
+  const script = fs.readFileSync(new URL('../src/scripts/read2lead-homework.ts', import.meta.url), 'utf8');
+  const page = fs.readFileSync(new URL('../src/pages/read2lead/homework.astro', import.meta.url), 'utf8');
+  assert.match(script, /if \(task\.status === 'submitted'\) \{[^\n]*showOwnVideo\(\);/);
+  assert.equal((script.match(/showOwnVideo\(\)/g) || []).length, 2, 'defined once, called once (submitted branch only)');
+  assert.match(script, /\/api\/read2lead-homework-video\?code=.*&task=/);
+  assert.match(page, /<video id="hw-own-video"[^>]*controls[^>]*playsinline/);
+  assert.match(page, /id="hw-own"[^>]*hidden/);
+  assert.match(script, /submitErrorVi\(probe\.status, body\)/);
+  assert.match(submitErrorVi(403, { message: 'Con chưa nộp bài này.' }), /Con chưa nộp bài này\./);
+  assert.match(page, /id="hw-done-home"[^>]*href="\/read2lead"/, 'Về trang nhà stays on the done view');
+});
+
+test('library: unknown audio length reads "Đã nghe hết" without a time', () => {
+  const lib = fs.readFileSync(new URL('../src/scripts/read2lead-book-library.mjs', import.meta.url), 'utf8');
+  assert.match(lib, /Number\.isFinite\(audio\.duration\)&&audio\.duration>0\?'Đã nghe hết · '\+fmtTime\(audio\.duration\):'Đã nghe hết'/);
+});

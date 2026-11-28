@@ -16,7 +16,7 @@ function say(text,kind){finishResult.textContent=text;finishResult.hidden=!text;
 function resetFinish(){clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
 function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':'Con nghe xong rồi!');}
 function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
-audio.addEventListener('ended',()=>{listenStatus.textContent='Đã nghe hết · '+fmtTime(audio.duration);listenStatus.hidden=false;openFinish();});
+audio.addEventListener('ended',()=>{listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;openFinish();});
 audio.addEventListener('error',()=>{if(audio.getAttribute('src'))armFallback();});
 finishBtn.onclick=async()=>{
  if(finishBtn.disabled||finishBusy||!selected)return;const code=accessCode();

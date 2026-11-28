@@ -92,3 +92,6 @@ body:has(.hw) { background: #EAF4FB; }
 @media (min-width: 720px) { .hw__wrap { padding-bottom: 56px; } .hw__video { height: 260px; } .hw__video--review { height: 340px; } .hw__camera { height: 300px; } }
 @media (prefers-reduced-motion: reduce) { .hw * { animation: none !important; transition: none !important; } }
 .hw__pick svg { flex: none; }
+.hw__own { margin-top: 8px; }
+.hw__own .hw__video { height: 220px; }
+.hw__own [hidden] { display: none !important; }

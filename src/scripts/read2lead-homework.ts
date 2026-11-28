@@ -185,6 +185,22 @@ function finish(body: any) {
   show('done'); el('hw-done-title').focus({ preventScroll: true });
 }
 
+// The child's own submitted video (GET /api/read2lead-homework-video, Range). Shown only for an already submitted task.
+function showOwnVideo() {
+  const url = '/api/read2lead-homework-video?code=' + encodeURIComponent(code) + '&task=' + encodeURIComponent(String(task.task_id));
+  const video = el<HTMLVideoElement>('hw-own-video');
+  say('hw-own-error', ''); el('hw-own').hidden = false;
+  video.onerror = async () => {
+    let text = 'Chưa mở được video của con. Con về trang nhà nhé.';
+    try {
+      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+      if (!probe.ok) { const body = await probe.json().catch(() => null); text = submitErrorVi(probe.status, body); }
+    } catch { text = 'Mạng đang chậm. Con thử lại sau, hoặc về trang nhà nhé.'; }
+    el('hw-own').querySelector('.hw__video')!.setAttribute('hidden', ''); say('hw-own-error', text);
+  };
+  video.src = url;
+}
+
 function unavailable(title: string, text: string, retry = false) {
   el('hw-unavailable-title').textContent = title; el('hw-unavailable-text').textContent = text;
   el('hw-unavailable-retry').hidden = !retry;
@@ -214,7 +230,7 @@ async function load() {
     el('hw-tip').innerHTML = task.mode === 'dub'
       ? 'Xem hết video. Sau đó con <b>tắt tiếng video và nói theo câu chuyện bằng tiếng Anh</b>.'
       : 'Xem hết video. Sau đó con <b>kể lại câu chuyện bằng tiếng Anh</b>, theo cách của con.';
-    if (task.status === 'submitted') { el('hw-reward').hidden = true; el('hw-door').hidden = true; el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code); show('done'); return; }
+    if (task.status === 'submitted') { el('hw-reward').hidden = true; el('hw-door').hidden = true; showOwnVideo(); el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code); show('done'); return; }
     // The video must exist for THIS assigned story; ask for one byte first so a 403/404 reads in Vietnamese.
     const url = '/api/read2lead-osad-video?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(task.story_key);
     let probe: Response | null = null;

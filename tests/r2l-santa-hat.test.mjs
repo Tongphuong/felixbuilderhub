@@ -43,3 +43,12 @@ test('"Đội mũ cho bạn" opens the companion with the hat preselected, only 
   assert.match(read('src/scripts/read2lead-companion.ts'), /preselectSantaHat: params\.get\('hat'\) === 'santa'/);
   assert.match(read('src/lib/monster-builder.ts'), /options\.preselectSantaHat && state\.santa_hat_unlocked === true/);
 });
+
+test('companion read-first path: the server flag unlocks the hat with no christmas block (e.g. 2 Jan); progress is only a fallback', () => {
+  const script = read('src/scripts/read2lead-companion.ts');
+  const flagCheck = script.indexOf('if (state.santa_hat_unlocked !== true)');
+  const fallback = script.indexOf("body?.christmas?.hat_unlocked === true");
+  assert.ok(flagCheck > 0 && fallback > flagCheck, 'the shop state flag is read first, the progress fetch happens only when it is not true');
+  const builder = read('src/lib/monster-builder.ts');
+  assert.match(builder, /if \(slot === 'hat' && state\.santa_hat_unlocked !== true\)/);
+});
