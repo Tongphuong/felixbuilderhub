@@ -80,6 +80,12 @@ const SRC_EXTS = ['.css', '.astro', '.html', '.ts', '.tsx', '.js', '.mjs', '.sve
 //   `--r2l-x: ...` in any css/astro/html, `setProperty('--r2l-x', ...)`, and any style attribute.
 // Built dist CSS/HTML is parsed properly: a token may appear only in a top-level :root with the
 // design value, once per file (the bundled copy of r2l-tokens.css).
+// R2L-XMAS-OSAD: the ONE file allowed to override design tokens, and only inside this one scope.
+export const SEASON_FILE = 'src/styles/r2l-season-christmas.css';
+export const SEASON_SCOPE = '[data-season="christmas"]';
+const normScope = c => String(c).replace(/["']/g, '').replace(/\s+/g, '').toLowerCase();
+const isSeasonScope = ctx => ctx.length === 1 && normScope(ctx[0]) === normScope(SEASON_SCOPE);
+
 export function shippedProblems(root, designCss) {
   const names = new Set(parseCustomProps(designCss).map(d => d.name));
   const designValue = new Map(parseCustomProps(designCss).map(d => [d.name, d.value]));
@@ -97,6 +103,13 @@ export function shippedProblems(root, designCss) {
   for (const dir of ['src', 'public']) {
     for (const f of walk(path.join(root, dir), SRC_EXTS, ['fonts'])) {
       if (path.resolve(f) === path.resolve(tokensFile)) continue;
+      if (path.resolve(f) === path.resolve(root, SEASON_FILE)) {
+        // the seasonal file may declare design tokens ONLY inside the single [data-season="christmas"] rule scope
+        const text = fs.readFileSync(f, 'utf8');
+        for (const d of parseCustomProps(text)) if (names.has(d.name) && !isSeasonScope(d.context)) problems.push(`SEASON ${d.name} declared outside ${SEASON_SCOPE} (in "${d.context.join(' { ')}") in ${SEASON_FILE}`);
+        for (const m of text.matchAll(setRe)) problems.push(`OVERRIDE ${m[1]} set via setProperty in ${SEASON_FILE}`);
+        continue;
+      }
       scanRaw(f, fs.readFileSync(f, 'utf8'));
     }
   }
@@ -107,6 +120,7 @@ export function shippedProblems(root, designCss) {
     const seen = new Map();
     for (const d of parseCustomProps(css)) {
       if (!names.has(d.name)) continue;
+      if (isSeasonScope(d.context)) continue; // the bundled seasonal overrides (src side is checked above)
       seen.set(d.name, (seen.get(d.name) || 0) + 1);
       if (!isRootOnly(d.context)) problems.push(`DIST ${d.name} declared inside "${d.context.join(' { ')}" in ${path.relative(root, file)}`);
       else if (norm(d.value) !== norm(designValue.get(d.name))) problems.push(`DIST ${d.name} has value "${d.value}" (design "${designValue.get(d.name)}") in ${path.relative(root, file)}`);

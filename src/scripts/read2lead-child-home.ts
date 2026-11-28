@@ -1,3 +1,5 @@
+import './r2l-season';
+import { homeLinkAllowed, doorStates, prizeSeenKey, weekdayVi, homeworkMode } from '../lib/r2l-xmas-home.mjs';
 import { requestLessonAssignment } from './read2lead-lesson-help.mjs';
 import { buildHeroCta, statusMeta } from '../lib/r2l-hero';
 import { renderMonster } from '../lib/monster-avatar';
@@ -17,27 +19,35 @@ if (root) {
   };
   const setLabel = (text: string) => { el('home-open-label').textContent = text; };
   // The one yellow control per state: the story button, or "Mở thư viện" when there is no story.
-  const setHomeState = (name: 'first-visit' | 'mid-story' | 'no-story' | 'rest' | 'wait') => {
+  const setHomeState = (name: 'first-visit' | 'mid-story' | 'no-story' | 'rest' | 'wait' | 'hw-todo' | 'hw-done') => {
     const home = el('home-ready');
     home.setAttribute('data-home-state', name);
     const empty = name === 'no-story';
+    const hw = name === 'hw-todo' || name === 'hw-done';
+    // Homework states replace the story card and the map; the library is a second button (or the primary when there is no homework).
+    el('home-hw').hidden = !hw; el('hw-todo').hidden = name !== 'hw-todo'; el('hw-done').hidden = name !== 'hw-done';
+    el('home-more').hidden = name !== 'hw-done';
+    el('home-lib').hidden = empty || name === 'hw-done';
+    el('home-story-card').hidden = hw;
     el('home-library').hidden = !empty;
-    button.hidden = empty || name === 'rest';
+    button.hidden = empty || hw || name === 'rest';
     // Exactly one element carries the design id of the single sun-yellow primary.
-    el('home-library').removeAttribute('data-design'); button.removeAttribute('data-design');
+    for (const node of [el('home-library'), button, el('hw-go'), el('home-more-go')]) node.removeAttribute('data-design');
     if (empty) el('home-library').setAttribute('data-design', 'home.primary');
+    else if (name === 'hw-todo') el('hw-go').setAttribute('data-design', 'home.primary');
+    else if (name === 'hw-done') el('home-more-go').setAttribute('data-design', 'home.primary');
     else if (name !== 'rest') button.setAttribute('data-design', 'home.primary');
     document.querySelectorAll<HTMLElement>('.rh__new').forEach(tag => { tag.hidden = name !== 'first-visit'; });
     el('home-nostory-tile').hidden = !empty;
     el('home-cover').hidden = empty;
-    el('home-map').hidden = empty || name === 'rest';
+    el('home-map').hidden = empty || hw || name === 'rest';
     el('home-rankings').closest('aside')!.hidden = empty;
     if (empty) el('home-rank-progress').hidden = true;
-    el('home-map').hidden = empty || name === 'rest';
     el('home-personal-progress').hidden = empty;
     el('home-zz').hidden = !empty;
     el('home-pet').classList.toggle('r2l-m-bob', !empty);
-    const bubble = name === 'first-visit' ? 'Hôm nay có truyện mới!' : name === 'mid-story' ? 'Mình đọc tiếp nhé!' : '';
+    const kid = (el('home-name').textContent || 'con').trim();
+    const bubble = name === 'hw-todo' ? 'Có bài tập mới!' : name === 'hw-done' ? 'Giỏi lắm, ' + kid + '!' : name === 'first-visit' ? 'Hôm nay có truyện mới!' : name === 'mid-story' ? 'Mình đọc tiếp nhé!' : '';
     for (const id of ['home-bubble', 'home-bubble-phone']) { el(id).textContent = bubble; el(id).hidden = !bubble; }
   };
   // step: 0 = reading, 1 = Minny questions, 2 = picture retell, 3 = all done.
@@ -55,6 +65,46 @@ if (root) {
       node.style.background = state === 'now' ? '#FFC83D' : '';
     });
     (el('home-step-1').querySelector('.rh__here') as HTMLElement).hidden = compact || step !== 0;
+  };
+  // ---- Christmas: the 24-door calendar (progress.christmas) and the homework card ----
+  const DOOR_GIFT = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="12" rx="2" fill="#FFF8E7" stroke="#17324D" stroke-width="1.6"></rect><rect x="2" y="6" width="20" height="4" rx="1.5" fill="#D7263D" stroke="#17324D" stroke-width="1.6"></rect><path d="M12 6v15" stroke="#D7263D" stroke-width="3"></path></svg>';
+  const paintCalendar = (xmas: any, justSubmitted: boolean) => {
+    const cal = el('home-cal');
+    if (!xmas?.active) { cal.hidden = true; return; }
+    const today = String(xmas.today_vn || ''), day = Number(today.slice(8, 10)) || 0, month = Number(today.slice(5, 7)) || 12;
+    const doors = doorStates(xmas);
+    const opened = doors.filter(d => d.state === 'open').length;
+    el('home-cal-today').textContent = 'Hôm nay: ' + day + '/' + month;
+    el('home-cal-count').textContent = opened + ' / 24 cửa';
+    el('home-cal-fill').style.width = Math.round((opened / 24) * 100) + '%';
+    el('home-cal-today').dataset.count = ' · ' + opened + ' / 24 cửa';
+    el('home-doors').replaceChildren(...doors.map(d => {
+      const door = document.createElement('div');
+      door.className = 'rh__door rh__door--' + d.state; door.setAttribute('role', 'img');
+      door.setAttribute('aria-label', d.state === 'open' ? 'Cửa ' + d.n + ' đã mở' : d.state === 'today' ? 'Cửa ' + d.n + ', hôm nay mở được' : d.n > d.maxToday ? 'Cửa ' + d.n + ', chưa tới ngày' : 'Cửa ' + d.n + ', chưa mở');
+      if (d.state === 'open') door.innerHTML = DOOR_GIFT; else door.textContent = String(d.n);
+      return door;
+    }));
+    // "Đã mở cửa N" after a hand-in today, and when the next door is not yet due.
+    const last = (xmas.doors_open || []).length ? Math.max(...xmas.doors_open) : 0;
+    const next = xmas.next_door, waiting = Number.isInteger(next) && next > (month === 12 ? day : 24);
+    const tag = el('home-cal-tag');
+    tag.textContent = 'Đã mở cửa ' + last; tag.hidden = !(last && (justSubmitted || waiting));
+    const note = el('home-cal-next');
+    note.textContent = next === null ? 'Con đã mở đủ 24 cửa!' : waiting ? 'Cửa ' + next + (next === day + 1 ? ' mở được từ ngày mai (' + next + '/12).' : ' mở được từ ngày ' + next + '/12.') : '';
+    note.hidden = !note.textContent;
+    cal.hidden = false;
+  };
+  const paintHomework = (hw: any) => {
+    const mode = homeworkMode(hw?.mode);
+    el('hw-title').textContent = hw?.title || ''; el('hw-done-title').textContent = hw?.title || '';
+    el('hw-mode-tag').textContent = mode.tag;
+    const tag = el('home-hw-tag'); const sent = hw?.status === 'submitted';
+    tag.textContent = sent ? 'Đã nộp' : 'Thầy Felix giao'; tag.dataset.state = sent ? 'submitted' : 'todo';
+    const due = weekdayVi(hw?.due_date);
+    el('hw-due-tag').textContent = due ? 'Hạn: ' + due : ''; el('hw-due-tag').hidden = !due;
+    el<HTMLAnchorElement>('hw-go').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
+    el<HTMLAnchorElement>('hw-review').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
   };
   const rankChip = (ladder: any, fallback: string) => {
     // One rank notation everywhere: the ladder's own label ("Bạc III"), same as "Sắp lên {next_label_vi}".
@@ -156,6 +206,10 @@ if (root) {
       }
       const streak = Number(state.streak_days ?? progress.streak_days) || 0;
       el('home-streak-text').textContent = number(streak) + ' ngày'; el('home-streak').hidden = streak < 1;
+      const xmas = data.christmas?.active ? data.christmas : null;
+      const homework = progress.homework_today ?? data.homework_today ?? null;
+      const retired = data.original_pack_retired === true;
+      el('home-kicker').textContent = xmas ? 'Giáng sinh vui vẻ!' : 'Góc đọc sách của con';
       const pack = progress.current_pack, cta = buildHeroCta(pack, data, accessCode, params.get('done') === '1');
       const resting = cta.action === 'rest', waiting = cta.action === 'wait';
       const original = pack && pack.schema_version !== 'story-mission-v1';
@@ -165,8 +219,14 @@ if (root) {
       const steps = (pack?.web_lesson_steps || {}) as Record<string, unknown>;
       const started = cta.action === 'lesson' && Boolean(pack?.story_session ? !pack.story_session.complete : steps.read_completed_at || steps.listen_completed_at);
       const homeState = resting ? 'rest' : waiting ? 'wait' : started ? 'mid-story' : 'first-visit';
-      setHomeState(homeState);
+      // Homework (this week's class video) is the main card; with none, the library is. An old unfinished book is retired:
+      // home never says "Đọc tiếp" for it.
+      const hwState = homework ? (homework.status === 'submitted' ? 'hw-done' : 'hw-todo') : null;
+      const noWork = !hwState && retired;
+      setHomeState(hwState || (noWork ? 'no-story' : homeState));
       setLabel(started ? 'Đọc tiếp' : 'Mở truyện'); button.disabled = waiting;
+      if (hwState) paintHomework(homework);
+      paintCalendar(xmas, hwState === 'hw-done');
       const title = pack?.story_title || '';
       const hasTitle = cta.action === 'lesson' && Boolean(title);
       el('home-heading').textContent = resting ? 'Con đã xong hôm nay!' : hasTitle ? title : 'Hôm nay mình đọc nhé!';
@@ -176,12 +236,20 @@ if (root) {
       el('home-instruction').hidden = hasTitle && !started && !pack?.review_only;
       const level = String(pack?.level || progress.current_level || '');
       el('home-level-tag').textContent = level; el('home-level-tag').hidden = !level || !hasTitle || started;
+      if (noWork) {
+        el('home-heading').textContent = 'Hôm nay chưa có bài tập'; el('home-heading').removeAttribute('lang');
+        el('home-instruction').textContent = 'Con nghe một truyện One Story a Day nhé. Nghe hết 1 truyện: +10 kim cương.'; el('home-instruction').hidden = false;
+        el('home-level-tag').hidden = true;
+      }
       paintMap(started ? Math.min(2, statusMeta(data.state, pack).step) : 0, started);
       const count = Number(progress.completed_packs || state.completed_packs || 0);
       el('home-personal-progress').textContent = count > 0 ? `Con đã đọc ${number(count)} truyện.${resting ? '' : ' Mình tiếp tục từng bước nhé!'}` : 'Bắt đầu câu chuyện đầu tiên của con nhé.';
       el<HTMLAnchorElement>('home-companion').href = '/read2lead/companion?code=' + code;
       el<HTMLAnchorElement>('home-board-link').href = '/read2lead/leaderboard?code=' + code;
       el<HTMLAnchorElement>('home-library').href = '/read2lead/library?code=' + code;
+      el<HTMLAnchorElement>('home-lib').href = '/read2lead/library?code=' + code;
+      el<HTMLAnchorElement>('home-more-go').href = '/read2lead/library?code=' + code;
+      el<HTMLAnchorElement>('prize-wear').href = '/read2lead/companion?hat=santa&code=' + code;
       void loadRanks(code);
       el<HTMLAnchorElement>('home-parent').href = '/ho-so?code=' + code + '&role=parent';
       const monster = state.avatar?.monster;
@@ -192,6 +260,20 @@ if (root) {
         const mini = document.createElement('div'); el('home-comp-avatar').replaceChildren(mini);
         renderMonster(mini, monster, { size: 'small', animate: false, withCosmetics: true, compactCosmetics: true, equipped: state.equipped, equippedDisplay: state.equipped_display });
       }
+      // The prize: shown once, on the first home load after the 24th door (per child, remembered on this device).
+      let seen = false;
+      try { seen = localStorage.getItem(prizeSeenKey(accessCode)) === '1'; } catch { seen = false; }
+      if (xmas?.hat_unlocked === true && !seen) {
+        if (monster) {
+          const big = document.createElement('div'); el('prize-pet').replaceChildren(big);
+          renderMonster(big, monster, { size: 'large', animate: false, withCosmetics: true, equipped: state.equipped, equippedDisplay: state.equipped_display });
+        }
+        phase('ready'); el('home-ready').hidden = true; el('home-prize').hidden = false;
+        root.setAttribute('data-phase', 'prize');
+        el('prize-wear').focus({ preventScroll: true });
+        return;
+      }
+      el('home-prize').hidden = true;
       phase('ready');
     } catch (cause: any) {
       if (id !== loadId) return;
@@ -218,7 +300,7 @@ if (root) {
       const data = await requestLessonAssignment({code:accessCode});
       if ((data.ok || data.error === 'previous_pack_needs_review') && data.lesson_link) {
         const target = new URL(data.lesson_link, location.origin);
-        if (target.origin !== location.origin || target.pathname !== '/read2lead/lesson') throw Error('Chưa mở được truyện. Con thử lại nhé.');
+        if (!homeLinkAllowed(target, location.origin)) throw Error('Chưa mở được truyện. Con thử lại nhé.');
         location.assign(target.href); return;
       }
       throw Error(data.message || 'Chưa có truyện phù hợp. Con quay lại sau một chút nhé.');
@@ -331,6 +413,10 @@ if (root) {
       signupMessage('Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.'); resetTurnstile();
     } finally { if (!signupNavigating) { signupBusy = false; submit.disabled = false; } }
   });
+  // Prize: either button remembers that this child has seen it (a per-device convenience; storage may be blocked).
+  const prizeSeen = () => { try { localStorage.setItem(prizeSeenKey(accessCode), '1'); } catch { /* optional */ } };
+  el('prize-wear').addEventListener('click', prizeSeen);
+  el('prize-home').addEventListener('click', () => { prizeSeen(); el('home-prize').hidden = true; el('home-ready').hidden = false; root.setAttribute('data-phase', 'ready'); window.scrollTo(0, 0); });
   el('home-retry').addEventListener('click', load);
   window.addEventListener('pageshow', event => {
     if (event.persisted) {

@@ -29,6 +29,8 @@ const SLOT_LABELS_VI: Record<MonsterSlot, string> = {
 };
 
 type Read2LeadState = {
+  /** True once the child opened all 24 Christmas doors (kept for good); the Santa hat is locked until then. */
+  santa_hat_unlocked?: boolean;
   avatar?: { monster?: MonsterConfig };
   avatar_stage?: 'egg' | 'basic' | 'custom';
   monster_basic_defaults?: MonsterConfig;
@@ -54,11 +56,23 @@ type Read2LeadState = {
 
 export type MonsterPartEntry = { id: string; file: string };
 
+/** R2L-XMAS-OSAD: the Santa hat is the 24-door prize. Until it is unlocked the five santa parts collapse into ONE locked tile. */
+export const SANTA_LOCKED_ID = 'locked:santa';
+export const SANTA_LOCKED_VI = 'Mũ Giáng sinh mở khi con mở đủ 24 cửa lịch nhé!';
+export const isSantaPart = (id: string) => typeof id === 'string' && id.startsWith('hat-santa-');
+export const isLockedPart = (id: string) => id === SANTA_LOCKED_ID;
+/** The part a "?hat=santa" link preselects (the red one). */
+export const SANTA_PRESELECT_ID = 'hat-santa-coral';
+
 function partsForSlot(state: Read2LeadState, slot: MonsterSlot): MonsterPartEntry[] {
   const fromState = state.monster_parts?.[slot];
-  const parts = Array.isArray(fromState) && fromState.length
+  let parts: MonsterPartEntry[] = Array.isArray(fromState) && fromState.length
     ? fromState
     : MONSTER_MANIFEST[slot] || [];
+  if (slot === 'hat' && state.santa_hat_unlocked !== true) {
+    parts = parts.filter((part) => !isSantaPart(part.id));
+    parts = [{ id: SANTA_LOCKED_ID, file: '' }, ...parts];
+  }
   return ['detail', 'effects', 'frame'].includes(slot)
     || ['hat', 'pet', 'wings'].includes(slot)
     ? [{ id: '', file: '' }, ...parts]
@@ -71,6 +85,7 @@ export function getAvailablePartsForSlot(slot: MonsterSlot, state: Read2LeadStat
 
 function partNameVi(slot: MonsterSlot, partId: string): string {
   if (!partId) return 'Không dùng';
+  if (isLockedPart(partId)) return 'Mũ Giáng sinh';
   const colorLabels: Record<string, string> = {
     blue: 'xanh',
     dark: 'đen',
@@ -214,14 +229,18 @@ function cyclePart(
   const parts = getAvailablePartsForSlot(slot, state);
   if (!parts.length) return currentId;
   const foundIndex = parts.findIndex((part) => part.id === currentId);
-  const index = foundIndex >= 0 ? foundIndex : direction > 0 ? -1 : 0;
-  const next = (index + direction + parts.length) % parts.length;
-  return parts[next].id;
+  let index = foundIndex >= 0 ? foundIndex : direction > 0 ? -1 : 0;
+  for (let step = 0; step < parts.length; step++) {
+    index = (index + direction + parts.length) % parts.length;
+    if (!isLockedPart(parts[index].id)) return parts[index].id; // the locked Santa tile is never reachable by the arrows
+  }
+  return currentId;
 }
 
 export function mountMonsterBuilder(
   root: HTMLElement, accessCode: string, state: Read2LeadState,
   onSaved?: (nextState: Read2LeadState) => void,
+  options: { preselectSantaHat?: boolean } = {},
 ) {
   let draft = defaultDraft(state);
   let selectedSlot: MonsterSlot = 'body';
@@ -252,9 +271,13 @@ export function mountMonsterBuilder(
     const make = (part: MonsterPartEntry) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'cp-tile' + (part.id ? '' : ' cp-tile--none'); b.dataset.monsterTile = part.id;
-      b.setAttribute('aria-pressed', String((draft[selectedSlot] || '') === part.id)); b.disabled = busy;
+      b.setAttribute('aria-pressed', String((draft[selectedSlot] || '') === part.id && !isLockedPart(part.id))); b.disabled = busy;
       const thumb = document.createElement('span'); thumb.className = 'cp-thumb'; thumb.setAttribute('aria-hidden', 'true');
-      if (!part.id) thumb.innerHTML = '<svg width="32" height="32" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="#17324D" stroke-width="2.4" fill="none"/><path d="M6 18L18 6" stroke="#17324D" stroke-width="2.4"/></svg>';
+      if (isLockedPart(part.id)) {
+        b.classList.add('cp-tile--locked'); b.setAttribute('aria-disabled', 'true'); b.disabled = false;
+        b.setAttribute('aria-label', 'Mũ Giáng sinh, đang khóa. ' + SANTA_LOCKED_VI);
+        thumb.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24"><path d="M4 18c0-6 4-11 10-11 3 0 5 1.5 6 3-2-.6-3.700.4-4.200 2.500C15.400 15 16.500 17 19 18z" fill="#8AA3BA" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"/><rect x="3" y="18" width="18" height="3.500" rx="1.750" fill="#fff" stroke="#17324D" stroke-width="1.6"/><rect x="9" y="9.500" width="8" height="6.500" rx="1.600" fill="#FFC83D" stroke="#17324D" stroke-width="1.6"/><path d="M11 9.500V8a2 2 0 0 1 4 0v1.500" fill="none" stroke="#17324D" stroke-width="1.6"/></svg>';
+      } else if (!part.id) thumb.innerHTML = '<svg width="32" height="32" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="#17324D" stroke-width="2.4" fill="none"/><path d="M6 18L18 6" stroke="#17324D" stroke-width="2.4"/></svg>';
       else {
         const entry = ((MONSTER_MANIFEST as Record<string, Array<{ id: string; file: string; color?: string }>>)[selectedSlot] || []).find(p => p.id === part.id);
         const file = part.file || entry?.file || '';
@@ -266,7 +289,11 @@ export function mountMonsterBuilder(
       }
       const name = document.createElement('span'); name.className = 'cp-tile-name'; name.textContent = partNameVi(selectedSlot, part.id);
       b.append(thumb, name);
-      b.addEventListener('click', () => { if (busy) return; draft[selectedSlot] = part.id; unsaved(); render(); });
+      b.addEventListener('click', () => {
+        if (busy) return;
+        if (isLockedPart(part.id)) { status.textContent = SANTA_LOCKED_VI; return; }
+        draft[selectedSlot] = part.id; unsaved(); render();
+      });
       return b;
     };
     const nodes: HTMLElement[] = [];
@@ -339,7 +366,12 @@ export function mountMonsterBuilder(
       window.clearTimeout(timeout); busy = false; save.disabled = false; if (choice) choice.disabled = false; render();
     }
   });
-  root.classList.remove('hidden'); render();
+  root.classList.remove('hidden');
+  // "Đội mũ cho bạn" on the Christmas prize opens the companion with the Santa hat chosen (saved only when the child taps Lưu).
+  if (options.preselectSantaHat && state.santa_hat_unlocked === true && getAvailablePartsForSlot('hat', state).some((p) => p.id === SANTA_PRESELECT_ID)) {
+    selectedSlot = 'hat'; draft = { ...draft, hat: SANTA_PRESELECT_ID }; unsaved();
+  }
+  render();
 }
 
 function escapeHtml(value: string) {

@@ -1,3 +1,4 @@
+import './r2l-season';
 import { renderMonster, type MonsterConfig } from '../lib/monster-avatar';
 type Metric = 'xp' | 'diamonds';
 type Row = { rank: number | null; display_name: string; total: number; is_self: boolean; avatar?: { monster?: MonsterConfig } };

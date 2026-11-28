@@ -1,0 +1,58 @@
+/* R2L-XMAS-OSAD: the Christmas look (1 Dec - 1 Jan, Vietnam time). A SEASONAL LAYER on the island design, never a replacement.
+   Switched on by src/scripts/r2l-season.ts, which sets data-season="christmas" on <html>. Loaded by kid screens only
+   (home, homework, library, companion, leaderboard); the parent page and the main site never load it.
+   This is the ONE file allowed to override --r2l-* design tokens, and only inside the [data-season="christmas"] scope
+   (tests/design-tokens.test.mjs). Design of record: _design/read2lead-giang-sinh/.
+   Reduced motion: nothing here moves; there is no animated snow. */
+
+[data-season="christmas"] {
+  /* night-sky ground and dark chip shadows (the header is a night scene); snow instead of green hills */
+  --r2l-sky: #EAF4FB;
+  --r2l-sky-shadow: #0E1F38;
+  --r2l-hill: #C9DDEE;
+  --r2l-hill-light: #EAF4FB;
+  /* seasonal extras (not design tokens) */
+  --xmas-night: #1B3358;
+  --xmas-pine: #1F6B3A;
+  --xmas-red: #B3122E;
+  --xmas-star: #FFE7A8;
+}
+
+/* ---- home: night scene instead of the day scene ---- */
+.rh__scene--xmas { display: none; }
+[data-season="christmas"] .rh__scene--phone,
+[data-season="christmas"] .rh__scene--sun,
+[data-season="christmas"] .rh__scene--hills { display: none; }
+[data-season="christmas"] .rh__scene--xmas-phone { display: block; top: 0; width: 100%; height: 440px; }
+[data-season="christmas"] .rh__scene--xmas-wide { display: none; }
+@media (min-width: 720px) {
+  [data-season="christmas"] .rh__scene--xmas-phone { display: none; }
+  [data-season="christmas"] .rh__scene--xmas-wide { display: block; top: 0; width: 100%; height: 460px; }
+}
+/* hero text sits on the night sky */
+[data-season="christmas"] .rh #home-kicker { color: var(--xmas-star); font-weight: 900; font-size: 15px; }
+[data-season="christmas"] .rh__h1 { color: #FFF8E7; }
+[data-season="christmas"] .rh__progress { color: #FFF8E7; }
+[data-season="christmas"] .rh__shadow { background: #9FBBD3; }
+[data-season="christmas"] .rh__twinkle path { fill: var(--xmas-star); }
+@media (min-width: 1024px) {
+  [data-season="christmas"] .rh__brand-name { color: #FFF8E7; }
+  [data-season="christmas"] .rh__comp-av { display: flex; }
+  [data-season="christmas"] .rh__comp { justify-content: flex-start; gap: 12px; }
+  [data-season="christmas"] .rh__comp-label { flex: 1; text-align: left; }
+}
+
+/* ---- the homework card wears a garland ---- */
+[data-season="christmas"] .rh__hw { padding-top: 30px; }
+[data-season="christmas"] .rh__garland { display: block; position: absolute; left: -3px; top: -16px; width: calc(100% + 6px); height: 34px; pointer-events: none; }
+[data-season="christmas"] .rh__hw-title { font-size: 22px; }
+
+/* ---- the leaderboard panel is pine green ---- */
+[data-season="christmas"] .rh__board.r2l-card-leaf { background: var(--xmas-pine); }
+
+/* ---- calendar ---- */
+[data-season="christmas"] .rh__cal-tag { background: var(--r2l-leaf); color: #fff; }
+
+/* ---- other kid screens: a night strip behind the page header, the season ground ---- */
+[data-season="christmas"] .companion-page.r2l,
+[data-season="christmas"] .stars-page.r2l { background: var(--r2l-sky); }

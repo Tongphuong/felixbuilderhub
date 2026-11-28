@@ -128,3 +128,21 @@ test('BITE skip expiry: guards may skip only while no screen exists; DESIGN_TOKE
     assert.equal(guardsRequired(none, {}), false);
   } finally { for (const d of [none, marked]) fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+// R2L-XMAS-OSAD: token overrides are allowed ONLY in src/styles/r2l-season-christmas.css, inside the single
+// [data-season="christmas"] scope. Every other override still fails (the island lock stays intact).
+test('BITE season file: overrides inside [data-season="christmas"] pass; outside that scope, in another file, or bare :root FAIL', () => {
+  const SEASON = 'src/styles/r2l-season-christmas.css';
+  const withSeason = (text, extra = {}) => { const d = scratch({ 'src/styles/r2l-tokens.css': DESIGN_CSS, [SEASON]: text, ...extra }); try { return shippedProblems(d, DESIGN_CSS); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
+  assert.deepEqual(withSeason('[data-season="christmas"] { --r2l-sky: #EAF4FB; --r2l-sky-shadow: #0E1F38; }\n[data-season="christmas"] .x { color: var(--r2l-ink); }'), []);
+  assert.ok(withSeason(':root { --r2l-sky: #EAF4FB; }')[0].startsWith('SEASON --r2l-sky declared outside'));
+  assert.ok(withSeason('@media (min-width:700px){ [data-season="christmas"] { --r2l-sky: #EAF4FB; } }')[0].startsWith('SEASON --r2l-sky declared outside'));
+  assert.ok(withSeason('[data-season="easter"] { --r2l-sky: #EAF4FB; }')[0].startsWith('SEASON --r2l-sky declared outside'));
+  assert.ok(withSeason('[data-season="christmas"] .card { --r2l-sky: #EAF4FB; }')[0].startsWith('SEASON --r2l-sky declared outside'));
+  assert.ok(withSeason('', { 'src/styles/other.css': '[data-season="christmas"] { --r2l-sky: #000 }' })[0].startsWith('OVERRIDE --r2l-sky declared in src/styles/other.css'));
+  assert.ok(withSeason("document.documentElement.style.setProperty('--r2l-ink', '#fff')")[0].startsWith('OVERRIDE --r2l-ink set via setProperty'));
+  // dist: the bundled seasonal scope (re-serialised without quotes) is allowed; the same token in any other scope is not
+  const dist = css => { const d = scratch({ 'src/styles/r2l-tokens.css': DESIGN_CSS, 'dist/_astro/a.css': ':root{--r2l-sky:#9bddff}' + css }); try { return shippedProblems(d, DESIGN_CSS); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
+  assert.deepEqual(dist('[data-season=christmas]{--r2l-sky:#eaf4fb}'), []);
+  assert.ok(dist('.dark{--r2l-sky:#000}')[0].startsWith('DIST --r2l-sky declared inside'));
+});

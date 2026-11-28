@@ -26,9 +26,6 @@ for (const slot of MONSTER_SLOTS) test('L0 and zero diamonds can select every su
 test('every manifest entry has an existing local asset and source catalogue parity',()=>{
   const source=JSON.parse(readFileSync(new URL('../src/data/monster-parts.json',import.meta.url),'utf8'));
   for(const slot of MONSTER_SLOTS){assert.deepEqual(MONSTER_MANIFEST[slot].map(p=>[p.id,p.file]),source[slot].map(p=>[p.id,p.file]));for(const p of source[slot]){
-    // TEMPORARY (R2L-XMAS-OSAD Lane B): santa.svg is drawn by Lane U (Steve) and merges separately.
-    // REMOVE this exemption in the same merge that lands public/assets/cosmetics/hat/santa.svg.
-    if(p.file==='/assets/cosmetics/hat/santa.svg'&&!existsSync(new URL('../public'+p.file,import.meta.url)))continue;
     const path=p.file.startsWith('/')?'../public'+p.file:'../public/assets/monsters/raw/'+p.file;assert.ok(existsSync(new URL(path,import.meta.url)),p.file);}}
 });
 test('all five supported colors remain free',()=>{assert.deepEqual(freeMonsterCatalogue().colors,MONSTER_COLORS);for(const color of MONSTER_COLORS)assert.equal(validateFreeMonster({...choice(),color}).color,color);});

@@ -1,3 +1,4 @@
+import './r2l-season';
 import { mountMonsterBuilder, monsterBuilderIslandHtml } from '../lib/monster-builder';
 
 const message = document.getElementById('companion-message')!;
@@ -25,8 +26,18 @@ async function load() {
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw Error(data.message || 'Chưa mở được. Con thử lại nhé.');
-    host.innerHTML = monsterBuilderIslandHtml(data.read2lead_state.student_name || 'con');
-    mountMonsterBuilder(host.firstElementChild as HTMLElement, code, data.read2lead_state);
+    // The Santa hat is the 24-door prize. The shop state may carry santa_hat_unlocked; in season the progress
+    // endpoint also says it (progress.christmas.hat_unlocked). Either one unlocks the hat; failure keeps it locked.
+    const state = data.read2lead_state;
+    if (state.santa_hat_unlocked !== true) {
+      try {
+        const progress = await fetch('/api/read2lead-progress?code=' + encodeURIComponent(code));
+        const body = progress.ok ? await progress.json() : null;
+        if (body?.christmas?.hat_unlocked === true) state.santa_hat_unlocked = true;
+      } catch { /* stays locked; the page still works */ }
+    }
+    host.innerHTML = monsterBuilderIslandHtml(state.student_name || 'con');
+    mountMonsterBuilder(host.firstElementChild as HTMLElement, code, state, undefined, { preselectSantaHat: params.get('hat') === 'santa' });
     message.hidden = true;
   } catch (error) {
     message.textContent = error instanceof TypeError ? 'Mất kết nối. Con thử lại nhé.' : error instanceof Error ? error.message : 'Chưa mở được bạn đồng hành.';
