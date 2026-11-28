@@ -250,6 +250,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,au
 .page-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
 .page-controls button{width:64px;height:64px;border-radius:50%;border:3px solid #17324D;background:#fff;box-shadow:0 4px 0 #17324D;font-size:26px;font-weight:800;color:#17324D;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
+.page-controls button:disabled{opacity:1;background:#E8ECF0;border-style:dashed;box-shadow:0 4px 0 #8AA3BA;cursor:not-allowed}
+.page-controls button:disabled svg path{stroke:#4F6478}
+.page-controls button{display:inline-flex;align-items:center;justify-content:center;padding:0}
 #page-total{font-weight:900}
 #canvas-wrap{background:#FCF7E9;min-height:220px;overflow:hidden;border-radius:10px;margin:12px 0;border:2px solid #17324D}
 canvas{display:block;max-width:100%;height:auto;margin:auto}
@@ -258,7 +261,11 @@ label.sel{display:grid;gap:6px;font-weight:800;margin-top:12px}
 select{min-height:48px;border:3px solid #17324D;border-radius:14px;background:#fff;color:#17324D;font:700 16px 'Nunito',system-ui,sans-serif;padding:0 12px;max-width:100%}
 .note{font-size:15px}
 .secondary{min-height:56px;padding:0 18px;border:3px solid #17324D;border-radius:18px;background:#fff;color:#17324D;font:800 18px 'Baloo 2',system-ui,sans-serif;box-shadow:0 4px 0 #17324D;cursor:pointer}
-#next-story{background:#FFC83D;min-height:56px;padding:0 18px;border:3px solid #17324D;border-radius:18px;color:#17324D;font:800 18px 'Baloo 2',system-ui,sans-serif;box-shadow:0 4px 0 #17324D;cursor:pointer}
+#next-story.is-primary{background:#FFC83D}
+#next-story,#previous-story{display:inline-flex;align-items:center;gap:8px}
+.xmas-only{display:none}
+[data-season="christmas"] .xmas-only{display:inline}
+#next-story:not(.is-primary){background:#fff;min-height:56px;padding:0 18px;border:3px solid #17324D;border-radius:18px;color:#17324D;font:800 18px 'Baloo 2',system-ui,sans-serif;box-shadow:0 4px 0 #17324D;cursor:pointer}
 .story-navigation{display:flex;justify-content:space-between;gap:16px;margin:8px 0}
 #story-title{margin:4px 0}
 footer{text-align:center;font-size:14px;padding:12px 16px 32px;max-width:1200px;margin:0 auto}

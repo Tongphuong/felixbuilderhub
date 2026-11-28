@@ -32,7 +32,7 @@ if (root) {
     // Homework states replace the story card and the map; the library is a second button (or the primary when there is no homework).
     el('home-hw').hidden = !hw; el('hw-todo').hidden = name !== 'hw-todo'; el('hw-done').hidden = name !== 'hw-done';
     el('home-more').hidden = name !== 'hw-done';
-    el('home-lib').hidden = empty || name === 'hw-done';
+    el('home-lib').hidden = empty || name === 'hw-done'; el('home-lib-b').hidden = el('home-lib').hidden;
     el('home-story-card').hidden = hw;
     el('home-library').hidden = !empty;
     button.hidden = empty || hw || name === 'rest';
@@ -255,6 +255,7 @@ if (root) {
       el<HTMLAnchorElement>('home-board-link').href = '/read2lead/leaderboard?code=' + code;
       el<HTMLAnchorElement>('home-library').href = '/read2lead/library?code=' + code;
       el<HTMLAnchorElement>('home-lib').href = '/read2lead/library?code=' + code;
+      el<HTMLAnchorElement>('home-lib-b').href = '/read2lead/library?code=' + code;
       el<HTMLAnchorElement>('home-more-go').href = '/read2lead/library?code=' + code;
       el<HTMLAnchorElement>('prize-wear').href = '/read2lead/companion?hat=santa&code=' + code;
       void loadRanks(code);

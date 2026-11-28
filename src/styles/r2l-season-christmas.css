@@ -56,3 +56,8 @@
 /* ---- other kid screens: a night strip behind the page header, the season ground ---- */
 [data-season="christmas"] .companion-page.r2l,
 [data-season="christmas"] .stars-page.r2l { background: var(--r2l-sky); }
+
+/* ---- Christmas-only pieces: hidden by default (.r2l-xmas-only in read2lead-home-island.css), shown only in season ---- */
+html[data-season="christmas"] .r2l-xmas-only { display: inline; }
+html[data-season="christmas"] svg.r2l-xmas-only, html[data-season="christmas"] div.r2l-xmas-only { display: block; }
+[data-season="christmas"] .rh__hw-cover-day { display: none; }

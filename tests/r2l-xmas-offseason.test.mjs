@@ -1,0 +1,123 @@
+// R2L-XMAS-OSAD fix packet (rc3 fidelity findings): out of season no Christmas-only word or picture may render, plus
+// the one-sun, step-strip id, DOM-order and companion-numbering fixes. Source-level checks in the repo's usual style;
+// the real browser run (season seam 2027-01-02, no progress.christmas) is recorded in the packet report.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const read = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const home = read('src/components/Read2LeadChildHome.astro');
+const hwPage = read('src/pages/read2lead/homework.astro');
+const lib = read('src/pages/read2lead/library.html');
+const seasonCss = read('src/styles/r2l-season-christmas.css');
+const libCss = read('src/styles/read2lead-book-library.css');
+
+// Remove every season-gated element (class contains xmas-only) from markup; what is left renders all year.
+const withoutXmasOnly = html => {
+  let out = html, prev;
+  do { prev = out; out = out.replace(/<(span|div|svg)\b[^>]*\bclass="[^"]*\bxmas-only\b[^"]*"[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/g, ''); } while (out !== prev);
+  return out;
+};
+const CHRISTMAS_WORDS = /cửa lịch|mở cửa|lịch giáng sinh/i;
+
+test('the calendar/door wording on the home homework card is season-gated (nothing leaks out of season)', () => {
+  assert.match(home, /<span class="r2l-xmas-only"> và mở <b>1 cửa lịch<\/b><\/span>/);
+  assert.match(home, /Nộp bài: <b>\+20 kim cương<\/b>/);
+  // the calendar section itself is hidden by script unless the server says christmas.active
+  assert.match(home, /id="home-cal"[^>]*\bhidden\b/);
+});
+
+test('library finish note: "+10 kim cương" all year, "và mở 1 cửa lịch" in season only; the door line needs the season', () => {
+  assert.match(lib, /\+10 kim cương<span class="xmas-only"> và mở 1 cửa lịch<\/span>/);
+  assert.doesNotMatch(withoutXmasOnly(lib), CHRISTMAS_WORDS);
+  assert.match(libCss, /\.xmas-only\{display:none\}/);
+  assert.match(libCss, /\[data-season="christmas"\] \.xmas-only\{display:inline\}/);
+  assert.match(read('src/scripts/read2lead-book-library.mjs'), /Number\.isInteger\(body\.door_opened\)&&document\.documentElement\.getAttribute\('data-season'\)==='christmas'/);
+});
+
+test('homework page: the door card and its text only render for a server-sent christmas block; no door words elsewhere', () => {
+  const ts = read('src/scripts/read2lead-homework.ts');
+  assert.match(ts, /el\('hw-door'\)\.hidden = !\(door && body\.christmas\)/);
+  assert.match(hwPage, /id="hw-door"[^>]*\bhidden\b/);
+  // the static "Mở cửa 5!" is only a placeholder inside the hidden #hw-door card
+  assert.doesNotMatch(hwPage.replace(/<div id="hw-door"[\s\S]*?<\/div>\s*<\/div>/, ''), CHRISTMAS_WORDS);
+});
+
+test('home homework thumbnail: day picture all year, the night-and-tree picture only in season', () => {
+  assert.match(home, /<svg class="rh__hw-cover-day"/);
+  assert.match(home, /<svg class="rh__hw-cover-xmas r2l-xmas-only"/);
+  assert.match(read('src/styles/read2lead-home-island.css'), /^\.rh \.r2l-xmas-only \{ display: none; \}/m);
+  assert.match(seasonCss, /\[data-season="christmas"\] \.rh__hw-cover-day \{ display: none; \}/);
+  assert.match(seasonCss, /html\[data-season="christmas"\] svg\.r2l-xmas-only[^{]*\{ display: block; \}/);
+  // the day picture is the island story cover (sun, cloud, hill)
+  const day = /<svg class="rh__hw-cover-day"[\s\S]*?<\/svg>/.exec(home)[0];
+  assert.match(day, /fill="#FFD95A"/); assert.match(day, /fill="#4FB868"/);
+  assert.doesNotMatch(day, /#1B3358/);
+  // the garland was already season-only
+  assert.match(read('src/styles/read2lead-home-island.css'), /\.rh__garland \{ display: none; \}/);
+});
+
+test('one sun control: the watch-state video play button is white, like the review one', () => {
+  assert.match(hwPage, /id="hw-play" class="hw__play hw__play--white"/);
+  assert.match(hwPage, /id="hw-review-play" class="hw__play hw__play--white"/);
+});
+
+test('one sun control in the library: "Bài tiếp theo" is white until the reward is claimed, then it takes the sun', () => {
+  assert.match(lib, /<button id="next-story" class="secondary" type="button">/);
+  assert.match(libCss, /#next-story:not\(\.is-primary\)\{background:#fff;/);
+  assert.match(libCss, /#next-story\.is-primary\{background:#FFC83D\}/);
+  const js = read('src/scripts/read2lead-book-library.mjs');
+  assert.match(js, /finishDone=true;finishBusy=false;\$\('next-story'\)\.classList\.add\('is-primary'\)/);
+  assert.match(js, /function resetFinish\(\)\{\$\('next-story'\)\.classList\.remove\('is-primary'\)/);
+});
+
+test('library arrows are inline SVG, not font glyphs, and a disabled page arrow stays readable', () => {
+  const nav = /<nav class="page-controls"[\s\S]*?<\/nav>/.exec(lib)[0];
+  assert.doesNotMatch(nav, /[←→]/);
+  assert.equal((nav.match(/<svg /g) || []).length, 2);
+  assert.doesNotMatch(/<nav class="story-navigation"[\s\S]*?<\/nav>/.exec(lib)[0], /[←→]/);
+  assert.match(libCss, /\.page-controls button:disabled\{opacity:1;background:#E8ECF0/);
+});
+
+test('homework step strip carries data-design="hw.steps"', () => {
+  assert.match(hwPage, /<ol id="hw-steps" class="hw__steps" data-design="hw\.steps"/);
+});
+
+test('home DOM order is homework before library; each design id has exactly one visible carrier per width', () => {
+  const at = s => home.indexOf(s);
+  assert.ok(at('data-design="home.homework"') < at('id="home-lib-b"'), 'stacked library link follows the homework card');
+  assert.ok(at('id="home-lib"') < at('data-design="home.homework"'), 'column copy stays in the left column for 1024+');
+  const css = read('src/styles/read2lead-home-island.css');
+  assert.match(css, /\.rh \.rh__lib--col \{ display: none !important; \}/);
+  assert.match(css, /@media \(min-width: 1024px\) \{ \.rh \.rh__lib--col:not\(\[hidden\]\) \{ display: flex !important; \} \.rh \.rh__lib--stack \{ display: none !important; \} \}/);
+  // the script keeps the twins in step (hidden state and the ?code= link)
+  const ts = read('src/scripts/read2lead-child-home.ts');
+  assert.match(ts, /el\('home-lib-b'\)\.hidden = el\('home-lib'\)\.hidden/);
+  assert.match(ts, /el<HTMLAnchorElement>\('home-lib-b'\)\.href/);
+  // the no-story primary "Mở thư viện" never carries home.library
+  assert.doesNotMatch(/<a id="home-library"[^>]*>/.exec(home)[0], /home\.library/);
+});
+
+test('companion hat list: the locked Santa tile is LAST so stepping reads 1, 2, 3', () => {
+  const b = read('src/lib/monster-builder.ts');
+  assert.match(b, /parts = \[\.\.\.parts, \{ id: SANTA_LOCKED_ID, file: '' \}\]/);
+  assert.doesNotMatch(b, /\[\{ id: SANTA_LOCKED_ID, file: '' \}, \.\.\.parts\]/);
+  // windowed tiles would hide a last tile, so it is pinned after them; the "N / total" counter skips it
+  assert.match(b, /if \(lockedTile\) nodes\.push\(make\(lockedTile\)\)/);
+  assert.match(b, /getAvailablePartsForSlot\(selectedSlot, state\)\.filter\(p => !isLockedPart\(p\.id\)\)/);
+});
+
+test('homework page: day header and day done-sky all year; the night art only under the season', () => {
+  const css = read('src/styles/read2lead-homework.css');
+  assert.match(hwPage, /<svg class="hw__dayhead"/);
+  assert.match(hwPage, /<svg class="hw__daysky"/);
+  // night art is display:none unless the season is on
+  assert.match(css, /^\.hw__night, \.hw__sky, \.hw__daysky \{ display: none;/m);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__night \{ display: block; \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw\[data-state="done"\] \.hw__sky \{ display: block; \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__dayhead, html\[data-season="christmas"\] \.hw__daysky \{ display: none !important; \}/);
+  assert.match(css, /^\.hw\[data-state="done"\] \{ background: #6CC7F5; \}/m);
+  // header / done text is ink on the day art, cream only in season
+  assert.match(css, /\.hw__h1 \{ margin: 0; font-size: 22px; color: var\(--r2l-ink\); \}/);
+  assert.match(css, /html\[data-season="christmas"\] \.hw__doneh, html\[data-season="christmas"\] \.hw__donep \{ color: #FFF8E7; \}/);
+});
