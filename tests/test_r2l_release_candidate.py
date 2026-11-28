@@ -158,8 +158,12 @@ class Fixture:
 
     def run(self, extra_env=None, **over):
         args = {"base": self.base, "base-config": self.base_config, "repo": self.repo, "out": self.out, "build-env": self.build_env}
+        # the fixture's dist carries /read2lead/lesson, which the base does not serve: intentional here, so the
+        # unshipped-page detector stays quiet unless a test says otherwise (pass allow_unshipped_pages=None to drop it)
+        args["allow-unshipped-pages"] = "/read2lead/lesson"
         args.update({k.replace("_", "-"): v for k, v in over.items()})
-        cmd = [sys.executable, str(TOOL)] + [x for k, v in args.items() for x in (f"--{k}", str(v))]
+        args = {k: v for k, v in args.items() if v is not None}
+        cmd =[sys.executable, str(TOOL)] + [x for k, v in args.items() for x in (f"--{k}", str(v))]
         env = dict(os.environ, **(extra_env or {}))
         return subprocess.run(cmd, capture_output=True, text=True, env=env)
 
@@ -301,7 +305,8 @@ class ReleaseCandidateTests(unittest.TestCase):
     def test_good_case_full_verify(self):
         r = subprocess.run(
             [sys.executable, str(TOOL), "--base", str(self.f.base), "--base-config", str(self.f.base_config), "--repo", str(self.f.repo),
-             "--out", str(self.f.out), "--build-env", str(self.f.build_env), "--full-verify"], capture_output=True, text=True)
+             "--out", str(self.f.out), "--build-env", str(self.f.build_env), "--full-verify",
+             "--allow-unshipped-pages", "/read2lead/lesson"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(json.loads((self.f.out / "candidate-proof.json").read_text())["baseFullShaVerified"])
 
@@ -618,7 +623,7 @@ class StudentVoiceGrantTests(unittest.TestCase):
             bc.apply_grant_to_manifest = evil
             try:
                 ns = type("A", (), dict(base=self.f.base, base_config=self.f.base_config, repo=self.f.repo, out=self.f.out,
-                                        build_env=self.f.build_env, full_verify=False, allow_dirty=False, keep_failed=False,
+                                        build_env=self.f.build_env, full_verify=False, allow_dirty=False, keep_failed=False, allow_unshipped_pages="/read2lead/lesson",
                                         student_voice_grant=str(self.f.write_approval())))
                 with self.assertRaises(bc.ReleaseError) as cm:
                     bc.build(ns)
@@ -700,6 +705,115 @@ class StudentVoiceAssessorTests(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertNotEqual(out.returncode, 0)
         self.assertEqual(json.loads(out.stdout)["reason"], "package_or_policy_mismatch")
+
+
+HOMEWORK_PAGE = '<html><head><script src="/_astro/app.NEW.js"></script><script>window.hw=1</script></head><body>homework</body></html>'
+
+
+class AddPagesTests(unittest.TestCase):
+    """--add-pages and the unshipped-page detector (a page built into dist/ is NOT shipped unless the manifest serves it)."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        d = self.f.repo / "dist"
+        (d / "read2lead/homework").mkdir(parents=True)
+        (d / "read2lead/homework/index.html").write_text(HOMEWORK_PAGE)
+        self.before = tree_hashes(self.f.base)
+
+    def assertRefused(self, r, text):
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn(text, r.stderr)
+        self.assertFalse(self.f.out.exists())
+        self.assertEqual(tree_hashes(self.f.base), self.before)
+
+    def test_detector_fails_a_new_dist_page_without_add_pages(self):
+        r = self.f.run()
+        self.assertRefused(r, "dist has page(s) the candidate does NOT serve")
+        self.assertIn("/read2lead/homework", r.stderr)
+        self.assertIn("--add-pages /read2lead/homework", r.stderr)
+        self.assertNotIn("/read2lead/lesson", r.stderr)  # the intentional one stays quiet
+
+    def test_detector_fires_on_the_fixture_lesson_page_when_not_allowed(self):
+        r = self.f.run(add_pages="/read2lead/homework", allow_unshipped_pages=None)
+        self.assertRefused(r, "/read2lead/lesson")
+
+    def test_add_pages_ships_the_page(self):
+        r = self.f.run(add_pages="/read2lead/homework")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = self.f.out
+        m = json.loads((out / "assets/__private/package.json").read_text())
+        self.assertEqual(m["pages"]["/read2lead/homework"], "/read2lead/homework/index.html")
+        self.assertEqual(m["pages"]["/read2lead/homework/"], "/read2lead/homework/index.html")
+        self.assertEqual(m["pages"]["/read2lead"], "/read2lead/index.html")  # existing entry untouched
+        self.assertEqual((out / "assets/read2lead/homework/index.html").read_text(), HOMEWORK_PAGE)
+        self.assertIn("/_astro/app.NEW.js", m["publicAssets"])
+        proof = json.loads((out / "candidate-proof.json").read_text())
+        self.assertEqual(proof["addedPages"], ["/read2lead/homework", "/read2lead/homework/"])
+        self.assertIn("assets/read2lead/homework/index.html", proof["changedAssets"])
+        # its inline script was hashed into the CSP list, and the package sha var follows the new manifest
+        self.assertEqual(len(m["scriptHashes"]), 2)
+        cfg = json.loads((out / "wrangler.release.json").read_text())
+        self.assertEqual(cfg["vars"]["R2L_PREVIEW_PACKAGE_SHA256"], sha(out / "assets/__private/package.json"))
+        self.assertEqual(proof["manifestSha256"], cfg["vars"]["R2L_PREVIEW_PACKAGE_SHA256"])
+        self.assertEqual(tree_hashes(self.f.base), self.before)
+
+    def test_trailing_slash_and_index_forms_are_accepted(self):
+        r = self.f.run(add_pages="/read2lead/homework/index.html")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_adding_an_existing_page_is_refused(self):
+        r = self.f.run(add_pages="/read2lead")
+        self.assertRefused(r, "is not a page path under")  # bare prefix is not a page path at all
+
+    def test_adding_a_page_the_base_already_serves_is_refused(self):
+        # give the base a second served page, then try to add it
+        mp = self.f.base / "assets/__private/package.json"
+        m = json.loads(mp.read_text())
+        m["pages"]["/read2lead/homework"] = "/read2lead/homework/index.html"
+        os.replace(self._tmp_write(m), mp)
+        self.before = tree_hashes(self.f.base)
+        r = self.f.run(add_pages="/read2lead/homework")
+        self.assertRefused(r, "already exists in the base manifest")
+
+    def _tmp_write(self, m):
+        t = self.f.tmp / "m.json"
+        t.write_text(json.dumps(m, separators=(",", ":")))
+        return t
+
+    def test_missing_dist_file_is_refused(self):
+        r = self.f.run(add_pages="/read2lead/nope")
+        self.assertRefused(r, "dist file missing")
+
+    def test_path_outside_the_served_prefixes_is_refused(self):
+        for bad in ("/admin/x", "/read2leadx/y", "/read2lead/../x", "read2lead/x"):
+            out = self.f.tmp / ("o-" + hashlib.md5(bad.encode()).hexdigest()[:6])
+            r = self.f.run(add_pages=bad, out=out)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("is not a page path under", r.stderr, bad)
+            self.assertFalse(out.exists(), bad)
+
+    def test_astro_reference_outside_public_assets_is_refused(self):
+        # the base bundle HAS /_astro/hidden.js, but it is not allow-listed: the page would 404 on it for children
+        (self.f.base / "assets/_astro/hidden.js").write_text("console.log(1)")
+        self.before = tree_hashes(self.f.base)
+        (self.f.repo / "dist/read2lead/homework/index.html").write_text(
+            '<html><head><script src="/_astro/hidden.js"></script></head><body>hw</body></html>')
+        r = self.f.run(add_pages="/read2lead/homework")
+        self.assertRefused(r, "/_astro/hidden.js which is NOT in publicAssets")
+
+    def test_allow_unshipped_pages_makes_the_detector_pass_and_records_it(self):
+        r = self.f.run(allow_unshipped_pages="/read2lead/lesson,/read2lead/homework")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        proof = json.loads((self.f.out / "candidate-proof.json").read_text())
+        self.assertEqual(proof["addedPages"], [])
+        self.assertEqual(proof["unshippedDistPagesAllowed"], ["/read2lead/homework", "/read2lead/lesson"])
+        m = json.loads((self.f.out / "assets/__private/package.json").read_text())
+        self.assertNotIn("/read2lead/homework", m["pages"])
+
+    def test_page_cannot_be_both_added_and_allowed(self):
+        r = self.f.run(add_pages="/read2lead/homework", allow_unshipped_pages="/read2lead/lesson,/read2lead/homework")
+        self.assertRefused(r, "both added and allowed-unshipped")
 
 
 if __name__ == "__main__":
