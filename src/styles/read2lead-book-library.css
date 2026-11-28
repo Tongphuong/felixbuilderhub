@@ -262,6 +262,8 @@ select{min-height:48px;border:3px solid #17324D;border-radius:14px;background:#f
 .note{font-size:15px}
 .secondary{min-height:56px;padding:0 18px;border:3px solid #17324D;border-radius:18px;background:#fff;color:#17324D;font:800 18px 'Baloo 2',system-ui,sans-serif;box-shadow:0 4px 0 #17324D;cursor:pointer}
 #next-story.is-primary{background:#FFC83D}
+#next-story:disabled,#next-story.is-primary:disabled{background:#E8ECF0;color:#4F6478;opacity:1;border-style:dashed;box-shadow:0 4px 0 #8AA3BA;cursor:not-allowed}
+#next-story:disabled svg path{stroke:#4F6478}
 #next-story,#previous-story{display:inline-flex;align-items:center;gap:8px}
 .xmas-only{display:none}
 [data-season="christmas"] .xmas-only{display:inline}

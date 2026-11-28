@@ -29,11 +29,13 @@ async function load() {
     // The Santa hat is the 24-door prize. The shop state may carry santa_hat_unlocked; in season the progress
     // endpoint also says it (progress.christmas.hat_unlocked). Either one unlocks the hat; failure keeps it locked.
     const state = data.read2lead_state;
+    state.christmas_season = document.documentElement.getAttribute('data-season') === 'christmas';
     if (state.santa_hat_unlocked !== true) {
       try {
         const progress = await fetch('/api/read2lead-progress?code=' + encodeURIComponent(code));
         const body = progress.ok ? await progress.json() : null;
         if (body?.christmas?.hat_unlocked === true) state.santa_hat_unlocked = true;
+        if (body?.christmas?.active === true) state.christmas_season = true;
       } catch { /* stays locked; the page still works */ }
     }
     host.innerHTML = monsterBuilderIslandHtml(state.student_name || 'con');

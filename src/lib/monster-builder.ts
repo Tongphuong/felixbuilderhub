@@ -31,6 +31,8 @@ const SLOT_LABELS_VI: Record<MonsterSlot, string> = {
 type Read2LeadState = {
   /** True once the child opened all 24 Christmas doors (kept for good); the Santa hat is locked until then. */
   santa_hat_unlocked?: boolean;
+  /** Set by the companion page: the Christmas season is on (html data-season or progress.christmas.active). Out of season the locked Santa tile is not shown. */
+  christmas_season?: boolean;
   avatar?: { monster?: MonsterConfig };
   avatar_stage?: 'egg' | 'basic' | 'custom';
   monster_basic_defaults?: MonsterConfig;
@@ -71,7 +73,8 @@ function partsForSlot(state: Read2LeadState, slot: MonsterSlot): MonsterPartEntr
     : MONSTER_MANIFEST[slot] || [];
   if (slot === 'hat' && state.santa_hat_unlocked !== true) {
     parts = parts.filter((part) => !isSantaPart(part.id));
-    parts = [...parts, { id: SANTA_LOCKED_ID, file: '' }]; // LAST: stepping reads 1, 2, 3 (a locked tile at the front made one "next" jump to 3)
+    // The locked tile (and its "24 cửa" message) is Christmas-only: out of season it cannot be earned, so a child without the hat sees no Santa tile.
+    if (state.christmas_season === true) parts = [...parts, { id: SANTA_LOCKED_ID, file: '' }]; // LAST: stepping reads 1, 2, 3 (a locked tile at the front made one "next" jump to 3)
   }
   return ['detail', 'effects', 'frame'].includes(slot)
     || ['hat', 'pet', 'wings'].includes(slot)

@@ -121,3 +121,43 @@ test('homework page: day header and day done-sky all year; the night art only un
   assert.match(css, /\.hw__h1 \{ margin: 0; font-size: 22px; color: var\(--r2l-ink\); \}/);
   assert.match(css, /html\[data-season="christmas"\] \.hw__doneh, html\[data-season="christmas"\] \.hw__donep \{ color: #FFF8E7; \}/);
 });
+
+// Runs the REAL partsForSlot source (types stripped), with a small hat catalogue that includes the five Santa parts.
+const partsForSlot = (() => {
+  const src = read('src/lib/monster-builder.ts');
+  const start = src.indexOf('function partsForSlot'), end = src.indexOf('\n}\n', start) + 2;
+  const js = src.slice(start, end).replace('(state: Read2LeadState, slot: MonsterSlot): MonsterPartEntry[]', '(state, slot)').replace('let parts: MonsterPartEntry[] =', 'let parts =');
+  const MONSTER_MANIFEST = { hat: [{ id: 'hat-crown', file: 'c.svg' }, { id: 'hat-santa-coral', file: 's.svg' }, { id: 'hat-santa-mint', file: 's.svg' }, { id: 'hat-beanie', file: 'b.svg' }] };
+  const isSantaPart = id => id.startsWith('hat-santa-');
+  return new Function('MONSTER_MANIFEST', 'isSantaPart', 'SANTA_LOCKED_ID', js + '\nreturn partsForSlot;')(MONSTER_MANIFEST, isSantaPart, 'locked:santa');
+})();
+const hatIds = state => partsForSlot(state, 'hat').map(p => p.id);
+
+test('Santa tile: out of season and not unlocked, no Santa tile at all and the counter is the plain hat count', () => {
+  const ids = hatIds({ christmas_season: false });
+  assert.deepEqual(ids, ['', 'hat-crown', 'hat-beanie']);
+  assert.deepEqual(hatIds({}), ids, 'no season flag means out of season');
+});
+
+test('Santa tile: out of season but unlocked, the hat stays a normal selectable hat', () => {
+  const ids = hatIds({ christmas_season: false, santa_hat_unlocked: true });
+  assert.ok(ids.includes('hat-santa-coral') && ids.includes('hat-santa-mint'));
+  assert.ok(!ids.includes('locked:santa'));
+});
+
+test('Santa tile: in season and not unlocked, one locked tile, last', () => {
+  const ids = hatIds({ christmas_season: true });
+  assert.equal(ids.filter(i => i === 'locked:santa').length, 1);
+  assert.equal(ids.at(-1), 'locked:santa');
+  assert.ok(!ids.some(i => i.startsWith('hat-santa-')));
+});
+
+test('companion page sets the season flag from data-season, and from progress.christmas.active', () => {
+  const s = read('src/scripts/read2lead-companion.ts');
+  assert.match(s, /state\.christmas_season = document\.documentElement\.getAttribute\('data-season'\) === 'christmas'/);
+  assert.match(s, /body\?\.christmas\?\.active === true\) state\.christmas_season = true/);
+});
+
+test('library: a disabled "Bài tiếp theo" is grey, never a faded sun', () => {
+  assert.match(libCss, /#next-story:disabled,#next-story\.is-primary:disabled\{background:#E8ECF0/);
+});
