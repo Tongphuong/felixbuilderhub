@@ -25,8 +25,8 @@ function skipReason() {
 }
 
 // Starts rehearse.mjs --serve (from scriptsDir) and returns {url, stop}.
-async function serve(scriptsDir, env = {}) {
-  const proc = spawn('node', [path.join(scriptsDir, 'rehearse.mjs'), '--candidate', CANDIDATE, '--repo', root, '--serve'], {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, ...env}});
+async function serve(scriptsDir, env = {}, candidate = CANDIDATE) {
+  const proc = spawn('node', [path.join(scriptsDir, 'rehearse.mjs'), '--candidate', candidate, '--repo', root, '--serve'], {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, ...env}});
   const info = await new Promise((resolve, reject) => {
     let buf = '';
     proc.stdout.on('data', d => { buf += d; const m = /"url":\s*"([^"]+)"/.exec(buf); if (m && buf.includes('}')) resolve(JSON.parse(buf)); });
@@ -85,5 +85,41 @@ test('BITE 2: without the candidate story-asset manifest merge, the .webp is 404
     const w = await probe(s.url, WEBP);
     assert.equal(w.withStatus, 404, 'v90 fixture manifest does not list the webp');
     assert.equal((await probe(s.url, PNG)).withStatus, 200, 'the png (listed by the fixture) still works, so only the merge is under test');
+  } finally { await s.stop(); }
+});
+
+// R2L-XMAS-OSAD: a page the candidate ADDS (build_candidate.py --add-pages) must be served by the rehearsal too.
+// Needs a candidate built with `--add-pages /read2lead/homework` (e.g. xmas-rc2-pages); skipped when absent.
+const PAGES_CANDIDATE = path.join(os.homedir(), 'work', 'r2l-candidates', 'xmas-rc2-pages');
+function pagesSkip() {
+  const why = skipReason(); if (why) return why;
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(PAGES_CANDIDATE, 'assets/__private/package.json'), 'utf8'));
+    if (!m.pages || !m.pages['/read2lead/homework']) return 'candidate does not add /read2lead/homework';
+  } catch { return `candidate ${PAGES_CANDIDATE} absent`; }
+  return null;
+}
+async function homeworkStatus(url) {
+  const home = await fetch(url + '/read2lead?code=R2L-SYNTHETIC-PHONE');
+  const cookie = home.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('__Host-r2l_account='));
+  assert.ok(cookie, 'home must issue the account cookie');
+  return fetch(url + '/read2lead/homework', {headers: {cookie}});
+}
+
+test('rehearsal serves a candidate-added page (/read2lead/homework) to a logged-in child', {timeout: 120000}, async t => {
+  const why = pagesSkip(); if (why) return t.skip(why);
+  const s = await serve(path.join(root, 'scripts', 'r2l-release'), {}, PAGES_CANDIDATE);
+  try {
+    const r = await homeworkStatus(s.url);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /<title>[^<]*Read2Lead/);
+  } finally { await s.stop(); }
+});
+
+test('BITE 3: without the candidate page merge, /read2lead/homework is 404 even with the cookie', {timeout: 120000}, async t => {
+  const why = pagesSkip(); if (why) return t.skip(why);
+  const s = await serve(path.join(root, 'scripts', 'r2l-release'), {R2L_REHEARSAL_NO_CANDIDATE_PAGES_FOR_BITE_TEST: '1'}, PAGES_CANDIDATE);
+  try {
+    assert.equal((await homeworkStatus(s.url)).status, 404);
   } finally { await s.stop(); }
 });

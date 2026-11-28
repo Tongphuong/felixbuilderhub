@@ -88,6 +88,10 @@ approval). The Pages deploy and the Worker candidate must be the same commit.
    (the v93 404 lesson, also checked through chunk imports), a protected file differs, or any base file
    moved or changed. On a failed run it deletes its own `--out`.
    Add `--full-verify` to also sha256 every base file before and after (about 45 s on the real 6 GB).
+   **New pages need `--add-pages` (see "Shipping a new page" below).** The build FAILS if `dist/` holds a
+   page under `/read2lead/` or `/ho-so/` that the candidate does not serve and that you did not list in
+   `--add-pages` (ship it) or `--allow-unshipped-pages` (intentionally not on the Worker). Add
+   `--add-pages /read2lead/<name>` per release, approved by Elon.
 4. **Read `candidate-proof.json`** in the out dir: changed assets, added `publicAssets`/`scriptHashes`,
    changed server source files, `protectedFilesVerified`, and `warnings.localRefsNotInBundle` (non-`_astro`
    files a page references that the bundle lacks, advisory). Expect the changed list to match what you
@@ -118,6 +122,31 @@ approval). The Pages deploy and the Worker candidate must be the same commit.
 10. **Keep Pages and Worker on the same commit.** If the release includes anything under `functions/`,
     `src/`, `cloudflare/` or `schemas/`, the matching `main` commit must be deployed to Pages too, and
     vice versa. Record both in `AGENT_LOG.md`: commit sha, Pages deployment id, Worker version id.
+
+## Shipping a new page (`--add-pages`)
+
+The Worker serves a page ONLY through `manifest.pages[pathname]`, and `pages` is a protected manifest key,
+so a page that is merely built into `dist/` (its `_astro` chunks ship, its HTML does not) 404s on the Worker.
+This is what happened to `/read2lead/homework` (R2L-XMAS-OSAD) before the flag existed.
+
+```bash
+python3 scripts/r2l-release/build_candidate.py ... \
+  --add-pages /read2lead/homework \
+  --allow-unshipped-pages /read2lead/build,/read2lead/editor,/read2lead/gifts-staff,/read2lead/review,/read2lead/self-learn
+```
+
+* Each path gets `<path>` and `<path>/` -> `<path>/index.html` entries, the built HTML is shipped, its inline
+  scripts are hashed into `scriptHashes`, and `R2L_PREVIEW_PACKAGE_SHA256` is recomputed from the new manifest.
+  `candidate-proof.json` records `addedPages` and `unshippedDistPagesAllowed`.
+* Refused: a path that already exists in the base `pages` (existing pages are never modified or removed), a
+  missing `dist/` HTML, a path outside `/read2lead/` and `/ho-so/`, a page referencing an `_astro` file that
+  is not in `publicAssets`, and any change to `pages` beyond the listed additions.
+* The detector: every `dist/` page under those two prefixes that the candidate does not serve fails the build
+  unless named in `--add-pages` or `--allow-unshipped-pages`. On main (2026-11-28) the intentionally unshipped
+  ones are `build`, `editor`, `gifts-staff`, `review` (a redirect to `/ho-so`) and `self-learn`; they were never
+  on the Worker (v110 does not serve them) and are served by Pages or staff only.
+* `rehearse.mjs` merges the candidate's added pages into its synthetic manifest (in memory), so `--serve` shows
+  them to the synthetic child; without that, the rehearsal 404s on a page that production would serve.
 
 ## Changing the student voice grant (`--student-voice-grant`)
 
