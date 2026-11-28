@@ -11,6 +11,11 @@
    the role palette. The legacy `.reading-home button { font: inherit }` rule must not flatten the design buttons. */
 .rh.r2l { position: relative; min-height: 100svh; padding-bottom: 24px; overflow: visible; overflow-x: clip; }
 .rh [hidden] { display: none !important; }
+/* Christmas-only pieces never render unless r2l-season-christmas.css shows them under [data-season="christmas"]. */
+.rh .r2l-xmas-only { display: none; }
+/* Two copies of the library link (DOM order: homework, library): the stacked one shows below 1024px, the column one from 1024px. */
+.rh .rh__lib--col { display: none !important; }
+@media (min-width: 1024px) { .rh .rh__lib--col:not([hidden]) { display: flex !important; } .rh .rh__lib--stack { display: none !important; } }
 .rh .r2l-btn { font-family: var(--r2l-font-display); font-weight: 800; font-size: 26px; line-height: 1.05; color: var(--r2l-ink); }
 .rh .r2l-btn-sm { font-size: 20px; }
 .rh .r2l-btn-xl { font-size: 30px; }

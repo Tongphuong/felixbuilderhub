@@ -29,7 +29,7 @@ const arrow = 'M15 5l-7 7 7 7';
         <button id="hw-unavailable-retry" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button" hidden>Thử lại</button>
       </section>
 
-      <ol id="hw-steps" class="hw__steps" aria-label="Các bước làm bài tập" hidden>
+      <ol id="hw-steps" class="hw__steps" data-design="hw.steps" aria-label="Các bước làm bài tập" hidden>
         <li class="hw__step" data-step="1"><span class="r2l-node hw__stepnode">1</span><span class="hw__steptext">Xem</span></li>
         <li class="hw__line" aria-hidden="true"></li>
         <li class="hw__step" data-step="2"><span class="r2l-node hw__stepnode">2</span><span class="hw__steptext">Quay</span></li>
@@ -47,7 +47,7 @@ const arrow = 'M15 5l-7 7 7 7';
         <div class="hw__video" data-design="hw.video">
           <span class="hw__videolabel">Video truyện của thầy Felix</span>
           <video id="hw-story-video" class="hw__videoel" playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture></video>
-          <button id="hw-play" class="hw__play" type="button" aria-label="Phát video"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#17324D"></path></svg></button>
+          <button id="hw-play" class="hw__play hw__play--white" type="button" aria-label="Phát video"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#17324D"></path></svg></button>
           <div class="hw__vbar" aria-hidden="true"><i id="hw-story-progress"></i></div>
         </div>
         <div class="hw__tip" data-design="hw.tip">

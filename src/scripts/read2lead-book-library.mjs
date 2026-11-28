@@ -13,7 +13,7 @@ function accessCode(){try{return new URLSearchParams(location.search).get('code'
 function fmtTime(sec){const s=Math.max(0,Math.round(Number(sec)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;}
 function say(text,kind){finishResult.textContent=text;finishResult.hidden=!text;if(kind)finishResult.dataset.kind=kind;else delete finishResult.dataset.kind;}
-function resetFinish(){clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
+function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
 function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':'Con nghe xong rồi!');}
 function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
 audio.addEventListener('ended',()=>{listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;openFinish();});
@@ -26,12 +26,12 @@ finishBtn.onclick=async()=>{
   const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:selected.id})});
   let body=null;try{body=await response.json();}catch{body=null;}
   if(!response.ok||!body||body.ok===false){const vi=/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.';say(vi);finishBusy=false;setFinish(true,'Con nghe xong rồi!');return;}
-  finishDone=true;finishBusy=false;
+  finishDone=true;finishBusy=false;$('next-story').classList.add('is-primary');
   const parts=[];
   if(body.daily_limit_reached)parts.push(body.message||'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!');
   else if(body.already_completed)parts.push('Con đã nhận thưởng truyện này rồi. Giỏi lắm!');
   else if(body.diamonds_awarded>0)parts.push('+'+body.diamonds_awarded+' kim cương! Giỏi lắm!');
-  if(Number.isInteger(body.door_opened))parts.push('Mở cửa '+body.door_opened+' của Lịch Giáng sinh!');
+  if(Number.isInteger(body.door_opened)&&document.documentElement.getAttribute('data-season')==='christmas')parts.push('Mở cửa '+body.door_opened+' của Lịch Giáng sinh!');
   say(parts.join(' ')||'Giỏi lắm!',body.daily_limit_reached?'':'ok');
   setFinish(false,'Đã nhận thưởng');finishBtn.disabled=true;
  }catch{say('Mất kết nối. Con bấm thử lại nhé, truyện của con vẫn ở đây.');finishBusy=false;setFinish(true,'Con nghe xong rồi!');}

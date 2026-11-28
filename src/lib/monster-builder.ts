@@ -71,7 +71,7 @@ function partsForSlot(state: Read2LeadState, slot: MonsterSlot): MonsterPartEntr
     : MONSTER_MANIFEST[slot] || [];
   if (slot === 'hat' && state.santa_hat_unlocked !== true) {
     parts = parts.filter((part) => !isSantaPart(part.id));
-    parts = [{ id: SANTA_LOCKED_ID, file: '' }, ...parts];
+    parts = [...parts, { id: SANTA_LOCKED_ID, file: '' }]; // LAST: stepping reads 1, 2, 3 (a locked tile at the front made one "next" jump to 3)
   }
   return ['detail', 'effects', 'frame'].includes(slot)
     || ['hat', 'pet', 'wings'].includes(slot)
@@ -263,7 +263,8 @@ export function mountMonsterBuilder(
     tiles.setAttribute('aria-label', `Chọn kiểu · ${SLOT_LABELS_VI[selectedSlot]}`);
     const parts = getAvailablePartsForSlot(selectedSlot, state);
     const optional = parts.length > 0 && parts[0].id === '';
-    const real = optional ? parts.slice(1) : parts;
+    const lockedTile = parts.find(p => isLockedPart(p.id)); // pinned after the windowed tiles so a child always sees it
+    const real = (optional ? parts.slice(1) : parts).filter(p => !isLockedPart(p.id));
     const room = optional ? 4 : 5;
     const at = real.findIndex(p => p.id === draft[selectedSlot]);
     const start = Math.min(Math.max(0, at < 0 ? 0 : at - 1), Math.max(0, real.length - room));
@@ -301,6 +302,7 @@ export function mountMonsterBuilder(
     shown.forEach(p => nodes.push(make(p)));
     const rest = real.length - shown.length;
     if (rest > 0) { const more = document.createElement('div'); more.className = 'cp-more'; more.textContent = `+${rest} ${SLOT_LABELS_VI[selectedSlot].toLowerCase()} nữa`; nodes.push(more); }
+    if (lockedTile) nodes.push(make(lockedTile));
     // Tiles are rebuilt on every change: put keyboard focus back on the tile the child just used.
     const active = document.activeElement as HTMLElement | null;
     const hadFocus = !!active && tiles.contains(active) && active.dataset.monsterTile !== undefined;
@@ -313,7 +315,7 @@ export function mountMonsterBuilder(
     const config = draft.detail ? draft : { ...draft, detail: partsForSlot(state, 'detail').find(p => p.id)?.id || '' };
     renderMonster(preview, config, { size: 'large', animate: false, withCosmetics: true });
     if (!draft.detail) preview.querySelectorAll('[data-slot="detail"]').forEach(layer => layer.remove());
-    const parts = getAvailablePartsForSlot(selectedSlot, state);
+    const parts = getAvailablePartsForSlot(selectedSlot, state).filter(p => !isLockedPart(p.id)); // the locked tile is not a step: 1 / N counts real choices only
     value.textContent = partNameVi(selectedSlot, draft[selectedSlot] || '');
     count.textContent = `${Math.max(0, parts.findIndex(p => p.id === draft[selectedSlot])) + 1} / ${parts.length}`;
     root.querySelectorAll<HTMLButtonElement>('[data-monster-prev], [data-monster-next]').forEach(b => b.disabled = busy || parts.length < 2);
