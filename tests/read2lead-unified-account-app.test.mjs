@@ -128,8 +128,11 @@ test('media requires current or archived owned accepted assignment, including ra
 
 test('ordinary token resolution preserves original expiry and rejects mismatched code and stale cookie',async t=>{
   const f=await fixture(t),cookie=await f.cookie(B),token='a'.repeat(32);
-  f.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes','r2l_link:'+token,JSON.stringify({access_code:A,expires_at:'2026-12-01',uses_remaining:5000}));
+  // Relative to the real clock (a fixed date went stale on 2026-12-01); 200 days is outside the 30-day renewal window, so the expiry must stay as stored.
+  const validExpiry=new Date(Date.now()+200*86400000).toISOString().slice(0,10);
+  f.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes','r2l_link:'+token,JSON.stringify({access_code:A,expires_at:validExpiry,uses_remaining:5000}));
   const resolved=await f.call('/api/r2l-link?token='+token,undefined,{cookie});assert.equal(resolved.status,200);assert.equal((await resolved.json()).access_code,A);
+  assert.equal(f.value('r2l_link:'+token).expires_at,validExpiry);
   assert.equal((await f.call('/api/r2l-link?token='+token+'&code='+B)).status,400);
   assert.equal((await f.call('/api/r2l-link?token='+token+'&token='+token)).status,400);
   f.put('r2l_link:'+token,{access_code:A,expires_at:'2020-01-01',uses_remaining:5000});assert.equal((await f.call('/api/r2l-link?token='+token)).status,410);
