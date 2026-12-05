@@ -2,15 +2,19 @@
 //   code     the child's access code
 //   task_id  the assignment id (homework_today.task_id)
 //   video    the recording: mp4 / webm / mov, at most 80 MB
+//   replace  optional "1": re-record an UNMARKED submission (R2L-HOMEWORK-V2)
 //
 // Stores the video to private R2 at osad/subs/{CODE}/{YYYY-MM-DD}-{id}.{ext},
-// records the submission in the account store (key osad_hw:{CODE}), and pays
-// 20 diamonds ONCE per assignment (R2L-XMAS-OSAD, Lane H).
+// records the submission in the account store (key osad_hw:{CODE}). Never pays:
+// diamonds come only from the teacher's mark (osad-grade.js).
 //
-// 201 {ok, already_submitted:false, submission, diamonds_awarded:20, diamonds,
-//      door_opened: n|null (Christmas door, first paid submit only), christmas: view|null}
+// 201 {ok, already_submitted:false, submission, diamonds_awarded:0, diamonds,
+//      door_opened: n|null (Christmas door, first submit only), christmas: view|null}
 // 200 {ok, already_submitted:true,  submission, diamonds_awarded:0,  diamonds}
-//     (a second submit for the same assignment: nothing stored, nothing paid)
+//     (a second submit without replace=1: nothing stored)
+// 200 {ok, already_submitted:false, replaced:true, submission, diamonds_awarded:0, diamonds,
+//      door_opened:null, christmas}   (replace=1, not marked; the old video is deleted)
+// 409 {ok:false, error:'already_marked', message(vi)}   (replace=1 after the mark)
 // Errors {ok:false, error, message(vi)}: 400 invalid_form | code_missing |
 //   task_required | video_required | video_empty | code_invalid, 403
 //   task_not_assigned, 404 code_not_found, 413 video_too_large, 415
@@ -25,11 +29,9 @@ import {
   findSubmission,
   loadHomeworkAccount,
   loadOsadRecord,
-  payOsadHomework,
   saveOsadRecord,
   vnDateFromMs,
-  OSAD_HOMEWORK_DIAMONDS,
-} from '../lib/read2lead/osad-homework.mjs';
+}from '../lib/read2lead/osad-homework.mjs';
 
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const VIDEO_ERRORS_VI = {
@@ -102,9 +104,18 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     return json({ ok: false, error: 'task_not_assigned', message: 'Bài này chưa được giao cho lớp của con.' }, 403);
   }
 
-  // Already submitted: one record, one payment. Nothing is stored or paid again.
+  // Already submitted. Without replace=1 this is the double-tap guard: nothing is stored again.
   const existing = findSubmission(account, taskId);
-  if (existing) {
+  const wantsReplace = ['1', 'true'].includes(String(formData.get('replace') ?? '').trim().toLowerCase());
+  if (existing && wantsReplace && existing.mark && typeof existing.mark === 'object') {
+    // Marked = locked (R2L-HOMEWORK-V2 3.2).
+    return json({
+      ok: false,
+      error: 'already_marked',
+      message: 'Thầy Felix đã chấm bài này rồi, con không nộp lại được nữa nhé.',
+    }, 409);
+  }
+  if (existing && !wantsReplace) {
     const state = await loadProgressState(env, code, auth.codeRecord);
     return json({
       ok: true,
@@ -143,25 +154,39 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     video_key: videoKey,
     size: video.size,
     content_type: contentType,
-    diamonds_paid: OSAD_HOMEWORK_DIAMONDS,
+    diamonds_paid: 0, // nothing is paid on submit; the mark pays (R2L-HOMEWORK-V2)
   };
 
   let diamonds, doorOpened = null, christmas = null;
   try {
     const kv = classKv(env);
     const record = await loadOsadRecord(kv, code);
-    await saveOsadRecord(kv, code, { submissions: [submission, ...record.submissions] });
-    diamonds = await payOsadHomework(env, code, auth.codeRecord);
-    // First paid submit of this assignment only (the replay branch above returned already).
-    // One door per activity; out of season / door not yet / all open -> no door, no error.
-    const fresh = (await kv.get(code, { type: 'json' })) || auth.codeRecord;
-    const door = openChristmasDoor(fresh, { now: clock });
-    if (door.ok) {
-      await kv.put(code, JSON.stringify(door.account));
-      doorOpened = door.door;
-      christmas = christmasView(door.account, { now: clock });
+    if (existing) {
+      // Replace (not marked): same position, new video, then the old object goes.
+      const swapped = record.submissions.some((s) => s.task_id === taskId);
+      if (!swapped) throw new Error('replace_target_missing');
+      await saveOsadRecord(kv, code, {
+        submissions: record.submissions.map((s) => (s.task_id === taskId ? submission : s)),
+      });
     } else {
-      christmas = christmasView(fresh, { now: clock });
+      await saveOsadRecord(kv, code, { submissions: [submission, ...record.submissions] });
+    }
+    const state = await loadProgressState(env, code, auth.codeRecord);
+    diamonds = Number(state.diamonds) || 0;
+    const fresh = (await kv.get(code, { type: 'json' })) || auth.codeRecord;
+    if (existing) {
+      christmas = christmasView(fresh, { now: clock }); // a replacement never opens a door
+    } else {
+      // First submit of this assignment only. One door per activity; out of season /
+      // door not yet / all open -> no door, no error.
+      const door = openChristmasDoor(fresh, { now: clock });
+      if (door.ok) {
+        await kv.put(code, JSON.stringify(door.account));
+        doorOpened = door.door;
+        christmas = christmasView(door.account, { now: clock });
+      } else {
+        christmas = christmasView(fresh, { now: clock });
+      }
     }
   } catch {
     // Roll the object back (best effort; the gateway's media effects also do).
@@ -169,11 +194,28 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     return json({ ok: false, error: 'storage_error', message: 'Chưa lưu được bài nộp. Con thử lại nhé.' }, 502);
   }
 
+  if (existing) {
+    // Saved first, so a failed delete only leaves an unreferenced private object.
+    if (existing.video_key && existing.video_key !== videoKey) {
+      try { await env.R2L_MEDIA.delete(existing.video_key); } catch { /* best effort */ }
+    }
+    return json({
+      ok: true,
+      already_submitted: false,
+      replaced: true,
+      submission: publicSubmission(submission),
+      diamonds_awarded: 0,
+      diamonds,
+      door_opened: null,
+      christmas,
+    }, 200);
+  }
+
   return json({
     ok: true,
     already_submitted: false,
     submission: publicSubmission(submission),
-    diamonds_awarded: OSAD_HOMEWORK_DIAMONDS,
+    diamonds_awarded: 0,
     diamonds,
     door_opened: doorOpened,
     christmas,

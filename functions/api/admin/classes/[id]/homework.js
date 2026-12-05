@@ -5,7 +5,8 @@ import {
   normalizeCode,
   json,
 } from '../../_classes.js';
-import { osadStoryKeysForTasks } from '../../../../lib/read2lead/osad-homework.mjs';
+import { osadStoryKeysForTasks, recordOsadAssignments } from '../../../../lib/read2lead/osad-homework.mjs';
+import { resolveNow } from '../../../../lib/read2lead/osad-listen.mjs';
 import { validateHomeworkInput, validateHomeworkTasksInput, buildHomeworkRecord } from '../../../_homework.js';
 
 // Accepts BOTH the NEW schema v3 payload shape ({ tasks: [...] }) and the
@@ -77,6 +78,13 @@ export async function onRequestPost(context) {
       await kv.put(code, JSON.stringify(updated));
       results.push({ code, ok: true });
       updatedCount++;
+    }
+
+    // R2L-HOMEWORK-V2 3.3: remember each osad_video week for the weekly log.
+    // `context.now` is a test seam only, never a request value.
+    const updatedCodes = results.filter((r) => r.ok).map((r) => r.code);
+    if (updatedCodes.length) {
+      await recordOsadAssignments(kv, klass.id, validation.value.tasks, updatedCodes, resolveNow(context.now).toISOString());
     }
 
     return json({ ok: true, results, updated_count: updatedCount, failed_count: failedCount });

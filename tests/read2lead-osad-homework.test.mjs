@@ -16,7 +16,6 @@ import {
 } from '../functions/api/_homework.js';
 import {
   OSAD_CATALOGUE_KEY,
-  OSAD_HOMEWORK_DIAMONDS,
   homeworkTodayFor,
   loadHomeworkAccount,
   loadOsadCatalogue,
@@ -303,15 +302,17 @@ test('video: malformed key 400, unknown code 404, missing object 404 (all Vietna
 
 // ---- submission -----------------------------------------------------------
 
-test('submit: stores video at osad/subs/{code}/{VN date}-{id}.{ext}, records it, pays 20 once', async () => {
+// R2L-HOMEWORK-V2 (SPEC_R2L_HOMEWORK_V2.md 3.2): the automatic 20 diamonds is gone; the
+// teacher's mark pays. The assertions below that used to expect +20 now expect 0.
+test('submit: stores video at osad/subs/{code}/{VN date}-{id}.{ext}, records it, pays nothing', async () => {
   const { env, bucket, kv } = world();
   const start = await diamondsOf(env, CODE_A);
   const { res, body } = await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile(1234, 'video/webm') });
   assert.equal(res.status, 201);
   assert.equal(body.ok, true);
   assert.equal(body.already_submitted, false);
-  assert.equal(body.diamonds_awarded, OSAD_HOMEWORK_DIAMONDS);
-  assert.equal(body.diamonds, start + 20);
+  assert.equal(body.diamonds_awarded, 0);
+  assert.equal(body.diamonds, start);
   assert.equal(body.submission.story_key, 'L1_Apr_01');
   assert.equal(body.submission.mode, 'retell');
   assert.equal('video_key' in body.submission, false, 'the R2 key is not exposed to the child');
@@ -321,7 +322,8 @@ test('submit: stores video at osad/subs/{code}/{VN date}-{id}.{ext}, records it,
   const record = JSON.parse(kv.values.get(`osad_hw:${CODE_A}`));
   assert.equal(record.submissions.length, 1);
   assert.equal(record.submissions[0].video_key, bucket.puts[0]);
-  assert.equal(await diamondsOf(env, CODE_A), start + 20);
+  assert.equal(record.submissions[0].diamonds_paid, 0);
+  assert.equal(await diamondsOf(env, CODE_A), start);
 });
 
 test('submit: twice -> one record, one R2 object, one payment', async () => {
@@ -336,7 +338,7 @@ test('submit: twice -> one record, one R2 object, one payment', async () => {
   assert.equal(second.body.submission.id, first.body.submission.id);
   assert.equal(bucket.puts.length, 1);
   assert.equal(JSON.parse(kv.values.get(`osad_hw:${CODE_A}`)).submissions.length, 1);
-  assert.equal(await diamondsOf(env, CODE_A), start + 20);
+  assert.equal(await diamondsOf(env, CODE_A), start);
 });
 
 test('submit: cross product (rule 30) - already submitted AND an oversize second file -> still the calm already_submitted answer, nothing paid', async () => {
@@ -349,7 +351,7 @@ test('submit: cross product (rule 30) - already submitted AND an oversize second
   assert.equal(await diamondsOf(env, CODE_A), bal);
 });
 
-test('submit: re-assigning the same story is a NEW assignment and pays again; each child is paid once', async () => {
+test('submit: re-assigning the same story is a NEW assignment (second record); neither submit pays', async () => {
   const { env, kv } = world();
   const start = await diamondsOf(env, CODE_A);
   await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
@@ -358,7 +360,7 @@ test('submit: re-assigning the same story is a NEW assignment and pays again; ea
   kv.values.set(CODE_A, JSON.stringify({ ...codeData, homework: buildHomeworkRecord({ tasks: [osadTask('ov_again99')], note_vi: '', photo: null }, codeData.homework) }));
   const again = await submit(env, { code: CODE_A, task_id: 'ov_again99', video: videoFile() });
   assert.equal(again.res.status, 201);
-  assert.equal(await diamondsOf(env, CODE_A), start + 40);
+  assert.equal(await diamondsOf(env, CODE_A), start);
   assert.equal(JSON.parse(kv.values.get(`osad_hw:${CODE_A}`)).submissions.length, 2);
 });
 
@@ -448,14 +450,14 @@ test('submit: a failing account write rolls the R2 object back and returns 502',
   assert.equal([...bucket.objects.keys()].some((k) => k.startsWith('osad/subs/')), false);
 });
 
-test('submit: surface the child sees - the public progress state shows +20 diamonds exactly once', async () => {
+test('submit: surface the child sees - the public progress state shows no diamonds change (V2: the mark pays)', async () => {
   const { env } = world();
   const codeData = await env.READ2LEAD_CODES.get(CODE_A, { type: 'json' });
   const before = publicProgressState(await loadProgressState(env, CODE_A, codeData)).diamonds;
   await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
   await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
   const after = publicProgressState(await loadProgressState(env, CODE_A, codeData)).diamonds;
-  assert.equal(after - before, 20);
+  assert.equal(after - before, 0);
 });
 
 test('submit never touches the fenced legacy KV: it only uses the account-store binding it is handed', async () => {
@@ -609,7 +611,7 @@ test('door: 30 Nov (before season) and 2 Jan (after) pay but open no door; chris
     const { env } = world();
     const { res, body } = await submitAt(env, when, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
     assert.equal(res.status, 201);
-    assert.equal(body.diamonds_awarded, 20);
+    assert.equal(body.diamonds_awarded, 0);
     assert.equal(body.door_opened, null);
     assert.equal(body.christmas, null);
     assert.deepEqual(await doorsOf(env, CODE_A), []);
@@ -800,11 +802,12 @@ test('concurrency through the REAL account transaction runner: 3 simultaneous su
     const bodies = await Promise.all(responses.map((r) => r.json()));
     assert.deepEqual(responses.map((r) => r.status).sort(), [200, 200, 201], JSON.stringify(bodies));
     assert.equal(bodies.filter((b) => b.door_opened === 1).length, 1);
-    assert.equal(bodies.filter((b) => b.diamonds_awarded === 20).length, 1);
+    assert.equal(bodies.filter((b) => b.diamonds_awarded === 0).length, 3); // V2: nobody is paid on submit
 
     const get = (key) => JSON.parse(db.prepare("SELECT value FROM read2lead_account_kv WHERE key=?").get(key).value);
     assert.equal(get(`osad_hw:${CODE_A}`).submissions.length, 1);
-    assert.equal(get(`progress:${CODE_A}`).diamonds, 20);
+    // V2: no pay on submit, so no progress row is even written
+    assert.equal(db.prepare("SELECT value FROM read2lead_account_kv WHERE key=?").get(`progress:${CODE_A}`), undefined);
     assert.deepEqual(get(CODE_A).christmas_2026.doors, [1]);
     assert.equal([...bucket.objects.keys()].filter((k) => k.startsWith('osad/subs/')).length, 1);
   } finally {

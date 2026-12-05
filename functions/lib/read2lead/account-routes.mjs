@@ -57,6 +57,8 @@ import * as route70 from '../../api/admin/osad-catalogue.js';
 import * as route71 from '../../api/admin/classes/[id]/osad-submissions.js';
 import * as route72 from '../../api/read2lead-homework-submit.js';
 import * as route73 from '../../api/read2lead-homework-video.js';
+import * as route74 from '../../api/admin/classes/[id]/osad-grade.js';
+import * as route75 from '../../api/read2lead-homework-log.js';
 
 import * as hostRoute0 from '../../api/admin/classes/[id]/homework-extract.js';
 import * as hostRoute1 from '../../api/admin/classes/[id]/homework-photo.js';
@@ -129,6 +131,8 @@ export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/admin/classes/[id]/osad-submissions", file: "functions/api/admin/classes/[id]/osad-submissions.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: admin list and playback of submitted videos; read-only R2 capability.", handlers: route71 }),
   Object.freeze({ pattern: "/api/read2lead-homework-submit", file: "functions/api/read2lead-homework-submit.js", state: "transactional", execution: "media-write", methods: Object.freeze(["POST"]), reason: "R2L-XMAS-OSAD: homework video upload; pays once and opens a door inside the account transaction, deferred media cleanup on failure.", handlers: route72 }),
   Object.freeze({ pattern: "/api/read2lead-homework-video", file: "functions/api/read2lead-homework-video.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: the child's own submitted homework video, Range stream; R2 key from the stored submission record; read-only R2 capability.", handlers: route73 }),
+  Object.freeze({ pattern: "/api/admin/classes/[id]/osad-grade", file: "functions/api/admin/classes/[id]/osad-grade.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "R2L-HOMEWORK-V2: the teacher marks a homework video; the mark record and the diamond difference share the account transaction.", handlers: route74 }),
+  Object.freeze({ pattern: "/api/read2lead-homework-log", file: "functions/api/read2lead-homework-log.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-HOMEWORK-V2: the child's weekly homework log (account read; titles come from the private catalogue, read-only R2 capability).", handlers: route75 }),
   Object.freeze({ pattern: "/api/read2lead-library-complete", file: "functions/api/read2lead-library-complete.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "R2L-XMAS-OSAD: library listening completion; pays once per story inside the account transaction and opens a Christmas door.", handlers: route68 }),
   Object.freeze({ pattern: "/api/read2lead-progress", file: "functions/api/read2lead-progress.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route52 }),
   Object.freeze({ pattern: "/api/read2lead-progress-update", file: "functions/api/read2lead-progress-update.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route53 }),

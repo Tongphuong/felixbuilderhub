@@ -3,7 +3,8 @@
 // The child watches an assigned story video, records a video of themselves
 // (dub | retell), and submits. Everything here is server-side plumbing:
 // catalogue access, "what is my homework today", submission records, the
-// once-per-assignment 20-diamond reward, and Range streaming from R2.
+// marks (R2L-HOMEWORK-V2: diamonds come only from the teacher marking the
+// video, never on submit), and Range streaming from R2.
 //
 // PRIVACY: the repo is public. No story text, title list or video lives in it.
 // The catalogue is a private R2 object (osad/catalogue/stories.json) written
@@ -14,13 +15,13 @@
 // Object SQL shim), keyed `osad_hw:{CODE}` like `portfolio:{CODE}`.
 
 import { normalizeHomeworkRecord, OSAD_STORY_KEY_PATTERN } from '../../api/_homework.js';
-import { loadProgressState, saveProgressState } from '../../api/_read2lead-v2-state.js';
 import { classKv, loadClassStore } from '../../api/admin/_classes.js';
 
-export const OSAD_HOMEWORK_DIAMONDS = 20;
 export const OSAD_CATALOGUE_KEY = 'osad/catalogue/stories.json';
 export const OSAD_RECORD_PREFIX = 'osad_hw:';
 export const OSAD_MAX_SUBMISSIONS = 200;
+export const OSAD_ASSIGN_PREFIX = 'osad_assign:';
+export const OSAD_MAX_ASSIGNMENTS = 200;
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export const osadStoryVideoKey = (storyKey) => `osad/stories/${storyKey}.mp4`;
@@ -136,7 +137,8 @@ export function findSubmission(account, taskId) {
 
 /**
  * The child's homework card for home:
- *   { task_id, story_key, title, mode, status: 'todo'|'submitted', due_date?, submitted_at? }
+ *   { task_id, story_key, title, mode, status: 'todo'|'submitted'|'marked', due_date?, submitted_at?,
+ *     sub_id?, mark?: {diamonds, note, marked_at} }
  * or null (no class, no osad_video task, or the story is not in the catalogue).
  * First task still to do wins; if everything is submitted, the first task is
  * returned as 'submitted'.
@@ -155,9 +157,10 @@ export function homeworkTodayFor(account) {
       story_key: task.story_key,
       title: story.title,
       mode: task.mode,
-      status: sub ? 'submitted' : 'todo',
+      status: sub ? (publicMark(sub.mark) ? 'marked' : 'submitted') : 'todo',
       ...(task.due_date ? { due_date: task.due_date } : {}),
-      ...(sub ? { submitted_at: sub.submitted_at } : {}),
+      ...(sub ? { submitted_at: sub.submitted_at, sub_id: sub.id } : {}),
+      ...(sub && publicMark(sub.mark) ? { mark: publicMark(sub.mark) } : {}),
     });
   }
   return cards.find((c) => c.status === 'todo') || cards[0] || null;
@@ -177,20 +180,98 @@ export async function osadStoryKeysForTasks(env, tasks) {
 }
 
 // ---------------------------------------------------------------------------
-// Reward: 20 diamonds, once per assignment
+// Marks (R2L-HOMEWORK-V2): the teacher grades the video; nothing is paid on submit
 // ---------------------------------------------------------------------------
 
+/** The kid/parent-safe view of a stored mark ({diamonds, note, marked_at}), or null. Never carries `paid`. */
+export function publicMark(mark) {
+  if (!mark || typeof mark !== 'object' || !Number.isInteger(mark.diamonds)) return null;
+  return { diamonds: mark.diamonds, note: typeof mark.note === 'string' ? mark.note : '', marked_at: mark.marked_at || null };
+}
+
+// ---------------------------------------------------------------------------
+// Assignment history (account store, key osad_assign:{CLASS_ID})
+// ---------------------------------------------------------------------------
+
+export const osadAssignKey = (classId) => `${OSAD_ASSIGN_PREFIX}${String(classId || '').trim()}`;
+
+/** The class history, newest first: [{task_id, story_key, mode, assigned_at, due_date?, codes[]}]. */
+export async function loadOsadAssignments(kv, classId) {
+  const raw = await kv.get(osadAssignKey(classId), { type: 'json' });
+  const rows = Array.isArray(raw?.assignments) ? raw.assignments : [];
+  return rows.filter((a) => a && typeof a.task_id === 'string' && Array.isArray(a.codes));
+}
+
 /**
- * Adds the homework diamonds to the child's progress state (the same balance
- * the library, gifts and chests use). The caller must already have established
- * that this assignment has no submission record: that record IS the
- * once-per-assignment guard. Returns the new balance.
+ * Upserts one entry per osad_video task. Same task_id: `codes` are merged
+ * (union) and the original `assigned_at` is kept. `codes` is the set actually
+ * updated in this save. Newest first, capped at 200. Returns the saved list.
  */
-export async function payOsadHomework(env, code, codeData) {
-  const state = await loadProgressState(env, code, codeData);
-  const diamonds = (Number(state.diamonds) || 0) + OSAD_HOMEWORK_DIAMONDS;
-  const saved = await saveProgressState(env, code, { ...state, diamonds });
-  return Number(saved.diamonds) || 0;
+export async function recordOsadAssignments(kv, classId, tasks, codes, nowIso) {
+  const osad = (Array.isArray(tasks) ? tasks : []).filter(
+    (t) => t && t.type === 'osad_video' && typeof t.id === 'string' && isOsadStoryKey(t.story_key),
+  );
+  const cleanCodes = [...new Set((codes || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
+  const existing = await loadOsadAssignments(kv, classId);
+  if (!osad.length || !cleanCodes.length) return existing;
+  const byId = new Map(existing.map((a) => [a.task_id, a]));
+  for (const task of osad) {
+    const prev = byId.get(task.id);
+    byId.set(task.id, {
+      task_id: task.id,
+      story_key: task.story_key,
+      mode: task.mode,
+      assigned_at: prev?.assigned_at || nowIso,
+      ...(task.due_date ? { due_date: task.due_date } : {}),
+      codes: [...new Set([...(prev?.codes || []), ...cleanCodes])],
+    });
+  }
+  const assignments = [...byId.values()]
+    .sort((a, b) => String(b.assigned_at).localeCompare(String(a.assigned_at)))
+    .slice(0, OSAD_MAX_ASSIGNMENTS);
+  await kv.put(osadAssignKey(classId), JSON.stringify({ schema_version: 1, assignments }));
+  return assignments;
+}
+
+/**
+ * One row per week for one child (pure). The newest assignment that includes
+ * the code is the current week (todo/submitted/marked); older weeks with no
+ * submission are `missed`. A kid not in an assignment's `codes` never sees it.
+ * @param {{assignments:object[], submissions:object[], code:string, catalogue:{stories:Map}|null}} input
+ */
+export function homeworkLogFor({ assignments, submissions, code, catalogue } = {}) {
+  const clean = String(code || '').trim().toUpperCase();
+  const mine = (Array.isArray(assignments) ? assignments : [])
+    .filter((a) => a && Array.isArray(a.codes) && a.codes.includes(clean))
+    .map((a, index) => ({ a, index }))
+    .sort((x, y) => String(y.a.assigned_at).localeCompare(String(x.a.assigned_at)) || x.index - y.index)
+    .map((x) => x.a);
+  const subs = new Map((submissions || []).map((s) => [s.task_id, s]));
+  const weeks = mine.map((a, i) => {
+    const sub = subs.get(a.task_id);
+    const mark = sub ? publicMark(sub.mark) : null;
+    const status = sub ? (mark ? 'marked' : 'submitted') : i === 0 ? 'todo' : 'missed';
+    return {
+      task_id: a.task_id,
+      story_key: a.story_key,
+      title: catalogue?.stories?.get(a.story_key)?.title || a.story_key,
+      mode: a.mode,
+      assigned_at: a.assigned_at,
+      ...(a.due_date ? { due_date: a.due_date } : {}),
+      status,
+      ...(sub ? { sub_id: sub.id, submitted_at: sub.submitted_at } : {}),
+      ...(mark ? { mark } : {}),
+    };
+  });
+  return {
+    weeks,
+    totals: {
+      weeks: weeks.length,
+      submitted: weeks.filter((w) => w.status === 'submitted' || w.status === 'marked').length,
+      marked: weeks.filter((w) => w.status === 'marked').length,
+      diamonds: weeks.reduce((sum, w) => sum + (w.mark ? w.mark.diamonds : 0), 0),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
