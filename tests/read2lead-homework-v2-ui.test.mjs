@@ -185,3 +185,14 @@ test('Addendum R1-a UI duties: notes/titles as text only, Save locked while a gr
   assert.match(admin, /if \(!row \|\| !klass \|\| hwm\.d === null \|\| hwm\.saving\) return;/);
   assert.match(admin, /save\.disabled = hwm\.d === null \|\| hwm\.saving/);
 });
+
+test('wallet chip: shows the balance, and hides (no "0", no gap) when the value is missing', async () => {
+  const { walletText } = await import('../src/lib/r2l-homework-v2-view.mjs');
+  assert.equal(walletText(355), '355'); assert.equal(walletText('42'), '42'); assert.equal(walletText(0), '0', 'a real zero balance is shown');
+  for (const missing of [undefined, null, '', 'abc', -3, NaN, true]) assert.equal(walletText(missing), '', String(missing));
+  const astro = fs.readFileSync('src/pages/read2lead/homework.astro', 'utf8');
+  assert.match(astro, /id="hw-wallet"[^>]*\bhidden\b/, 'hidden until a number arrives');
+  const ts = fs.readFileSync('src/scripts/read2lead-homework.ts', 'utf8');
+  assert.match(ts, /el\('hw-wallet'\)\.hidden = !balance/);
+  assert.match(ts, /read2lead_state\?\.diamonds/);
+});

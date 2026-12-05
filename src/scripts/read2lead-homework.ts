@@ -6,8 +6,8 @@ import {
   AUDIO_BITS_PER_SECOND, MAX_RECORD_SECONDS, VIDEO_BITS_PER_SECOND,
   doorLine, extensionFor, fileProblem, formatDuration, pickRecorderMime, submitErrorVi, videoProblem,
 } from '../lib/r2l-homework.mjs';
-import { homeworkMode } from '../lib/r2l-xmas-home.mjs';
-import { logRows, logSummary, markedView, weekCardState } from '../lib/r2l-homework-v2-view.mjs';
+import { homeworkMode, weekdayVi } from '../lib/r2l-xmas-home.mjs';
+import { logRows, walletText,logSummary, markedView, weekCardState } from '../lib/r2l-homework-v2-view.mjs';
 
 type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'week' | 'camera-off' | 'unavailable';
 
@@ -227,6 +227,9 @@ async function load() {
     const data = await response.json();
     if (!response.ok || data.ok === false) throw Object.assign(Error('progress'), { vi: 'Chưa mở được bài tập. Con thử lại nhé.', retry: true });
     studentName = data.progress?.student_name || data.student_name || 'con';
+    // Diamond balance chip (week state only, by CSS). A missing value hides the chip: no "0", no empty space.
+    const balance = walletText(data.read2lead_state?.diamonds ?? data.progress?.diamonds);
+    el('hw-wallet').hidden = !balance; el('hw-wallet-text').textContent = balance;
     task = data.progress?.homework_today ?? data.homework_today ?? null;
     if (!task) { unavailable('Hôm nay chưa có bài tập', 'Con về trang nhà, nghe một truyện One Story a Day nhé.'); return; }
     el('hw-title').textContent = task.title || ''; el('hw-mode-tag').textContent = homeworkMode(task.mode).tag;
@@ -269,6 +272,7 @@ function paintWeek() {
   el('hw-week').dataset.week = marked ? 'marked' : 'submitted';
   el('hw-week-title').textContent = task.title || '';
   el('hw-week-mode').textContent = homeworkMode(task.mode).tag;
+  const dueDay = weekdayVi(task.due_date); el('hw-week-due').textContent = dueDay ? 'Hạn: ' + dueDay : ''; el('hw-week-due').hidden = !dueDay;
   const pill = el('hw-week-pill'); pill.textContent = marked ? '✓ Thầy đã chấm' : 'Thầy Felix giao'; pill.className = 'hw__pill ' + (marked ? '' : 'hw__pill--red');
   el('hw-waiting').hidden = marked; el('hw-week-steps').hidden = marked;
   el('hw-result').hidden = !marked; el('hw-rerecord').hidden = marked;

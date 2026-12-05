@@ -112,6 +112,13 @@ export function logSummary(weeks, totals) {
   return { weeks: num(totals && totals.weeks, list.length), submitted: sentCount, diamonds: num(totals && totals.diamonds, sumDiamonds) };
 }
 
+/** The diamond balance as text ("355"), or '' when the server sent no usable number (the chip then stays hidden). */
+export function walletText(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return '';
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? String(Math.round(n)) : '';
+}
+
 /** The states of the "Bài tuần này" card, from the home card (homework_today). */
 export function weekCardState(hw) {
   if (!hw) return 'none';

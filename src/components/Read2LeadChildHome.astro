@@ -190,7 +190,7 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
             <li class="rh__hw-step"><span class="r2l-node rh__hw-node"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6" stroke="#17324D" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="rh__hw-step-text">3 · Nộp bài</span></li>
           </ol>
           <a id="hw-go" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w r2l-m-ring rh__primary" href="/read2lead/homework">Làm bài tập<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
-          <p class="rh__hw-reward">Thầy Felix chấm bài và tặng kim cương<span class="r2l-xmas-only"> và mở <b>1 cửa lịch</b></span></p>
+          <p class="rh__hw-reward">Thầy Felix chấm bài và tặng kim cương<span class="r2l-xmas-only"> · nộp bài mở <b>1 cửa lịch</b></span></p>
         </div>
         <div id="hw-done" class="rh__hw-done" hidden>
           <div class="rh__hw-ok"><span class="rh__hw-check" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"></path></svg></span><div class="rh__hw-ok-text"><span id="hw-done-title" class="r2l-d r2l-t-3" lang="en"></span><span id="hw-done-sub" class="rh__hw-ok-sub">Thầy Felix chấm bài và tặng kim cương</span></div></div>
@@ -319,7 +319,7 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
 <style>
   .hwc { position: fixed; inset: 0; z-index: 90; background: #1B3358; overflow-y: auto; color: #FFF8E7; }
   .hwc[hidden] { display: none; }
-  .hwc__confetti { position: absolute; inset: 0 0 auto 0; width: 100%; height: 100%; max-height: 844px; pointer-events: none; }
+  .hwc__confetti { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(100%, 480px); height: 844px; max-height: 100%; pointer-events: none; }
   .hwc__body { position: relative; max-width: 480px; margin: 0 auto; padding: 64px 16px 40px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
   .hwc__week { font-weight: 900; font-size: 17px; color: #FFE7A8; }
   .hwc__title { margin: 0; font-size: 40px; color: #FFF8E7; outline: none; }

@@ -163,3 +163,7 @@ html[data-season="christmas"] .hw[data-state="week"] { background: #EAF4FB; }
 .hw__gems { display: inline-flex; align-items: center; gap: 4px; font-family: var(--r2l-font-display); font-weight: 800; font-size: 22px; }
 .hw__logerr { display: flex; flex-direction: column; gap: 10px; background: var(--r2l-sand); border-radius: 14px; padding: 12px 14px; font-weight: 800; font-size: 16px; line-height: 1.4; }
 .hw__logerr .r2l-btn { align-self: flex-start; padding: 0 22px; min-height: 48px; }
+/* diamond balance chip (design hw2-kid-homework-390): top right of the header, week state only */
+.hw__wallet { display: none; position: absolute; right: 0; top: 14px; }
+.hw[data-state="week"] .hw__wallet:not([hidden]) { display: inline-flex; }
+.hw__top { position: relative; }
