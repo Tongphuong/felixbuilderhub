@@ -22,7 +22,7 @@ const CHRISTMAS_WORDS = /cửa lịch|mở cửa|lịch giáng sinh/i;
 
 test('the calendar/door wording on the home homework card is season-gated (nothing leaks out of season)', () => {
   assert.match(home, /<span class="r2l-xmas-only"> và mở <b>1 cửa lịch<\/b><\/span>/);
-  assert.match(home, /Nộp bài: <b>\+20 kim cương<\/b>/);
+  assert.match(home, /Thầy Felix chấm bài và tặng kim cương<span class="r2l-xmas-only">/);   // Homework v2: no automatic +20
   // the calendar section itself is hidden by script unless the server says christmas.active
   assert.match(home, /id="home-cal"[^>]*\bhidden\b/);
 });
