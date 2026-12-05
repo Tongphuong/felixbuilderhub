@@ -280,7 +280,9 @@ function renderAll(data: ProgressPayload, code: string, lesson: Lesson | null, p
   minnyHost.innerHTML = renderMinnyPractice(data);
   const taskRows = buildTasks(data, lesson); tasksHost.innerHTML = renderTasks(taskRows, taskState);
   portfolioHost.innerHTML = renderPortfolio(portfolio, failed);
-  const homeworkHost = ensureHomeworkHost(portfolioHost); paintHomework(homeworkHost, cachedHomework, code); homeworkHost.hidden = Boolean(cachedHomework && !cachedHomework.weeks.length);   // no homework ever assigned: no empty card  attachTaskInteractions(tasksHost, code, taskRows, taskState);
+  const homeworkHost = ensureHomeworkHost(portfolioHost); paintHomework(homeworkHost, cachedHomework, code); homeworkHost.hidden = Boolean(cachedHomework && !cachedHomework.weeks.length);
+  // (hidden when no homework was ever assigned: no empty card)
+  attachTaskInteractions(tasksHost, code, taskRows, taskState);
   attachPortfolioInteractions(portfolioHost, code);
 }
 

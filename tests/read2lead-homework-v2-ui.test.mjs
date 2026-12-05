@@ -196,3 +196,69 @@ test('wallet chip: shows the balance, and hides (no "0", no gap) when the value 
   assert.match(ts, /el\('hw-wallet'\)\.hidden = !balance/);
   assert.match(ts, /read2lead_state\?\.diamonds/);
 });
+
+// ---- Real path: the parent view's renderParentView -> renderAll must still wire the weekly-task checkboxes (a trailing
+// comment once swallowed the attachTaskInteractions call and nothing noticed). Transpiled + run in a vm with a hand-rolled DOM. ----
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as xmasHome from '../src/lib/r2l-xmas-home.mjs';
+import * as v2 from '../src/lib/r2l-homework-v2-view.mjs';
+
+async function runParentView(logPayload) {
+  const js = ts.transpileModule(fs.readFileSync('src/pages/ho-so/ho-so-parent-view.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  class FakeHTMLElement {}
+  const mk = () => { const n = Object.assign(new FakeHTMLElement(), { innerHTML: '', hidden: false, children: [], events: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener(k, f) { this.events[k] = f; }, querySelectorAll() { return []; }, replaceChildren(...c) { this.children = c; }, insertAdjacentElement(_w, el) { this.after = el; return el; }, setAttribute() {}, append() {} }); return n; };
+  const hosts = Object.fromEntries(['session', 'header', 'stats', 'charts', 'stories', 'tasks', 'portfolio', 'minny'].map(k => [k, mk()]));
+  const checkbox = mk(); const label = { dataset: { taskId: 'current_pack' }, querySelector: () => mk() }; checkbox.closest = () => label; checkbox.checked = true;
+  hosts.tasks.querySelectorAll = sel => (sel === '.ho-so-task input' ? [checkbox] : []);
+  const idMap = { '#ho-so-parent-session': hosts.session, '#ho-so-parent-header': hosts.header, '#ho-so-parent-stats': hosts.stats, '#ho-so-parent-charts': hosts.charts, '#ho-so-parent-stories': hosts.stories, '#ho-so-parent-tasks': hosts.tasks, '#ho-so-parent-portfolio': hosts.portfolio, '#ho-so-parent-minny': hosts.minny };
+  const calls = [];
+  const fetchStub = async (url, init) => {
+    calls.push({ url: String(url), init });
+    const u = String(url);
+    if (u.includes('/api/read2lead-homework-log')) return Response.json(logPayload, { status: logPayload.ok ? 200 : 502 });
+    if (u.includes('/api/parent/portfolio')) return Response.json({ ok: true, items: [] });
+    if (u.includes('/api/parent/weekly-tasks')) return Response.json(init && init.method === 'POST' ? { ok: true } : { completed_task_ids: [] });
+    return Response.json({ ok: false }, { status: 404 });
+  };
+  const doc = { getElementById: () => null, createElement: () => mk(), querySelector: () => null };
+  const hoSo = { escapeHtml: v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), firstName: s => String(s || '').trim().split(/\s+/)[0] || 'bé', qs: sel => idMap[sel] || null };
+  const mod = { exports: {} };
+  const context = { HTMLElement: FakeHTMLElement, Element: FakeHTMLElement, module: mod, exports: mod.exports, document: doc, window: { location: { hash: '' } }, fetch: fetchStub, URLSearchParams, encodeURIComponent, Intl, Promise, Set, Math, Number, String, Object, Array, JSON, Date, console, requestAnimationFrame() {},
+    require: p => { if (p.includes('r2l-xmas-home')) return xmasHome; if (p.includes('r2l-homework-v2-view')) return v2; if (p.endsWith('/ho-so')) return hoSo; if (p.includes('gift-goal-card')) return { renderGiftGoalCard: () => '' }; throw Error('unexpected require ' + p); } };
+  vm.runInNewContext(js, context);
+  const data = { ok: true, progress: { student_name: 'Minh An', current_pack: null }, read2lead_state: { student_name: 'Minh An', access_code: 'R2L-TEST' }, weekly_growth: {} };
+  await mod.exports.renderParentView({}, data, 'R2L-TEST');
+  return { hosts, checkbox, calls };
+}
+
+test('real path: renderParentView wires the weekly-task checkboxes (change -> POST /api/parent/weekly-tasks)', async () => {
+  const { checkbox, calls, hosts } = await runParentView({ ok: true, weeks: [], totals: {} });
+  assert.equal(typeof checkbox.events.change, 'function', 'attachTaskInteractions ran: the checkbox has a change handler');
+  const before = calls.length;
+  checkbox.events.change();
+  await new Promise(r => setImmediate(r));
+  const post = calls.slice(before).find(c => c.url.includes('/api/parent/weekly-tasks'));
+  assert.ok(post && post.init.method === 'POST', 'a change posts the weekly task');
+  assert.deepEqual(JSON.parse(post.init.body), { code: 'R2L-TEST', task_id: 'current_pack', completed: true });
+  assert.equal(hosts.portfolio.events.click, undefined);
+});
+
+test('real path: the homework card is painted into its own host and hidden when no homework was ever assigned', async () => {
+  const empty = await runParentView({ ok: true, weeks: [], totals: {} });
+  assert.equal(empty.hosts.portfolio.after.hidden, true);
+  const some = await runParentView({ ok: true, weeks: [{ task_id: 't1', title: 'The Sky', mode: 'retell', assigned_at: '2026-11-30T20:00:00Z', status: 'submitted' }], totals: { weeks: 1, diamonds: 0 } });
+  assert.equal(some.hosts.portfolio.after.hidden, false);
+  assert.ok(some.hosts.portfolio.after.children.length >= 3, 'head, this week and the summary were appended as nodes');
+  const failed = await runParentView({ ok: false, error: 'log_unavailable' });
+  assert.equal(failed.hosts.portfolio.after.hidden, false, 'a failed log shows the Vietnamese retry line, not nothing');
+});
+
+test('admin: Save validates the note BEFORE locking, and an unusable "Số khác" shows a Vietnamese hint', () => {
+  const admin = fs.readFileSync('src/pages/admin/classes.astro', 'utf8');
+  const body = admin.slice(admin.indexOf('async function saveMark'));
+  assert.ok(body.indexOf('noteProblem(note)') < body.indexOf('hwm.saving = true'), 'validation first, lock second');
+  assert.match(admin, /id="hwm-other-hint"[^>]*role="alert"[^>]*hidden>Từ 0 đến 100 kim cương</);
+  assert.match(admin, /'hwm-other-hint'\)\.hidden = hwm\.d !== null \|\| text\.trim\(\) === ''/);
+  for (const bad of ['101', 'abc', '-1', '2.5']) assert.equal(v2.parseDiamonds(bad), null, bad);
+});
