@@ -4,7 +4,7 @@
 //     -> { ok, class_id, submissions: [{code, student_name, id, task_id,
 //          story_key, title, mode, submitted_at, size, content_type,
 //          mark: {diamonds, note, marked_at}|null}],       newest first
-//          assignments: [{task_id, story_key, mode, assigned_at, due_date?}],  (class history, no codes)
+//          assignments: [{task_id, story_key, mode, assigned_at, due_date?, codes[]}],  (class history)
 //          students: [{code, student_name}] }  (R2L-HOMEWORK-V2)
 //   GET /api/admin/classes/{id}/osad-submissions?code=<CODE>&sub=<sub id>
 //     -> the recording itself, streamed with Range support (for <video>).
@@ -68,8 +68,8 @@ export async function onRequestGet(context) {
       }
     }
     rows.sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)));
-    // Class history without `codes` (the marking screen lists "not submitted yet" from students[]).
-    const assignments = (await loadOsadAssignments(kv, klass.id)).map(({ codes, ...rest }) => rest);
+    // Class history including `codes` (Addendum R1-a): "chưa nộp" is shown only for codes in a week's codes.
+    const assignments = await loadOsadAssignments(kv, klass.id);
     return json({ ok: true, class_id: klass.id, submissions: rows, assignments, students });
   } catch (err) {
     return json({ ok: false, error: 'server_error', message: err?.message || 'unknown' }, 500);

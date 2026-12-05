@@ -463,7 +463,7 @@ test('AC5: admin osad-submissions shows mark, assignments (no codes) and student
   assert.equal(body.submissions[0].mark.note, 'Nói to hơn nhé');
   assert.equal('paid' in body.submissions[0].mark, false);
   assert.equal(body.assignments.length, 1);
-  assert.equal('codes' in body.assignments[0], false);
+  assert.deepEqual(body.assignments[0].codes, [CODE_A]); // Addendum R1-a: codes are included
   assert.equal(body.assignments[0].task_id, T1);
   assert.deepEqual(body.students, [
     { code: CODE_A, student_name: 'Testa' },
@@ -520,6 +520,37 @@ test('AC6: a failing account write on replace keeps the old video, deletes only 
   kv.put = async (key, value) => { if (key.startsWith('osad_hw:')) throw new Error('sql down'); return realPut(key, value); };
   const { res } = await submit(env, { code: CODE_A, task_id: 'ov_week1aaaa', video: videoFile(), replace: '1' });
   assert.equal(res.status, 502);
+  assert.equal(bucket.objects.has(oldKey), true);
+  assert.equal([...bucket.objects.keys()].filter((k) => k.startsWith('osad/subs/')).length, 1);
+});
+
+test('AC2/R1-a: a mark that lands between the pre-check and the save -> 409, no swap, new object deleted, mark intact', async () => {
+  const { env, kv, bucket } = world();
+  const id = await firstSub(env);
+  const oldKey = recordOf(kv, CODE_A).submissions[0].video_key;
+  const mark = { diamonds: 20, note: 'ok', marked_at: '2026-12-05T00:00:00.000Z', paid: 20 };
+  // The first read of osad_hw after the pre-check already sees the mark (teacher saved meanwhile).
+  const realGet = kv.get.bind(kv);
+  let armed = false;
+  kv.get = async (key, options) => {
+    if (key === `osad_hw:${CODE_A}`) {
+      if (armed) {
+        const rec = recordOf(kv, CODE_A);
+        rec.submissions[0].mark = mark;
+        kv.values.set(key, JSON.stringify(rec));
+      }
+      armed = true; // the pre-check read passes unmarked, the second read is marked
+    }
+    return realGet(key, options);
+  };
+  const { res, body } = await submit(env, { code: CODE_A, task_id: T1, video: videoFile(), replace: '1' });
+  assert.equal(res.status, 409);
+  assert.equal(body.error, 'already_marked');
+  const rec = recordOf(kv, CODE_A);
+  assert.equal(rec.submissions.length, 1);
+  assert.equal(rec.submissions[0].id, id);
+  assert.equal(rec.submissions[0].video_key, oldKey);
+  assert.deepEqual(rec.submissions[0].mark, mark);
   assert.equal(bucket.objects.has(oldKey), true);
   assert.equal([...bucket.objects.keys()].filter((k) => k.startsWith('osad/subs/')).length, 1);
 });

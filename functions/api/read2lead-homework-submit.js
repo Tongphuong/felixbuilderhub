@@ -29,9 +29,10 @@ import {
   findSubmission,
   loadHomeworkAccount,
   loadOsadRecord,
+  publicMark,
   saveOsadRecord,
   vnDateFromMs,
-}from '../lib/read2lead/osad-homework.mjs';
+} from '../lib/read2lead/osad-homework.mjs';
 
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const VIDEO_ERRORS_VI = {
@@ -60,7 +61,14 @@ function bareVideo(video) {
   return { size: video.size, type: video.type.split(';')[0].trim().toLowerCase() };
 }
 
-const publicSubmission = (sub) => ({
+class MarkedDuringReplace extends Error {}
+const markedResponse = () => json({
+  ok: false,
+  error: 'already_marked',
+  message: 'Thầy Felix đã chấm bài này rồi, con không nộp lại được nữa nhé.',
+}, 409);
+
+const publicSubmission =(sub) => ({
   id: sub.id,
   task_id: sub.task_id,
   story_key: sub.story_key,
@@ -109,11 +117,7 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
   const wantsReplace = ['1', 'true'].includes(String(formData.get('replace') ?? '').trim().toLowerCase());
   if (existing && wantsReplace && existing.mark && typeof existing.mark === 'object') {
     // Marked = locked (R2L-HOMEWORK-V2 3.2).
-    return json({
-      ok: false,
-      error: 'already_marked',
-      message: 'Thầy Felix đã chấm bài này rồi, con không nộp lại được nữa nhé.',
-    }, 409);
+    return markedResponse();
   }
   if (existing && !wantsReplace) {
     const state = await loadProgressState(env, code, auth.codeRecord);
@@ -157,14 +161,19 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
     diamonds_paid: 0, // nothing is paid on submit; the mark pays (R2L-HOMEWORK-V2)
   };
 
-  let diamonds, doorOpened = null, christmas = null;
+  let diamonds, doorOpened = null, christmas = null, oldKey = existing?.video_key;
   try {
     const kv = classKv(env);
     const record = await loadOsadRecord(kv, code);
     if (existing) {
       // Replace (not marked): same position, new video, then the old object goes.
-      const swapped = record.submissions.some((s) => s.task_id === taskId);
-      if (!swapped) throw new Error('replace_target_missing');
+      // Race guard: the pre-upload check is not enough; re-read the target from the fresh record.
+      const target = record.submissions.find((s) => s.task_id === taskId);
+      if (!target) throw new Error('replace_target_missing');
+      if (publicMark(target.mark) || (target.mark && typeof target.mark === 'object')) {
+        throw new MarkedDuringReplace();
+      }
+      oldKey = target.video_key;
       await saveOsadRecord(kv, code, {
         submissions: record.submissions.map((s) => (s.task_id === taskId ? submission : s)),
       });
@@ -188,16 +197,17 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
         christmas = christmasView(fresh, { now: clock });
       }
     }
-  } catch {
+  } catch (err) {
     // Roll the object back (best effort; the gateway's media effects also do).
     try { await env.R2L_MEDIA.delete(videoKey); } catch { /* unreferenced private object */ }
+    if (err instanceof MarkedDuringReplace) return markedResponse();
     return json({ ok: false, error: 'storage_error', message: 'Chưa lưu được bài nộp. Con thử lại nhé.' }, 502);
   }
 
   if (existing) {
     // Saved first, so a failed delete only leaves an unreferenced private object.
-    if (existing.video_key && existing.video_key !== videoKey) {
-      try { await env.R2L_MEDIA.delete(existing.video_key); } catch { /* best effort */ }
+    if (oldKey && oldKey !== videoKey) {
+      try { await env.R2L_MEDIA.delete(oldKey); } catch { /* best effort */ }
     }
     return json({
       ok: true,
