@@ -109,3 +109,57 @@ html[data-season="christmas"] .hw__back, html[data-season="christmas"] .hw__h1 {
 .hw__own [hidden] { display: none !important; }
 
 html[data-season="christmas"] .hw__doneh, html[data-season="christmas"] .hw__donep { color: #FFF8E7; }
+
+/* ---- Homework v2: week card (waiting / marked) + weekly log. Designs hw2-kid-homework-390 / hw2-kid-marked-390. ---- */
+.hw[data-state="week"] { background: #9BDDFF; }
+html[data-season="christmas"] .hw[data-state="week"] { background: #EAF4FB; }
+.hw[data-state="week"] .hw__h1 { font-size: 40px; }
+.hw[data-state="week"] .hw__top { flex-direction: column; align-items: flex-start; gap: 0; }
+.hw__h2s { margin: 0; font-size: 26px; color: var(--r2l-ink); }
+.hw__pill { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; font-weight: 900; font-size: 14px; color: #fff; background: var(--r2l-leaf); white-space: nowrap; }
+.hw__pill--red { background: #B3122E; }
+.hw__pill--ink { background: var(--r2l-ink); }
+.hw__pill--sand { background: var(--r2l-sand); color: var(--r2l-ink); border: 2px solid var(--r2l-ink); }
+.hw__pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.hw__weekmain { display: flex; gap: 14px; align-items: center; }
+.hw__cover { flex: none; width: 96px; height: 96px; border-radius: 18px; border: 3px solid var(--r2l-ink); overflow: hidden; background: #6CC7F5; }
+.hw[data-state="week"] [data-week="marked"] .hw__cover { width: 80px; height: 80px; }
+.hw__weekinfo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hw__weektitle { font-size: 26px; color: var(--r2l-ink); overflow-wrap: anywhere; }
+.hw__wsteps { display: flex; gap: 6px; background: var(--r2l-leaf-tint); border: 3px solid var(--r2l-ink); border-radius: 20px; padding: 12px 8px; }
+.hw__wstep { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; text-align: center; font-weight: 900; font-size: 14px; line-height: 1.15; }
+.hw__wdot { width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--r2l-ink); display: flex; align-items: center; justify-content: center; background: var(--r2l-leaf); }
+.hw__waiting { display: flex; gap: 12px; align-items: center; }
+.hw__waittext { display: flex; flex-direction: column; gap: 2px; }
+.hw__waith { font-size: 24px; outline: none; }
+.hw__waitp { font-weight: 800; font-size: 16px; line-height: 1.3; }
+.hw__weekactions { display: flex; flex-direction: column; gap: 10px; }
+.hw__weekhint { margin: 0; font-weight: 800; font-size: 14px; text-align: center; color: #3D5268; }
+.hw__ownbox { margin-top: 2px; }
+.hw__ownbox .hw__video { height: 220px; }
+.hw__ownbox [hidden] { display: none !important; }
+.hw__result { background: #E3F7FD; border: 3px solid var(--r2l-ink); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.hw__resultrow { display: flex; align-items: center; gap: 10px; }
+.hw__resultnum { font-size: 40px; }
+.hw__resultlbl { font-weight: 900; font-size: 15px; }
+.hw__note2 { margin: 0; background: #fff; border: 3px solid var(--r2l-ink); border-radius: 18px; padding: 10px 12px; font-weight: 800; font-size: 16px; line-height: 1.35; }
+.hw__log { background: #fff; }
+.hw__lbl { font-weight: 900; font-size: 15px; color: #3D5268; }
+.hw__sum { display: flex; gap: 8px; }
+.hw__sumbox { flex: 1; border: 3px solid var(--r2l-ink); border-radius: 16px; padding: 8px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.hw__sumbox--leaf { background: var(--r2l-leaf-tint); }
+.hw__sumbox--dia { background: #E3F7FD; }
+.hw__sumnum { font-size: 26px; display: inline-flex; align-items: center; gap: 4px; }
+.hw__sumlbl { font-weight: 900; font-size: 13px; }
+.hw__rows { display: flex; flex-direction: column; }
+.hw__row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-top: 2px dashed #C9D3DE; }
+.hw__row:first-child { border-top: 0; }
+.hw__wk { flex: none; width: 58px; text-align: center; font-weight: 900; font-size: 13px; line-height: 1.15; color: #3D5268; }
+.hw__wk b { display: block; font-family: var(--r2l-font-display); font-size: 22px; color: var(--r2l-ink); }
+.hw__rowbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.hw__rowbody .hw__note2 { align-self: stretch; }
+.hw__rowhead { align-self: stretch; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.hw__rowtitle { font-weight: 900; font-size: 17px; overflow-wrap: anywhere; }
+.hw__gems { display: inline-flex; align-items: center; gap: 4px; font-family: var(--r2l-font-display); font-weight: 800; font-size: 22px; }
+.hw__logerr { display: flex; flex-direction: column; gap: 10px; background: var(--r2l-sand); border-radius: 14px; padding: 12px 14px; font-weight: 800; font-size: 16px; line-height: 1.4; }
+.hw__logerr .r2l-btn { align-self: flex-start; padding: 0 22px; min-height: 48px; }

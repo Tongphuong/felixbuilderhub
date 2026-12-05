@@ -1,5 +1,6 @@
 import type { ProgressPayload } from './ho-so';
-import { libraryStoryHref } from '../../lib/r2l-xmas-home.mjs';
+import { libraryStoryHref, weekdayVi } from '../../lib/r2l-xmas-home.mjs';
+import { MODE_VI, logRows, logSummary, markedView } from '../../lib/r2l-homework-v2-view.mjs';
 import { escapeHtml, firstName, qs } from './ho-so';
 import { renderGiftGoalCard, type GiftGoalItem, type GiftGoalRedemption } from '../../lib/gift-goal-card';
 
@@ -170,6 +171,70 @@ function renderPortfolio(items: PortfolioEntry[], failed: boolean) {
   return `<div class="ho-so-card-head"><h3>Sổ tay video</h3><small>${items.length} video · ${unseen} mới</small></div>${body}<p class="ho-so-chart-note hidden" data-portfolio-status aria-live="polite"></p>`;
 }
 
+// ---- Homework v2: the "Bài về nhà" card (design hw2-parent-390): this week, totals, one row per week with the kid's video, 💎 and note ----
+type HomeworkLog = { weeks: any[]; totals?: any } | null;
+let cachedHomework: HomeworkLog = null;
+const GEM_SVG = (size: number) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>`;
+
+function ensureHomeworkHost(afterEl: Element): HTMLElement {
+  const existing = document.getElementById('ho-so-parent-homework');
+  if (existing instanceof HTMLElement) return existing;
+  const host = document.createElement('section');
+  host.id = 'ho-so-parent-homework'; host.className = 'ho-so-hw2';
+  afterEl.insertAdjacentElement('afterend', host);
+  return host;
+}
+
+// Built with DOM nodes and textContent only: the teacher's note and the story titles are never parsed as HTML.
+const hn = (tag: string, cls = '', text?: string) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const gemIcon = (size: number) => { const w = document.createElement('span'); w.innerHTML = GEM_SVG(size); return w.firstElementChild as Element; };   // static markup, no data
+const withLang = (n: HTMLElement, lang: string) => { n.lang = lang; return n; };
+
+function paintHomework(host: HTMLElement, log: HomeworkLog, code: string) {
+  const head = hn('div', 'ho-so-hw2__head'); head.append(hn('h3', '', 'Bài về nhà'), hn('span', 'ho-so-hw2__lbl', 'Thầy Felix giao mỗi tuần'));
+  const weeks = log?.weeks || [];
+  if (!log || !weeks.length) {
+    const msg = hn('p', 'ho-so-hw2__empty', log ? 'Chưa có bài về nhà nào. Khi thầy giao bài, các tuần sẽ hiện ở đây.' : 'Chưa mở được phần Bài về nhà. Ba mẹ tải lại trang để thử lại nhé.');
+    if (!log) msg.setAttribute('role', 'alert');
+    host.replaceChildren(head, msg); return;
+  }
+  const current = weeks[0], sum = logSummary(weeks, log.totals), rows = logRows(weeks, current.task_id), view = markedView(current);
+  const mode = MODE_VI[current.mode as 'dub' | 'retell'] || MODE_VI.retell;
+  const due = current.due_date ? ' · hạn ' + weekdayVi(current.due_date) + ' ' + Number(String(current.due_date).slice(8, 10)) + '/' + Number(String(current.due_date).slice(5, 7)) : '';
+  const nowPill = current.status === 'marked' ? `✓ Thầy đã chấm · +${view.diamonds} kim cương` : current.status === 'submitted' ? '✓ Con đã nộp · chờ thầy chấm' : 'Con chưa nộp bài tuần này';
+  const now = hn('div', 'ho-so-hw2__now');
+  const nowTitle = hn('span', 'ho-so-hw2__nowtitle'); nowTitle.append(withLang(hn('span', '', String(current.title || current.story_key || '')), 'en'), ' · ' + mode);
+  const pill = hn('span', 'ho-so-hw2__pill', nowPill); pill.dataset.status = String(current.status);
+  now.append(hn('span', 'ho-so-hw2__nowlbl', 'TUẦN NÀY' + due), nowTitle, pill);
+  if (current.status === 'marked' && view.note) { const note = hn('span', 'ho-so-hw2__note'); note.append(hn('b', '', 'Thầy Felix:'), ' ' + view.note); now.append(note); }
+  const strong = (cls: string, label: string, text: string, icon?: Element) => { const box = hn('div'); const s = hn('strong', cls); if (icon) s.append(icon); s.append(text); box.append(s, hn('span', '', label)); return box; };
+  const summary = hn('div', 'ho-so-hw2__sum'); summary.append(strong('', 'tuần đã nộp', `${sum.submitted}/${sum.weeks}`), strong('ho-so-hw2__gems', 'kim cương thầy tặng', String(sum.diamonds), gemIcon(20)));
+  const rowNodes = rows.map((row: any) => {
+    const item = hn('div', 'ho-so-hw2__row'); item.dataset.status = row.status;
+    let thumb: HTMLElement;
+    if (row.hasVideo) {
+      const button = hn('button', 'ho-so-hw2__thumb') as HTMLButtonElement; button.type = 'button'; button.setAttribute('aria-label', 'Xem video của con, tuần ' + row.date);
+      const play = hn('span', 'ho-so-hw2__play'); play.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="#17324D"></path></svg>'; button.append(play);
+      button.addEventListener('click', () => {
+        const video = document.createElement('video');
+        video.controls = true; video.autoplay = true; video.playsInline = true; video.className = 'ho-so-hw2__video';
+        video.src = `/api/read2lead-homework-video?code=${encodeURIComponent(code)}&task=${encodeURIComponent(row.taskId)}`;
+        video.addEventListener('error', () => { video.replaceWith(hn('p', 'ho-so-hw2__note ho-so-hw2__note--soft', 'Chưa mở được video. Ba mẹ thử lại sau nhé.')); });
+        button.replaceWith(video);
+      });
+      thumb = button;
+    } else { thumb = hn('div', 'ho-so-hw2__thumb ho-so-hw2__thumb--none'); thumb.append(hn('span', '', 'Chưa nộp')); }
+    const body = hn('div', 'ho-so-hw2__rowbody'), top = hn('div', 'ho-so-hw2__rowhead'), title = hn('span', 'ho-so-hw2__rowtitle', 'Tuần ' + row.date + ' · ');
+    title.append(withLang(hn('span', '', row.title), 'en')); top.append(title);
+    if (row.diamonds !== null) { const g = hn('span', 'ho-so-hw2__gems'); g.append(gemIcon(18), String(row.diamonds)); top.append(g); }
+    body.append(top);
+    if (row.note) { const note = hn('span', 'ho-so-hw2__note'); note.append(hn('b', '', 'Thầy Felix:'), ' ' + row.note); body.append(note); }
+    else if (row.status === 'missed') body.append(hn('span', 'ho-so-hw2__note ho-so-hw2__note--soft', 'Con chưa nộp bài tuần này.'));
+    item.append(thumb, body); return item;
+  });
+  host.replaceChildren(head, now, summary, ...rowNodes, hn('p', 'ho-so-hw2__foot', 'Bấm vào video để xem con làm bài. Chỉ ba mẹ có mã/link của con mới xem được.'));
+}
+
 function attachPortfolioInteractions(root: Element, code: string) {
   root.querySelectorAll<HTMLVideoElement>('video[data-portfolio-id]').forEach((video) => video.addEventListener('play', () => { const id = video.dataset.portfolioId; if (id) void fetch('/api/parent/portfolio-seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, id }), keepalive: true }); }, { once: true }));
   root.querySelectorAll<HTMLButtonElement>('[data-reaction-kind]').forEach((button) => button.addEventListener('click', async () => {
@@ -215,7 +280,7 @@ function renderAll(data: ProgressPayload, code: string, lesson: Lesson | null, p
   minnyHost.innerHTML = renderMinnyPractice(data);
   const taskRows = buildTasks(data, lesson); tasksHost.innerHTML = renderTasks(taskRows, taskState);
   portfolioHost.innerHTML = renderPortfolio(portfolio, failed);
-  attachTaskInteractions(tasksHost, code, taskRows, taskState);
+  const homeworkHost = ensureHomeworkHost(portfolioHost); paintHomework(homeworkHost, cachedHomework, code); homeworkHost.hidden = Boolean(cachedHomework && !cachedHomework.weeks.length);   // no homework ever assigned: no empty card  attachTaskInteractions(tasksHost, code, taskRows, taskState);
   attachPortfolioInteractions(portfolioHost, code);
 }
 
@@ -263,7 +328,7 @@ export async function renderParentView(_container: Element, data: ProgressPayloa
   // comment) — fetch the same catalogue endpoint the shop uses to get its
   // name/photo/price, only when a goal is actually set.
   const giftGoalId = typeof state.gift_goal === 'string' && state.gift_goal ? state.gift_goal : null;
-  const [lessonResult, portfolioResult, tasksResult, giftItemResult] = await Promise.all([
+  const [lessonResult, portfolioResult, tasksResult, giftItemResult, homeworkResult] = await Promise.all([
     pack?.pack_id && pack.status !== 'generation_in_progress' ? fetch(`/api/read2lead-lesson?code=${encodeURIComponent(accessCode)}&pack_id=${encodeURIComponent(String(pack.pack_id))}`).then((response) => response.ok ? response.json() : null).then((payload) => payload?.lesson || null).catch(() => null) : Promise.resolve(null),
     fetch(`/api/parent/portfolio?code=${encodeURIComponent(accessCode)}`).then(async (response) => { const payload = await response.json(); return response.ok && payload.ok ? { items: payload.items || [], failed: false } : { items: [], failed: true }; }).catch(() => ({ items: [], failed: true })),
     fetch(`/api/parent/weekly-tasks?code=${encodeURIComponent(accessCode)}`).then<WeeklyTaskState>(async (response) => response.ok ? response.json() as Promise<WeeklyTaskState> : {}).catch((): WeeklyTaskState => ({})),
@@ -273,9 +338,11 @@ export async function renderParentView(_container: Element, data: ProgressPayloa
           .then((payload: { ok?: boolean; items?: GiftGoalItem[] }) => (payload?.ok ? (payload.items || []).find((entry) => entry.id === giftGoalId) || null : null))
           .catch((): GiftGoalItem | null => null)
       : Promise.resolve<GiftGoalItem | null>(null),
+    fetch(`/api/read2lead-homework-log?code=${encodeURIComponent(accessCode)}`).then(async (response): Promise<HomeworkLog> => { const payload = await response.json(); return response.ok && payload && payload.ok !== false && Array.isArray(payload.weeks) ? { weeks: payload.weeks, totals: payload.totals } : null; }).catch((): HomeworkLog => null),
   ]);
+  cachedHomework = homeworkResult;
   lastFetchCode = accessCode; cachedLesson = lessonResult; cachedPortfolio = portfolioResult.items; cachedPortfolioFailed = portfolioResult.failed; cachedTasks = new Set(tasksResult.completed_task_ids || []); cachedGiftItem = giftItemResult;
   renderAll(data, accessCode, cachedLesson, cachedPortfolio, new Set(cachedTasks), cachedPortfolioFailed, cachedGiftItem);
 }
 
-export function invalidateParentCache() { lastFetchCode = ''; cachedLesson = null; cachedPortfolio = []; cachedTasks = new Set(); cachedPortfolioFailed = false; cachedGiftItem = null; }
+export function invalidateParentCache() { lastFetchCode = ''; cachedLesson = null; cachedPortfolio = []; cachedTasks = new Set(); cachedPortfolioFailed = false; cachedGiftItem = null; cachedHomework = null; }

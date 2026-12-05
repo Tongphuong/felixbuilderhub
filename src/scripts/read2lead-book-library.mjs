@@ -58,19 +58,42 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 let activeCollection='all';
 /* The catalogue has 3 collections x 12 books, so the chips are two steps: "Tất cả các quyển" + one chip per Bộ,
    then (once a Bộ is chosen) one "Quyển N" chip per book in it. Every book stays reachable, as with the old selects. */
+/* Homework v2 (hw2-library-390): the page opens on ONE book. Row 1 = the Bộ chips + "Tìm truyện"; row 2 = that Bộ's "Quyển N" chips.
+   First visit: Bộ 1 · Quyển 1. After that: the book last opened (localStorage r2l_lib_last_book, always in try/catch).
+   "Tìm truyện" (the dashed chip) searches every book. The pure helpers sit between the markers so tests can load them without the DOM. */
+const LAST_BOOK_KEY='r2l_lib_last_book';
+/*pure:start*/
+function pickStartBook(books,storedId){
+ if(!Array.isArray(books)||!books.length)return null;
+ const stored=storedId&&books.find(b=>b.id===storedId);if(stored)return stored;
+ const sorted=[...books].sort((a,b)=>(a.collection-b.collection)||(a.month-b.month));
+ return sorted.find(b=>Number(b.collection)===1&&Number(b.month)===1)||sorted[0];
+}
+function bookChips(books,activeId,searching){
+ const sets=[...new Set(books.map(b=>b.collection))].sort((a,b)=>a-b),active=books.find(b=>b.id===activeId),activeSet=active?active.collection:null;
+ const rows=sets.map(c=>({text:`Bộ ${c}`,on:!searching&&c===activeSet,set:c}));
+ const quyen=activeSet===null?[]:books.filter(b=>b.collection===activeSet).sort((a,b)=>a.month-b.month).map(b=>({text:`Quyển ${b.month}`,on:!searching&&b.id===activeId,id:b.id}));
+ return {sets:rows,books:quyen};
+}
+/*pure:end*/
+let searching=false;
+function rememberBook(id){try{localStorage.setItem(LAST_BOOK_KEY,id);}catch{/* private mode: the next visit just opens Bộ 1 · Quyển 1 */}}
+function storedBook(){try{return localStorage.getItem(LAST_BOOK_KEY)||'';}catch{return '';}}
+function chipButton(o,go,pressed){const t=el('button','tab',o.text);t.type='button';t.setAttribute('aria-pressed',String(pressed===undefined?o.on:pressed));t.onclick=go;return t;}
 function listBooks(){
- const collections=[...new Set(catalogue.books.map(b=>b.collection))];
- const chips=[{text:'Tất cả các quyển',on:activeCollection==='all'&&activeBook==='all',go:()=>{activeCollection='all';activeBook='all';}},
-  ...(collections.length<2?catalogue.books.map(b=>({text:`Quyển ${b.month}`,on:b.id===activeBook,go:()=>{activeBook=b.id;}})):collections).map(c=>c.text?c:{text:`Bộ ${c}`,on:String(c)===activeCollection&&activeBook==='all',go:()=>{activeCollection=String(c);activeBook='all';}})];
- if(activeCollection!=='all')chips.push(...catalogue.books.filter(b=>String(b.collection)===activeCollection).map(b=>({text:`Quyển ${b.month}`,on:b.id===activeBook,go:()=>{activeBook=b.id;}})));
- const bar=$('book-filters'),keep=bar.contains(document.activeElement)?document.activeElement.textContent:null;
- bar.replaceChildren(...chips.map(o=>{const t=el('button','tab',o.text);t.type='button';t.setAttribute('aria-pressed',String(o.on));t.onclick=()=>{o.go();listBooks();listStories();};return t;}));
- if(keep!==null)[...bar.children].find(b=>b.textContent===keep)?.focus({preventScroll:true});
+ const {sets,books}=bookChips(catalogue.books,activeBook==='all'?'':activeBook,searching);
+ const setBar=$('set-filters'),bar=$('book-filters'),keepIn=document.activeElement&&(setBar.contains(document.activeElement)||bar.contains(document.activeElement))?document.activeElement.textContent:null;
+ const choose=id=>{searching=false;activeBook=id;activeCollection=String(catalogue.books.find(b=>b.id===id).collection);$('find-box').hidden=true;$('search').value='';rememberBook(id);listBooks();listStories();};
+ const setChips=sets.map(s=>chipButton(s,()=>choose(catalogue.books.filter(b=>b.collection===s.set).sort((a,b)=>a.month-b.month)[0].id)));
+ const find=chipButton({text:'Tìm truyện'},()=>{searching=true;activeBook='all';activeCollection='all';$('find-box').hidden=false;listBooks();listStories();$('search').focus();},searching);find.classList.add('tab-dashed');
+ setBar.replaceChildren(...setChips,find);
+ bar.replaceChildren(...books.map(b=>chipButton(b,()=>choose(b.id))));bar.hidden=searching||!books.length;
+ if(keepIn!==null)[...setBar.children,...bar.children].find(b=>b.textContent===keepIn)?.focus({preventScroll:true});
 }
 /* role="toolbar": Left/Right (Up/Down) + Home/End move focus between the chips; Tab order unchanged. */
-$('book-filters').addEventListener('keydown',e=>{
+for(const barId of ['set-filters','book-filters'])$(barId).addEventListener('keydown',e=>{
  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
- const b=[...$('book-filters').querySelectorAll('button')],at=b.indexOf(document.activeElement);if(at<0)return;e.preventDefault();
+ const b=[...$(barId).querySelectorAll('button')],at=b.indexOf(document.activeElement);if(at<0)return;e.preventDefault();
  b[e.key==='Home'?0:e.key==='End'?b.length-1:(e.key==='ArrowLeft'||e.key==='ArrowUp')?(at-1+b.length)%b.length:(at+1)%b.length].focus();
 });
 /* "Truyện hôm nay": one readable story per calendar day, the same all day (stories that have pages; audio preferred). */
@@ -102,7 +125,7 @@ function listStories(){
  /* the design has no running count (the header already says how many stories there are): only the no-result message shows */
  $('results-count').textContent=stories.length?'':'Chưa tìm thấy câu chuyện. Con thử tên khác nhé.';
  const today=$('today').dataset.story,rest=stories.filter(s=>s.id!==today||$('today').hidden);
- $('grid-title').hidden=!rest.length;
+ $('grid-title').hidden=!rest.length;{const b=book==='all'?null:catalogue.books.find(x=>x.id===book);$('grid-title').textContent=b?`Quyển ${b.month} · ${stories.length} truyện`:'Chọn truyện khác';}
  $('stories-grid').replaceChildren(...rest.map(s=>{const i=Number(s.number||0)+catalogue.books.findIndex(b=>b.id===s.bookId);const a=el('a','card-f story-card');a.href='?story='+s.id;a.dataset.story=s.id;
  const pic=el('div','pic');pic.style.backgroundColor=TILE_COLOURS[i%TILE_COLOURS.length];pic.classList.add(TILE_CLASS[i%TILE_ART.length]);
  const title=el('strong','',s.title);title.lang='en';
@@ -129,7 +152,7 @@ async function renderPage(){
 function chooseAudio(index=0){stopAudio();if(selected?.audio[index]){audio.src=selected.audio[index];audio.hidden=false;$('audio-status').textContent='Bấm phát để nghe câu chuyện này.';}else{audio.hidden=true;$('audio-status').textContent='Chưa tìm thấy bản ghi âm của câu chuyện này trong các tệp đã cung cấp.';if(selected)armFallback();}}
 async function openStory(id){
  const story=catalogue.stories.find(s=>s.id===id);if(!story){status.textContent='Không tìm thấy câu chuyện này. Con chọn một bài trong thư viện nhé.';return;}
- const book=catalogue.books.find(b=>b.id===story.bookId),token=++generation;renderGeneration++;stopAudio();renderTask?.cancel();pdf=null;
+ const book=catalogue.books.find(b=>b.id===story.bookId),token=++generation;rememberBook(book.id);renderGeneration++;stopAudio();renderTask?.cancel();pdf=null;
  if(loading)await loading.destroy().catch(()=>{});if(token!==generation)return;loading=null;
  selected=story;page=0;resetFinish();$('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-title').focus({preventScroll:true});$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
  $('audio-variant').replaceChildren(...story.audio.map((_,i)=>new Option(i?`Bản ghi ${i+1}`:'Bản ghi chính',String(i))));$('audio-variants').hidden=story.audio.length<2;chooseAudio();
@@ -141,12 +164,12 @@ async function openStory(id){
  try{loading=getDocument({url:book.pdf,disableAutoFetch:true,disableStream:true,rangeChunkSize:524288,isEvalSupported:false,useWasm:false,standardFontDataUrl:'/read2lead/library-assets/pdfjs/standard_fonts/',cMapUrl:'/read2lead/library-assets/pdfjs/cmaps/',cMapPacked:true});const doc=await loading.promise;if(token!==generation)return;pdf=doc;status.textContent='';await renderPage();}
  catch{if(token===generation)status.textContent='Chưa mở được câu chuyện. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}
 }
-$('search').oninput=listStories;
+$('search').oninput=()=>{if(!searching&&$('search').value.trim()){searching=true;activeBook='all';activeCollection='all';listBooks();}listStories();};
 $('back-library').onclick=()=>{const id=selected?.id;leaveReader();document.querySelector(`[data-story="${id}"]`)?.focus();};
 $('previous-page').onclick=()=>{if(page>0){page--;renderPage();}};$('next-page').onclick=()=>{if(selected&&page<selected.pages.length-1){page++;renderPage();}};
 $('retry-story').onclick=()=>{if(selected)openStory(selected.id);};$('audio-variant').onchange=()=>chooseAudio(Number($('audio-variant').value));
 audio.onerror=()=>{$('audio-status').textContent='Chưa phát được bài nghe. Con bấm “Mở lại câu chuyện” để thử lại nhé.';};
 window.addEventListener('pagehide',()=>{audio.pause();loading?.destroy().catch(()=>{});});document.addEventListener('visibilitychange',()=>{if(document.hidden)audio.pause();});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>renderPage(),200);});
-try{const response=await fetch('/api/read2lead-library');if(!response.ok)throw Error();catalogue=await response.json();if(!catalogue.stories?.length)throw Error();const summary=`${catalogue.counts.stories.toLocaleString('vi-VN')} câu chuyện · ${catalogue.counts.books} quyển sách`;$('library-summary').textContent=summary;$('library-summary-lab').textContent=summary;assignedTitle=await fetchAssignedTitle();renderToday();listBooks();listStories();const q=new URLSearchParams(location.search);if(q.has('story'))await openStory(q.get('story'));else if(q.has('book')){const book=catalogue.books.find(b=>b.id===q.get('book'));if(book){activeCollection=String(book.collection);activeBook=book.id;listBooks();listStories();}}}
+try{const response=await fetch('/api/read2lead-library');if(!response.ok)throw Error();catalogue=await response.json();if(!catalogue.stories?.length)throw Error();const summary=`${catalogue.counts.stories.toLocaleString('vi-VN')} câu chuyện · ${catalogue.counts.books} quyển sách`;$('library-summary').textContent=summary;$('library-summary-lab').textContent=summary;assignedTitle=await fetchAssignedTitle();const start=pickStartBook(catalogue.books,storedBook());if(start){activeCollection=String(start.collection);activeBook=start.id;}renderToday();listBooks();listStories();const q=new URLSearchParams(location.search);if(q.has('story')){const s=catalogue.stories.find(x=>x.id===q.get('story'));const b=s&&catalogue.books.find(x=>x.id===s.bookId);if(b){activeCollection=String(b.collection);activeBook=b.id;rememberBook(b.id);listBooks();listStories();}await openStory(q.get('story'));}else if(q.has('book')){const book=catalogue.books.find(b=>b.id===q.get('book'));if(book){activeCollection=String(book.collection);activeBook=book.id;rememberBook(book.id);listBooks();listStories();}}}
 catch{$('library-summary').textContent='';$('library-summary-lab').textContent='';status.textContent='Chưa mở được thư viện. Con tải lại trang hoặc đăng nhập lại để tiếp tục.';}

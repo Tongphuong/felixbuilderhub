@@ -1,6 +1,7 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import HomeworkModal from '../../components/admin/HomeworkModal.astro';
+import '../../styles/r2l-fonts.css';
 ---
 
 <AdminLayout
@@ -60,11 +61,51 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
             <div id="preset-editor" class="mt-4 grid gap-5 xl:grid-cols-2"></div>
           </details>
 
-          <details id="osad-submissions" class="mt-4 rounded-lg border border-cream-dim/20 bg-navy-900/70 p-4">
-            <summary class="cursor-pointer font-semibold text-cream">🎬 Bài nộp video (One Story a Day)</summary>
-            <p id="osad-submissions-status" class="mt-3 text-xs text-cream-dim" role="status" aria-live="polite"></p>
-            <div id="osad-submissions-list" class="mt-3 space-y-3"></div>
-          </details>
+          <div id="osad-submissions" class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-cream-dim/20 bg-navy-900/70 p-4">
+            <button id="osad-open-mark" type="button" class="min-h-[44px] rounded-lg bg-gold px-4 py-2 font-semibold text-ink transition hover:bg-gold-light">🎬 Chấm bài video (One Story a Day)</button>
+            <p id="osad-submissions-status" class="text-xs text-cream-dim" role="status" aria-live="polite"></p>
+          </div>
+
+          <!-- Marking screen (designs hw2-admin-mark-390 / -1280): a full-screen view over the class board. Built by loadOsadSubmissions(). -->
+          <div id="hwm" class="hwm" role="dialog" aria-modal="true" aria-labelledby="hwm-title" hidden>
+            <div class="hwm__wrap">
+              <div class="hwm__bar">
+                <div>
+                  <button id="hwm-back" type="button" class="hwm__back"><span aria-hidden="true">←</span> <span id="hwm-class">Lớp</span></button>
+                  <h1 id="hwm-title" class="hwm__h1" tabindex="-1">Chấm bài</h1>
+                  <p id="hwm-sub" class="hwm__subline"></p>
+                </div>
+                <div class="hwm__barside"><label class="hwm__weeklbl" id="hwm-weeklbl" hidden>Tuần <select id="hwm-week" class="hwm__select"></select></label><span class="hwm__admin">Admin</span></div>
+              </div>
+              <div id="hwm-tabs" class="hwm__tabs" role="tablist" aria-label="Lọc bài nộp">
+                <button type="button" role="tab" class="hwm__tab" data-tab="unmarked"></button>
+                <button type="button" role="tab" class="hwm__tab" data-tab="marked"></button>
+                <button type="button" role="tab" class="hwm__tab" data-tab="notsent"></button>
+              </div>
+              <p id="hwm-status" class="hwm__status" role="status" aria-live="polite"></p>
+              <div class="hwm__grid">
+                <div class="hwm__card hwm__list" id="hwm-list-card"><span class="hwm__listh">Tiếp theo</span><div id="hwm-list"></div></div>
+                <div class="hwm__cur" id="hwm-cur">
+                  <div class="hwm__card hwm__video">
+                    <div class="hwm__who"><span id="hwm-name" class="hwm__name"></span><span id="hwm-meta" class="hwm__lbl"></span></div>
+                    <div class="hwm__stage"><video id="hwm-vid" controls playsinline preload="metadata"></video><p id="hwm-novid" class="hwm__novid" hidden></p></div>
+                    <p class="hwm__tip">Mẹo: video tự phát; bấm Lưu là sang bạn tiếp và phát luôn.</p>
+                  </div>
+                  <div class="hwm__card hwm__panel" id="hwm-panel">
+                    <p class="hwm__ph">Tặng kim cương</p>
+                    <div class="hwm__quick" id="hwm-quick"></div>
+                    <label class="hwm__other" id="hwm-other-row">Số khác: <span class="hwm__otherin"><input id="hwm-other" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Số kim cương khác, từ 0 đến 100"> 💎</span></label>
+                    <p class="hwm__ph">Nhận xét (con và ba mẹ đều thấy)</p>
+                    <textarea id="hwm-note" class="hwm__note" maxlength="200" rows="3" aria-label="Nhận xét cho bạn"></textarea>
+                    <div class="hwm__chips" id="hwm-chips"></div>
+                    <button id="hwm-save" type="button" class="hwm__save">Lưu</button>
+                    <p id="hwm-err" class="hwm__err" role="alert" hidden></p>
+                    <p class="hwm__fine">Đổi điểm sau vẫn được: chỉ cộng/trừ phần chênh lệch. Tối đa 100💎 một bài.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
 
           <div id="class-board" class="mt-5 grid gap-4 xl:grid-cols-2"></div>
         </div>
@@ -74,9 +115,85 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
 
   <HomeworkModal />
 
+  <style is:global>
+    /* Marking screen: tokens copied from the approved kit (hw2.css). Phone = one column; 1024px+ = class list | video | marking. */
+    .hwm { position: fixed; inset: 0; z-index: 80; overflow-y: auto; background: #FFF8E7; color: #17324D; font-family: 'Nunito', system-ui, sans-serif; }
+    .hwm[hidden] { display: none; }
+    .hwm *, .hwm *::before, .hwm *::after { box-sizing: border-box; }
+    .hwm__wrap { max-width: 1280px; margin: 0 auto; padding: 14px 16px 40px; }
+    .hwm__bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .hwm__back { min-height: 48px; padding: 0; background: none; border: 0; font: 900 16px 'Nunito', sans-serif; color: #17324D; cursor: pointer; }
+    .hwm__h1 { margin: 0; font: 800 30px/1.05 'Baloo 2', sans-serif; outline: none; }
+    .hwm__subline { margin: 4px 0 0; font-weight: 800; font-size: 15px; }
+    .hwm__barside { display: flex; align-items: center; gap: 10px; }
+    .hwm__admin { font-weight: 900; font-size: 15px; color: #3D5268; }
+    .hwm__weeklbl { font-weight: 900; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+    .hwm__select { min-height: 44px; border: 3px solid #17324D; border-radius: 12px; background: #fff; font: 800 15px 'Nunito', sans-serif; color: #17324D; padding: 0 8px; max-width: 220px; }
+    .hwm__tabs { display: flex; margin-top: 14px; border: 3px solid #17324D; border-radius: 999px; overflow: hidden; background: #fff; }
+    .hwm__tab { flex: 1; min-height: 44px; padding: 10px 4px; border: 0; background: #fff; font: 900 14px 'Nunito', sans-serif; color: #17324D; cursor: pointer; }
+    .hwm__tab[aria-selected="true"] { background: #17324D; color: #fff; }
+    .hwm__status { margin: 10px 0 0; font-weight: 800; font-size: 14px; min-height: 18px; }
+    .hwm__grid { display: flex; flex-direction: column; gap: 16px; margin-top: 6px; }
+    .hwm__card { background: #fff; border: 3px solid #17324D; border-radius: 22px; box-shadow: 0 6px 0 #17324D; padding: 14px; }
+    .hwm__cur { background: #fff; border: 3px solid #17324D; border-radius: 24px; box-shadow: 0 6px 0 #17324D; padding: 14px; order: 1; }
+    .hwm__cur .hwm__card { border: 0; box-shadow: none; padding: 0; border-radius: 0; }
+    .hwm__list { order: 2; padding: 12px 14px; }
+    .hwm__listh { font-weight: 900; font-size: 16px; }
+    .hwm__li { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 10px 12px; border: 3px solid transparent; border-radius: 14px; background: none; text-align: left; font: 800 16px 'Nunito', sans-serif; color: #17324D; cursor: pointer; border-top: 2px solid #EFE6CF; }
+    .hwm__li:first-of-type { border-top-color: transparent; }
+    .hwm__li[aria-current="true"] { background: #FFE7A8; border: 3px solid #17324D; }
+    .hwm__li[data-kind="notsent"] { color: #3D5268; cursor: default; }
+    .hwm__pill { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 999px; font-weight: 900; font-size: 14px; color: #fff; background: #237A41; white-space: nowrap; }
+    .hwm__pill--sand { background: #FFE7A8; color: #17324D; border: 2px solid #17324D; }
+    .hwm__pill--ink { background: #17324D; }
+    .hwm__who { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .hwm__name { font: 800 26px/1.05 'Baloo 2', sans-serif; }
+    .hwm__lbl { font-weight: 900; font-size: 15px; color: #3D5268; }
+    .hwm__stage { margin-top: 10px; position: relative; height: 200px; border-radius: 16px; border: 3px solid #17324D; background: linear-gradient(160deg, #2B4A6F, #1B3358); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .hwm__stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #10223D; }
+    .hwm__novid { position: relative; margin: 0; padding: 0 16px; text-align: center; color: #fff; font-weight: 800; font-size: 16px; }
+    .hwm__tip { margin: 10px 0 0; font-weight: 800; font-size: 14px; color: #3D5268; display: none; }
+    .hwm__ph { margin: 14px 0 8px; font-weight: 900; font-size: 16px; }
+    .hwm__quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .hwm__q { height: 58px; border: 3px solid #17324D; border-radius: 16px; background: #fff; box-shadow: 0 4px 0 #17324D; font: 800 24px 'Baloo 2', sans-serif; color: #17324D; cursor: pointer; }
+    .hwm__q[aria-pressed="true"] { background: #FFC83D; }
+    .hwm__other { margin-top: 8px; min-height: 52px; border: 3px solid #17324D; border-radius: 14px; background: #fff; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font: 800 17px 'Nunito', sans-serif; }
+    .hwm__other[data-on="true"] { background: #FFC83D; }
+    .hwm__otherin { display: inline-flex; align-items: center; gap: 4px; font-size: 22px; font-weight: 900; }
+    .hwm__otherin input { width: 64px; min-height: 40px; border: 2px solid #17324D; border-radius: 10px; text-align: center; font: 900 22px 'Nunito', sans-serif; color: #17324D; background: #fff; }
+    .hwm__note { width: 100%; min-height: 72px; border: 3px solid #17324D; border-radius: 14px; background: #fff; padding: 10px 12px; font: 800 17px/1.35 'Nunito', sans-serif; color: #17324D; resize: vertical; }
+    .hwm__chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .hwm__chip { min-height: 44px; padding: 0 12px; border-radius: 999px; background: #FFE7A8; border: 2px solid #17324D; font: 900 14px 'Nunito', sans-serif; color: #17324D; cursor: pointer; }
+    .hwm__save { margin-top: 16px; width: 100%; min-height: 64px; border: 3px solid #17324D; border-radius: 22px; box-shadow: 0 6px 0 #17324D; background: #FFC83D; font: 800 24px 'Baloo 2', sans-serif; color: #17324D; cursor: pointer; }
+    .hwm__save:disabled { opacity: .55; cursor: not-allowed; }
+    .hwm__err { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: #FFE7A8; font-weight: 800; font-size: 15px; }
+    .hwm__fine { margin: 8px 0 0; font-weight: 800; font-size: 13px; text-align: center; color: #3D5268; }
+    .hwm__empty { margin: 8px 0 0; font-weight: 800; font-size: 15px; color: #3D5268; }
+    @media (min-width: 1024px) {
+      .hwm__wrap { padding: 24px 32px 32px; }
+      .hwm__h1 { font-size: 36px; }
+      .hwm__tabs { position: absolute; top: 28px; right: 32px; margin: 0; border: 0; border-radius: 0; background: none; overflow: visible; gap: 8px; width: auto; }
+      .hwm__tab { pointer-events: none; flex: none; min-height: 38px; padding: 0 14px; border-radius: 999px; font-size: 16px; color: #fff; background: #237A41; }
+      .hwm__tab[data-tab="unmarked"] { background: #FFE7A8; color: #17324D; border: 2px solid #17324D; }
+      .hwm__tab[data-tab="notsent"] { background: #17324D; }
+      .hwm__tab[aria-selected="true"] { background: inherit; color: inherit; }
+      .hwm__barside { position: absolute; top: 80px; right: 32px; }
+      .hwm__grid { display: grid; grid-template-columns: 260px 1fr 400px; gap: 20px; align-items: start; margin-top: 20px; }
+      .hwm__cur { display: contents; }
+      .hwm__cur .hwm__card { border: 3px solid #17324D; box-shadow: 0 6px 0 #17324D; padding: 14px; border-radius: 22px; background: #fff; }
+      .hwm__list { order: 0; padding: 10px; }
+      .hwm__listh { display: none; }
+      .hwm__video .hwm__stage { height: 400px; }
+      .hwm__tip { display: block; }
+      .hwm__panel { padding: 16px; }
+      .hwm__panel .hwm__ph:first-child { margin-top: 0; }
+    }
+  </style>
+
   <script>
     import { escapeHtml, signed, presetText, bigDiamondConfirmMessage } from '../../lib/admin-shared.mjs';
     import { renderMonster } from '../../lib/monster-avatar';
+    import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
     import {
       fireRewardCannon,
       fireLevelUpConfetti,
@@ -777,41 +894,166 @@ import HomeworkModal from '../../components/admin/HomeworkModal.astro';
     }
     // Per-class list of the children's submitted recordings, with playback.
     // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
+    // Marking screen (Homework v2). Data: GET osad-submissions (rows + mark, assignments, students); save: POST osad-grade.
+    // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
+    type MarkRow = OsadSubmission & { task_id: string; mark?: { diamonds: number; note: string; marked_at?: string } | null };
+    const hwm = {
+      rows: [] as MarkRow[], students: [] as { code: string; student_name?: string }[], assignments: [] as any[],
+      taskId: '', selId: '', tab: 'unmarked', d: null as number | null, loaded: false, saving: false,
+    };
+    const $hwm = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+    const wide = () => window.matchMedia('(min-width: 1024px)').matches;
+    const nameOf = (r: { code: string; student_name?: string }) => r.student_name || r.code;
+    const markTitle = (taskId: string) => {
+      const a = hwm.assignments.find((x) => String(x.task_id) === taskId);
+      const row = hwm.rows.find((r) => String(r.task_id) === taskId);
+      return row?.title || osadStories?.find((s) => s.key === a?.story_key)?.title || a?.story_key || '';
+    };
+    const queue = () => markingQueue({ submissions: hwm.rows, students: hwm.students, taskId: hwm.taskId, codes: hwm.assignments.find((a) => String(a.task_id) === hwm.taskId)?.codes });
+    const selected = () => hwm.rows.find((r) => r.id === hwm.selId) || null;
+    const mkEl = (tag: string, cls = '', text?: string) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const hwmSay = (text: string) => { $hwm('hwm-status').textContent = text; };
+    const hwmErr = (text: string) => { const n = $hwm('hwm-err'); n.textContent = text; n.hidden = !text; };
+
+    function renderHwm() {
+      const klass = currentClass();
+      $hwm('hwm-class').textContent = klass?.name || 'Lớp';
+      const opts = weekOptions(hwm.assignments, (a: any) => markTitle(String(a.task_id)));
+      const sel = $hwm<HTMLSelectElement>('hwm-week');
+      sel.replaceChildren(...opts.map((o: any) => { const op = document.createElement('option'); op.value = o.taskId; op.textContent = `${o.date} · ${o.title}`; return op; }));
+      sel.value = hwm.taskId; $hwm('hwm-weeklbl').hidden = opts.length < 2;
+      const cur = opts.find((o: any) => o.taskId === hwm.taskId);
+      $hwm('hwm-title').textContent = cur ? `Chấm bài tuần ${cur.date}` : 'Chấm bài';
+      const sub = $hwm('hwm-sub'); sub.textContent = '';
+      if (cur) { const t = mkEl('span', '', cur.title); t.lang = 'en'; sub.append(t, ` · ${cur.mode}${cur.due ? ' · hạn ' + cur.due : ''}`); }
+      const q = queue();
+      const counts: Record<string, string> = { unmarked: `Chưa chấm ${q.unmarked.length}`, marked: `Đã chấm ${q.marked.length}`, notsent: `Chưa nộp ${q.notSubmitted.length}` };
+      document.querySelectorAll<HTMLElement>('#hwm-tabs .hwm__tab').forEach((t) => { t.textContent = counts[t.dataset.tab || '']; t.setAttribute('aria-selected', String(t.dataset.tab === hwm.tab)); });
+      // the list: phone = the chosen tab, computer = the whole class
+      const showTab = (k: string) => wide() || hwm.tab === k;
+      const list = $hwm('hwm-list'); list.replaceChildren();
+      const item = (kind: string, label: string, pill: string, pillCls: string, id: string) => {
+        const b = mkEl('button', 'hwm__li') as HTMLButtonElement; b.type = 'button'; b.dataset.kind = kind; b.dataset.id = id;
+        b.setAttribute('aria-current', String(id !== '' && id === hwm.selId));
+        b.append(mkEl('span', '', label), mkEl('span', 'hwm__pill ' + pillCls, pill)); return b;
+      };
+      if (showTab('unmarked')) for (const r of q.unmarked) list.append(item('unmarked', wide() ? nameOf(r) : nameOf(r) + ' · nộp ' + submittedLabel(r.submitted_at), 'Chưa chấm', 'hwm__pill--sand', r.id));
+      if (showTab('marked')) for (const r of q.marked) list.append(item('marked', nameOf(r) + ' · đã chấm', '+' + (r.mark?.diamonds ?? 0), '', r.id));
+      if (showTab('notsent')) for (const s of q.notSubmitted) list.append(item('notsent', nameOf(s), 'Chưa nộp', 'hwm__pill--ink', ''));
+      if (!list.children.length) list.append(mkEl('p', 'hwm__empty', hwm.rows.length ? 'Không có bạn nào ở mục này.' : 'Chưa có bài nộp nào.'));
+      renderCurrent();
+    }
+
+    function renderCurrent() {
+      const row = selected();
+      const video = $hwm<HTMLVideoElement>('hwm-vid'), none = $hwm('hwm-novid');
+      $hwm('hwm-panel').toggleAttribute('hidden', !row);
+      if (!row) {
+        video.hidden = true; video.removeAttribute('src'); video.load();
+        $hwm('hwm-name').textContent = ''; $hwm('hwm-meta').textContent = '';
+        none.hidden = false; none.textContent = hwm.rows.some((r) => String(r.task_id) === hwm.taskId) ? 'Con đã chấm hết bài của tuần này.' : 'Chưa có bạn nào nộp bài tuần này.';
+        $hwm('hwm-panel').hidden = true;
+        return;
+      }
+      $hwm('hwm-panel').hidden = false; none.hidden = true; video.hidden = false;
+      $hwm('hwm-name').textContent = nameOf(row);
+      const q = queue(), pos = q.unmarked.findIndex((r) => r.id === row.id);
+      $hwm('hwm-meta').textContent = (pos >= 0 ? `${pos + 1} / ${q.unmarked.length} · ` : '') + 'nộp ' + submittedLabel(row.submitted_at);
+      const src = `/api/admin/classes/${encodeURIComponent(currentClass()!.id)}/osad-submissions?code=${encodeURIComponent(row.code)}&sub=${encodeURIComponent(row.id)}`;
+      if (video.getAttribute('src') !== src) video.src = src;
+      hwm.d = row.mark ? row.mark.diamonds : hwm.d;
+      ($hwm<HTMLTextAreaElement>('hwm-note')).value = row.mark?.note ?? ($hwm<HTMLTextAreaElement>('hwm-note').value || '');
+      hwmErr(''); renderQuick();
+    }
+
+    function renderQuick() {
+      const quick = $hwm('hwm-quick'); quick.replaceChildren();
+      for (const n of QUICK_DIAMONDS) {
+        const b = mkEl('button', 'hwm__q', String(n)) as HTMLButtonElement; b.type = 'button'; b.setAttribute('aria-pressed', String(hwm.d === n)); b.setAttribute('aria-label', `Tặng ${n} kim cương`);
+        b.onclick = () => { hwm.d = n; $hwm<HTMLInputElement>('hwm-other').value = ''; renderQuick(); };
+        quick.append(b);
+      }
+      const custom = hwm.d !== null && !QUICK_DIAMONDS.includes(hwm.d);
+      $hwm('hwm-other-row').dataset.on = String(custom);
+      if (custom) $hwm<HTMLInputElement>('hwm-other').value = String(hwm.d);
+      const q = queue(), row = selected();
+      const hasNext = row ? nextUnmarked(q.unmarked, row.id) !== null : false;
+      const save = $hwm<HTMLButtonElement>('hwm-save');
+      save.disabled = hwm.d === null || hwm.saving;
+      save.textContent = hwm.d === null ? 'Chọn số kim cương' : row?.mark ? `Lưu thay đổi · ${hwm.d}💎` : `Lưu +${hwm.d}💎${hasNext ? ' · bạn tiếp →' : ''}`;
+    }
+
+    function selectRow(id: string, play = false) {
+      hwm.selId = id; hwm.d = null; ($hwm<HTMLTextAreaElement>('hwm-note')).value = ''; $hwm<HTMLInputElement>('hwm-other').value = '';
+      renderHwm();
+      if (play) void $hwm<HTMLVideoElement>('hwm-vid').play().catch(() => { /* the controls are there */ });
+    }
+    function chooseWeek(taskId: string) {
+      hwm.taskId = taskId; hwm.tab = 'unmarked';
+      const q = queue(); hwm.selId = (q.unmarked[0] || q.marked[0])?.id || '';
+      hwm.d = null; renderHwm();
+    }
+
+    async function saveMark() {
+      const row = selected(), klass = currentClass(); if (!row || !klass || hwm.d === null || hwm.saving) return;
+      hwm.saving = true;   // Save stays disabled for the whole request: a double tap cannot send two grades
+      const note = $hwm<HTMLTextAreaElement>('hwm-note').value.trim();
+      const bad = noteProblem(note); if (bad) { hwmErr(bad); return; }
+      const save = $hwm<HTMLButtonElement>('hwm-save'); save.disabled = true; hwmErr('');
+      try {
+        const res = await fetch(`/api/admin/classes/${encodeURIComponent(klass.id)}/osad-grade`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: row.code, sub_id: row.id, diamonds: hwm.d, note }),
+        });
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok || !result.ok) throw new Error(result.error_vi || 'Chưa lưu được. Thầy bấm Lưu lại nhé.');
+        const next = row.mark ? null : nextUnmarked(queue().unmarked, row.id);
+        row.mark = result.mark || { diamonds: hwm.d, note, marked_at: new Date().toISOString() };
+        hwmSay(`Đã lưu +${row.mark!.diamonds}💎 cho ${nameOf(row)}.`);
+        if (next) selectRow(next.id, true);
+        else { const rest = queue().unmarked[0]; if (rest) selectRow(rest.id, true); else { hwm.selId = ''; hwm.d = null; renderHwm(); hwmSay('Đã chấm hết bài của tuần này. Giỏi quá!'); } }
+      } catch (err) { hwm.saving = false; hwmErr((err as Error).message || 'Chưa lưu được. Thầy bấm Lưu lại nhé.'); renderQuick(); }
+      finally { hwm.saving = false; renderQuick(); }
+    }
+
     async function loadOsadSubmissions() {
       const klass = currentClass();
       const statusEl = document.getElementById('osad-submissions-status') as HTMLElement;
-      const listEl = document.getElementById('osad-submissions-list') as HTMLElement;
-      listEl.replaceChildren();
-      if (!klass) { statusEl.textContent = ''; return; }
+      if (!klass) { statusEl.textContent = 'Thầy chọn một lớp trước nhé.'; return; }
       statusEl.textContent = 'Đang tải bài nộp...';
       try {
+        await loadOsadStories().catch(() => { /* titles fall back to the story key */ });
         const res = await fetch(`/api/admin/classes/${encodeURIComponent(klass.id)}/osad-submissions`);
         const result = await res.json();
         if (!res.ok || !result.ok) throw new Error(result.error_vi || result.message || 'Không tải được bài nộp');
-        const rows = (result.submissions || []) as OsadSubmission[];
-        statusEl.textContent = rows.length ? `${rows.length} bài nộp` : 'Chưa có bài nộp nào.';
-        for (const row of rows) {
-          const card = document.createElement('div');
-          card.className = 'rounded-lg border border-cream-dim/15 bg-navy-950/70 p-3';
-          const head = document.createElement('p');
-          head.className = 'text-sm text-cream';
-          head.textContent = `${row.student_name || row.code} · ${row.title} · ${row.mode === 'dub' ? 'Lồng tiếng' : 'Kể lại'} · ${new Date(row.submitted_at).toLocaleString('vi-VN')}`;
-          const video = document.createElement('video');
-          video.controls = true;
-          video.playsInline = true;
-          video.preload = 'none';
-          video.className = 'mt-2 w-full max-w-md rounded-lg bg-black';
-          video.src = `/api/admin/classes/${encodeURIComponent(klass.id)}/osad-submissions?code=${encodeURIComponent(row.code)}&sub=${encodeURIComponent(row.id)}`;
-          card.append(head, video);
-          listEl.appendChild(card);
+        hwm.rows = (result.submissions || []) as MarkRow[];
+        hwm.students = (result.students || klass.students || []) as any[];
+        let assignments = (result.assignments || []) as any[];
+        if (!assignments.length) {   // an older server: one week per task id found in the submissions
+          const seen = new Map<string, any>();
+          for (const r of hwm.rows) if (!seen.has(String(r.task_id))) seen.set(String(r.task_id), { task_id: r.task_id, story_key: r.story_key, mode: r.mode, assigned_at: r.submitted_at });
+          assignments = [...seen.values()];
         }
+        hwm.assignments = assignments; hwm.loaded = true;
+        statusEl.textContent = `${hwm.rows.length} bài nộp`;
+        $hwm('hwm').hidden = false; document.body.style.overflow = 'hidden';
+        hwmSay(''); chooseWeek(String(assignments[0]?.task_id ?? ''));
+        $hwm('hwm-title').focus({ preventScroll: true });
       } catch (err) {
         statusEl.textContent = '⚠ ' + (err as Error).message;
       }
     }
-    document.getElementById('osad-submissions')?.addEventListener('toggle', (event) => {
-      if ((event.target as HTMLDetailsElement).open) void loadOsadSubmissions();
-    });
+    function closeHwm() { $hwm('hwm').hidden = true; document.body.style.overflow = ''; }
+    document.getElementById('osad-open-mark')?.addEventListener('click', () => void loadOsadSubmissions());
+    $hwm('hwm-back').addEventListener('click', closeHwm);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$hwm('hwm').hidden) closeHwm(); });
+    $hwm('hwm-week').addEventListener('change', (e) => chooseWeek((e.target as HTMLSelectElement).value));
+    $hwm('hwm-tabs').addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('.hwm__tab'); if (!t || wide()) return; hwm.tab = t.dataset.tab || 'unmarked'; const q = queue(); const first = (hwm.tab === 'unmarked' ? q.unmarked : hwm.tab === 'marked' ? q.marked : [])[0]; hwm.selId = first?.id || ''; hwm.d = null; renderHwm(); });
+    $hwm('hwm-list').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('.hwm__li'); if (!b || !b.dataset.id) return; selectRow(b.dataset.id, false); });
+    $hwm('hwm-other').addEventListener('input', (e) => { const v = parseDiamonds((e.target as HTMLInputElement).value); hwm.d = v; renderQuick(); });
+    $hwm('hwm-save').addEventListener('click', () => void saveMark());
+    $hwm('hwm-chips').replaceChildren(...QUICK_NOTES.map((text) => { const b = mkEl('button', 'hwm__chip', text) as HTMLButtonElement; b.type = 'button'; b.onclick = () => { $hwm<HTMLTextAreaElement>('hwm-note').value = text; }; return b; }));
+    window.addEventListener('resize', () => { if (!$hwm('hwm').hidden) renderHwm(); });
     document.getElementById('homework-osad-level')?.addEventListener('change', () => osadRefreshPicker('level'));
     document.getElementById('homework-osad-month')?.addEventListener('change', () => osadRefreshPicker('month'));
     document.getElementById('homework-osad-add-btn')?.addEventListener('click', () => {

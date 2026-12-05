@@ -7,13 +7,15 @@ import {
   doorLine, extensionFor, fileProblem, formatDuration, pickRecorderMime, submitErrorVi, videoProblem,
 } from '../lib/r2l-homework.mjs';
 import { homeworkMode } from '../lib/r2l-xmas-home.mjs';
+import { logRows, logSummary, markedView, weekCardState } from '../lib/r2l-homework-v2-view.mjs';
 
-type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'camera-off' | 'unavailable';
+type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'week' | 'camera-off' | 'unavailable';
 
 const main = document.getElementById('main') as HTMLElement;
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SECTIONS = ['hw-unavailable', 'hw-steps', 'hw-watch', 'hw-record', 'hw-cameraoff', 'hw-parenthelp', 'hw-review', 'hw-done'];
+const SECTIONS = ['hw-unavailable', 'hw-steps', 'hw-watch', 'hw-record', 'hw-cameraoff', 'hw-parenthelp', 'hw-review', 'hw-done', 'hw-week', 'hw-log'];
 
+let replacing = false;   // true while a child re-records an unmarked submission (POST gets replace=1)
 let code = '', studentName = 'con', task: any = null, state: State = 'loading';
 let stream: MediaStream | null = null, recorder: MediaRecorder | null = null, chunks: Blob[] = [];
 let blob: Blob | null = null, blobName = 'bai-tap.webm', blobSeconds = 0, reviewUrl = '', timer = 0, startedAt = 0, uploading: XMLHttpRequest | null = null;
@@ -26,7 +28,8 @@ function show(next: State) {
   main.dataset.state = next; main.setAttribute('aria-busy', String(next === 'loading'));
   const visible: Record<State, string[]> = {
     loading: [],
-    watch: ['hw-steps', 'hw-watch', 'hw-record'],
+    watch: ['hw-steps', 'hw-watch', 'hw-record', 'hw-log'],
+    week: ['hw-week', 'hw-log'],
     review: ['hw-steps', 'hw-review'],
     uploading: ['hw-steps', 'hw-review'],
     done: ['hw-done'],
@@ -146,6 +149,7 @@ function upload() {
   const form = new FormData();
   form.append('code', code); form.append('task_id', String(task.task_id));
   form.append('video', blob, blobName);
+  if (replacing) form.append('replace', '1');
   const xhr = new XMLHttpRequest(); uploading = xhr;
   xhr.open('POST', '/api/read2lead-homework-submit');
   xhr.upload.onprogress = event => { if (event.lengthComputable) setPct(Math.min(99, Math.round((event.loaded / event.total) * 100))); };
@@ -164,6 +168,7 @@ function upload() {
     let body: any = null;
     try { body = JSON.parse(xhr.responseText); } catch { body = null; }
     if ((xhr.status === 200 || xhr.status === 201) && body && body.ok !== false) { uploading = null; setPct(100); finish(body); return; }
+    if (xhr.status === 409 && body?.error === 'already_marked') { uploading = null; lockedByMark(body); return; }
     failed(xhr.status, body);
   };
   xhr.send(form);
@@ -174,9 +179,7 @@ function setPct(value: number) {
 
 function finish(body: any) {
   releaseReview(); stopCamera();
-  const paid = Number(body.diamonds_awarded) || 0;
-  el('hw-reward').hidden = paid <= 0;
-  el('hw-reward-text').textContent = '+' + paid + ' kim cương';
+  replacing = false;
   const door = Number.isInteger(body.door_opened) ? body.door_opened : null;
   el('hw-door').hidden = !(door && body.christmas);
   if (door && body.christmas) { el('hw-door-title').textContent = 'Mở cửa ' + door + '!'; el('hw-door-line').textContent = doorLine(body.christmas); }
@@ -230,20 +233,88 @@ async function load() {
     el('hw-tip').innerHTML = task.mode === 'dub'
       ? 'Xem hết video. Sau đó con <b>tắt tiếng video và nói theo câu chuyện bằng tiếng Anh</b>.'
       : 'Xem hết video. Sau đó con <b>kể lại câu chuyện bằng tiếng Anh</b>, theo cách của con.';
-    if (task.status === 'submitted') { el('hw-reward').hidden = true; el('hw-door').hidden = true; showOwnVideo(); el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code); show('done'); return; }
-    // The video must exist for THIS assigned story; ask for one byte first so a 403/404 reads in Vietnamese.
-    const url = '/api/read2lead-osad-video?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(task.story_key);
-    let probe: Response | null = null;
-    try { probe = await fetch(url, { headers: { Range: 'bytes=0-0' } }); } catch { probe = null; }
-    if (!probe) { unavailable('Chưa mở được video', 'Mạng đang chậm. Con thử lại nhé.', true); return; }
-    let body: any = null; if (!probe.ok) { try { body = await probe.json(); } catch { body = null; } }
-    const problem = videoProblem(probe.status, body);
-    if (problem) { unavailable(problem.kind === 'missing' ? 'Chưa có video cho bài này' : problem.kind === 'not-assigned' ? 'Bài này chưa được giao' : 'Chưa mở được video', problem.kind === 'missing' ? 'Con báo thầy Felix giúp nhé. Bây giờ con về trang nhà.' : problem.message, problem.kind === 'error'); return; }
-    const story = el<HTMLVideoElement>('hw-story-video'); story.src = url;
-    show('watch');
+    el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code);
+    el('hw-door').hidden = true;
+    const cardState = weekCardState(task);
+    if (cardState === 'submitted' || cardState === 'marked') { paintWeek(); show('week'); void loadLog(); return; }
+    if (await prepareWatch()) void loadLog();
   } catch (error: any) {
     unavailable('Chưa mở được bài tập', error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false);
   }
+}
+
+// The story video must exist for THIS assigned story; ask for one byte first so a 403/404 reads in Vietnamese.
+async function prepareWatch(): Promise<boolean> {
+  try {
+    const url = '/api/read2lead-osad-video?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(task.story_key);
+    let probe: Response | null = null;
+    try { probe = await fetch(url, { headers: { Range: 'bytes=0-0' } }); } catch { probe = null; }
+    if (!probe) { unavailable('Chưa mở được video', 'Mạng đang chậm. Con thử lại nhé.', true); return false; }
+    let body: any = null; if (!probe.ok) { try { body = await probe.json(); } catch { body = null; } }
+    const problem = videoProblem(probe.status, body);
+    if (problem) { unavailable(problem.kind === 'missing' ? 'Chưa có video cho bài này' : problem.kind === 'not-assigned' ? 'Bài này chưa được giao' : 'Chưa mở được video', problem.kind === 'missing' ? 'Con báo thầy Felix giúp nhé. Bây giờ con về trang nhà.' : problem.message, problem.kind === 'error'); return false; }
+    const story = el<HTMLVideoElement>('hw-story-video'); story.src = url;
+    show('watch');
+    return true;
+  } catch {
+    unavailable('Chưa mở được bài tập', 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.', true);
+    return false;
+  }
+}
+
+// ---- Homework v2: the week card (waiting / marked) and the weekly log ----
+const GEM = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>';
+function paintWeek() {
+  const marked = weekCardState(task) === 'marked';
+  el('hw-week').dataset.week = marked ? 'marked' : 'submitted';
+  el('hw-week-title').textContent = task.title || '';
+  el('hw-week-mode').textContent = homeworkMode(task.mode).tag;
+  const pill = el('hw-week-pill'); pill.textContent = marked ? '✓ Thầy đã chấm' : 'Thầy Felix giao'; pill.className = 'hw__pill ' + (marked ? '' : 'hw__pill--red');
+  el('hw-waiting').hidden = marked; el('hw-week-steps').hidden = marked;
+  el('hw-result').hidden = !marked; el('hw-rerecord').hidden = marked;
+  el('hw-week-hint').textContent = marked ? 'Bài đã chấm. Tuần sau thầy sẽ giao bài mới.' : 'Con quay lại được đến khi thầy chấm bài.';
+  if (marked) {
+    const view = markedView(task);
+    el('hw-result-gems').textContent = '+' + view.diamonds;
+    el('hw-result-note-text').textContent = view.note; el('hw-result-note').hidden = !view.note;
+  }
+}
+// 409 already_marked while re-recording: show the server's Vietnamese message and switch to the locked, marked state.
+function lockedByMark(body: any) {
+  replacing = false; releaseReview();
+  const text = typeof body?.message === 'string' && /[ăâêôơưđ]/i.test(body.message) ? body.message : 'Thầy Felix đã chấm bài này rồi, con không nộp lại được nữa nhé.';
+  task = { ...task, status: 'marked', mark: task.mark || { diamonds: 0, note: '' } };
+  paintWeek(); show('week'); say('hw-own-error', text);
+  el('hw-own').hidden = false; el('hw-own').querySelector('.hw__video')!.setAttribute('hidden', '');
+  void loadLog();
+}
+async function loadLog() {
+  const box = el('hw-log-error'); box.hidden = true;
+  let data: any = null;
+  try {
+    const response = await fetch('/api/read2lead-homework-log?code=' + encodeURIComponent(code));
+    data = await response.json();
+    if (!response.ok || !data || data.ok === false || !Array.isArray(data.weeks)) data = null;
+  } catch { data = null; }
+  if (!data) { el('hw-log-summary').hidden = true; el('hw-log-rows').replaceChildren(); el('hw-log-empty').hidden = true; el('hw-log-count').textContent = ''; box.hidden = false; return; }
+  const rows = logRows(data.weeks, task?.task_id);
+  const sum = logSummary(data.weeks, data.totals);
+  el('hw-log-count').textContent = rows.length ? rows.length + ' tuần' : '';
+  el('hw-log-summary').hidden = !rows.length;
+  el('hw-sum-sent').textContent = sum.submitted + '/' + sum.weeks; el('hw-sum-dia').textContent = String(sum.diamonds);
+  el('hw-log-empty').hidden = rows.length > 0;
+  el('hw-log-rows').replaceChildren(...rows.map((row: any) => {
+    const item = document.createElement('div'); item.className = 'hw__row'; item.dataset.status = row.status;
+    const wk = document.createElement('div'); wk.className = 'hw__wk'; wk.append('Tuần'); const b = document.createElement('b'); b.textContent = row.date; wk.append(b);
+    const body = document.createElement('div'); body.className = 'hw__rowbody';
+    const head = document.createElement('div'); head.className = 'hw__rowhead';
+    const title = document.createElement('span'); title.className = 'hw__rowtitle'; title.lang = 'en'; title.textContent = row.title; head.append(title);
+    if (row.diamonds !== null) { const gems = document.createElement('span'); gems.className = 'hw__gems'; gems.innerHTML = GEM; gems.append(String(row.diamonds)); head.append(gems); }
+    const pill = document.createElement('span'); pill.className = 'hw__pill' + (row.status === 'missed' ? ' hw__pill--sand' : ''); pill.textContent = row.pill;
+    body.append(head, pill);
+    if (row.note) { const note = document.createElement('div'); note.className = 'hw__note2'; const who = document.createElement('b'); who.textContent = 'Thầy Felix:'; note.append(who, ' ' + row.note); body.append(note); }
+    item.append(wk, body); return item;
+  }));
 }
 
 // ---- wiring ----
@@ -271,5 +342,9 @@ const retake = () => { reviewVideo.pause(); releaseReview(); say('hw-rec-status'
 el('hw-retake').addEventListener('click', retake);
 el('hw-back').addEventListener('click', event => { if (state === 'review') { event.preventDefault(); retake(); } });
 el('hw-unavailable-retry').addEventListener('click', () => void load());
+el('hw-log-retry').addEventListener('click', () => void loadLog());
+el('hw-own-play').addEventListener('click', () => { if (el('hw-own').hidden || el('hw-own-video').getAttribute('src') === null) showOwnVideo(); void el<HTMLVideoElement>('hw-own-video').play().catch(() => { /* controls are on */ }); });
+// Re-record: only while unmarked. The next submit carries replace=1; a 409 already_marked flips the page to the marked state.
+el('hw-rerecord').addEventListener('click', async () => { replacing = true; releaseReview(); say('hw-rec-status', ''); if (!(await prepareWatch())) { replacing = false; } });
 window.addEventListener('pagehide', () => { stopTimer(); stopCamera(); uploading?.abort(); });
 void load();

@@ -160,3 +160,32 @@
   .ho-so-pad { max-width: none; padding: 0; }
   .fx-card { break-inside: avoid; box-shadow: none !important; }
 }
+
+/* ---- Homework v2 "Bài về nhà" card (design hw2-parent-390): a white kid-kit card with the ink border ---- */
+.ho-so-hw2 { margin-top: 16px; padding: 18px; background: #fff; color: #17324D; border: 3px solid #17324D; border-radius: 24px; box-shadow: 0 6px 0 #17324D; font-family: 'Nunito', system-ui, sans-serif; }
+.ho-so-hw2[hidden] { display: none; }
+.ho-so-hw2__head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ho-so-hw2__head h3 { margin: 0; font-family: 'Baloo 2', system-ui, sans-serif; font-weight: 800; font-size: 26px; color: #17324D; }
+.ho-so-hw2__lbl { font-weight: 900; font-size: 15px; color: #3D5268; }
+.ho-so-hw2__now { margin-top: 12px; background: #FFE7A8; border: 3px solid #17324D; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.ho-so-hw2__nowlbl { font-weight: 900; font-size: 14px; }
+.ho-so-hw2__nowtitle { font-weight: 900; font-size: 18px; }
+.ho-so-hw2__pill { align-self: flex-start; display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; font-weight: 900; font-size: 14px; color: #fff; background: #237A41; }
+.ho-so-hw2__pill[data-status="todo"] { background: #17324D; }
+.ho-so-hw2__sum { display: flex; gap: 8px; margin: 14px 0 2px; }
+.ho-so-hw2__sum > div { flex: 1; border: 2px solid #17324D; border-radius: 14px; padding: 8px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.ho-so-hw2__sum strong { font-family: 'Baloo 2', system-ui, sans-serif; font-weight: 800; font-size: 24px; line-height: 1.1; }
+.ho-so-hw2__sum span { font-weight: 800; font-size: 13px; }
+.ho-so-hw2__gems { display: inline-flex; align-items: center; gap: 3px; font-family: 'Baloo 2', system-ui, sans-serif; font-weight: 800; font-size: 20px; }
+.ho-so-hw2__row { display: flex; gap: 12px; padding: 14px 0; border-top: 2px solid #EFE6CF; align-items: flex-start; }
+.ho-so-hw2__thumb { flex: none; position: relative; width: 96px; min-height: 72px; height: 72px; border-radius: 12px; border: 3px solid #17324D; background: linear-gradient(160deg, #CBE6F7, #9BDDFF); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.ho-so-hw2__thumb--none { background: #F1F4F7; border-style: dashed; cursor: default; font-weight: 900; font-size: 13px; color: #3D5268; }
+.ho-so-hw2__play { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid #17324D; display: flex; align-items: center; justify-content: center; }
+.ho-so-hw2__video { flex: none; width: 140px; max-width: 45%; border-radius: 12px; border: 3px solid #17324D; background: #10223D; }
+.ho-so-hw2__rowbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ho-so-hw2__rowhead { display: flex; justify-content: space-between; gap: 6px; }
+.ho-so-hw2__rowtitle { font-weight: 900; font-size: 16px; overflow-wrap: anywhere; }
+.ho-so-hw2__note { font-weight: 800; font-size: 14px; line-height: 1.35; }
+.ho-so-hw2__note--soft { color: #3D5268; }
+.ho-so-hw2__foot { margin: 6px 0 0; font-weight: 800; font-size: 13px; color: #3D5268; }
+.ho-so-hw2__empty { margin: 12px 0 0; font-weight: 800; font-size: 15px; }

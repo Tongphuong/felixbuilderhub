@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/svg+xml" href="/logo/favicon.svg"><title>Thư viện One Story a Day · Read2Lead</title><link rel="stylesheet" href="/read2lead/library-assets/library.css"><script type="module" src="/read2lead/library-assets/library.mjs"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/svg+xml" href="/logo/favicon.svg"><title>Thư viện One Story a Day · Read2Lead</title><link rel="stylesheet" href="/read2lead/library-assets/library.css"><script type="module" src="/read2lead/library-assets/library.mjs"></script><style>.tab-dashed{border-style:dashed}.search[hidden],.filters[hidden]{display:none}#set-filters,#book-filters{display:flex;flex-wrap:wrap;gap:8px}#book-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#book-filters .tab{flex:none}</style></head>
 <body>
 <svg class="night" aria-hidden="true" viewBox="0 0 390 190" preserveAspectRatio="xMidYMin slice"><rect width="390" height="190" fill="#1B3358"/><g fill="#FFF8E7"><circle cx="40" cy="30" r="2"/><circle cx="150" cy="20" r="1.6"/><circle cx="260" cy="40" r="2"/><circle cx="350" cy="24" r="1.6"/></g><g fill="#FFFFFF" opacity=".85"><circle cx="90" cy="90" r="2.6"/><circle cx="210" cy="110" r="2.2"/><circle cx="320" cy="96" r="2.8"/></g><path d="M0 158 C 100 136 220 152 300 144 C 340 140 370 144 390 142 L390 190 L0 190Z" fill="#EAF4FB"/></svg>
 <div class="wrap">
@@ -12,8 +12,9 @@
 <p id="library-status" role="status" aria-live="polite"></p>
 <main id="catalogue" aria-label="Thư viện câu chuyện" class="catalogue">
 <div class="top">
-<div class="find" data-design-col><label class="search" data-design="lib.search"><span class="lab">Tìm truyện theo tên</span><input id="search" class="inp" type="search" placeholder="Ví dụ: Forest" maxlength="200"></label>
-<div id="book-filters" class="filters" data-design="lib.filters" role="toolbar" aria-label="Chọn quyển sách"><button type="button" class="tab" aria-pressed="true">Tất cả các quyển</button></div></div>
+<div class="find" data-design-col><div id="set-filters" class="filters" data-design="lib.sets" role="toolbar" aria-label="Chọn bộ sách"></div>
+<div id="book-filters" class="filters" data-design="lib.filters" role="toolbar" aria-label="Chọn quyển sách"></div>
+<label id="find-box" class="search" data-design="lib.search" hidden><span class="lab">Tìm truyện theo tên</span><input id="search" class="inp" type="search" placeholder="Ví dụ: Forest" maxlength="200"></label></div>
 <div id="today" class="card today" data-design="lib.today" data-design-col hidden></div>
 </div>
 <p id="results-count" role="status"></p>

@@ -3,6 +3,9 @@ import { buildHeroCta, statusMeta } from '../lib/r2l-hero';
 import { renderMonster } from '../lib/monster-avatar';
 import { renderBoards } from '../lib/r2l-ranks';
 import { normalizeStudentCode, studentEntry } from '../lib/read2lead/student-entry.mjs';
+// Homework v2 helpers load lazily too (only a marked homework card needs them), so a load failure can never block the home.
+let v2: any = null;
+const loadV2 = async () => { try { v2 ||= await import('../lib/r2l-homework-v2-view.mjs'); } catch { v2 = null; } return v2; };
 
 // The Christmas season switch and the Christmas helpers load lazily (dynamic import): the logged-out and plain
 // home paths never need them, and a failure to load them can never block reading.
@@ -104,12 +107,29 @@ if (root) {
     const mode = lib.homeworkMode(hw?.mode);
     el('hw-title').textContent = hw?.title || ''; el('hw-done-title').textContent = hw?.title || '';
     el('hw-mode-tag').textContent = mode.tag;
-    const tag = el('home-hw-tag'); const sent = hw?.status === 'submitted';
-    tag.textContent = sent ? 'Đã nộp' : 'Thầy Felix giao'; tag.dataset.state = sent ? 'submitted' : 'todo';
+    const tag = el('home-hw-tag'); const marked = hw?.status === 'marked'; const sent = hw?.status === 'submitted' || marked;
+    tag.textContent = marked ? 'Thầy đã chấm' : sent ? 'Đã nộp' : 'Thầy Felix giao'; tag.dataset.state = sent ? 'submitted' : 'todo';
+    el('hw-done-sub').textContent = marked ? '+' + (v2 ? v2.markedView(hw).diamonds : Math.max(0, Number(hw?.mark?.diamonds) || 0)) + ' kim cương thầy Felix tặng' : 'Thầy Felix chấm bài và tặng kim cương';
+    el('hw-review').textContent = marked ? 'Xem bài thầy chấm' : 'Đã nộp · Xem bài';
     const due = lib.weekdayVi(hw?.due_date);
     el('hw-due-tag').textContent = due ? 'Hạn: ' + due : ''; el('hw-due-tag').hidden = !due;
     el<HTMLAnchorElement>('hw-go').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
     el<HTMLAnchorElement>('hw-review').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
+  };
+  // One-time "Thầy Felix đã chấm bài!" screen: once per sub_id + marked_at (localStorage r2l_hw_mark_seen; at most once per page load if storage throws).
+  const seenThisPage = new Set<string>();
+  const storage = () => { try { return window.localStorage; } catch { return null; } };
+  const celebrateMark = (hw: any) => {
+    const box = document.getElementById('hw-celebrate'); if (!box || !v2 || !v2.celebrationDue(hw, storage(), seenThisPage)) return;
+    const { celebrationSeen, openCelebration, markedView, shortDate } = v2;
+    const view = markedView(hw), stamp = shortDate(hw.assigned_at);
+    el('hwc-week').textContent = (stamp ? 'Bài tuần ' + stamp + ' · ' : 'Bài tuần này · ') + (hw.title || '');
+    el('hwc-gems').textContent = '+' + view.diamonds;
+    el('hwc-note').textContent = view.note; el('hwc-note-row').hidden = !view.note;
+    el<HTMLAnchorElement>('hwc-log').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
+    openCelebration({ box, closeBtn: el('hwc-close'), doc: document, hw, store: storage(), session: seenThisPage });
+    el('hwc-log').onclick = () => { celebrationSeen(hw, storage(), seenThisPage); };   // navigates; the mark is already acknowledged
+    el('hwc-close').focus({ preventScroll: true });
   };
   const rankChip = (ladder: any, fallback: string) => {
     // One rank notation everywhere: the ladder's own label ("Bạc III"), same as "Sắp lên {next_label_vi}".
@@ -226,13 +246,16 @@ if (root) {
       const homeState = resting ? 'rest' : waiting ? 'wait' : started ? 'mid-story' : 'first-visit';
       // Homework (this week's class video) is the main card; with none, the library is. An old unfinished book is retired:
       // home never says "Đọc tiếp" for it.
-      const hwState = homework ? (homework.status === 'submitted' ? 'hw-done' : 'hw-todo') : null;
+      const hwState = homework ? (homework.status === 'submitted' || homework.status === 'marked' ? 'hw-done' : 'hw-todo') : null;
       const noWork = !hwState && retired;
       setHomeState(hwState || (noWork ? 'no-story' : homeState));
       setLabel(started ? 'Đọc tiếp' : 'Mở truyện'); button.disabled = waiting;
       const lib = xmas || hwState ? await loadXmas() : null;
       if (id !== loadId) return;
+      if (homework?.status === 'marked') await loadV2();
+      if (id !== loadId) return;
       if (hwState && lib) paintHomework(homework, lib);
+      if (homework?.status === 'marked') celebrateMark(homework);
       paintCalendar(xmas, hwState === 'hw-done', lib);
       const title = pack?.story_title || '';
       const hasTitle = cta.action === 'lesson' && Boolean(title);

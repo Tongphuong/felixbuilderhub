@@ -84,8 +84,10 @@ test('tap targets >= 44px and one sun primary per state', () => {
 test('own-video replay: shown only for a submitted task, from the replay endpoint, with a Vietnamese message and a way home on error', () => {
   const script = fs.readFileSync(new URL('../src/scripts/read2lead-homework.ts', import.meta.url), 'utf8');
   const page = fs.readFileSync(new URL('../src/pages/read2lead/homework.astro', import.meta.url), 'utf8');
-  assert.match(script, /if \(task\.status === 'submitted'\) \{[^\n]*showOwnVideo\(\);/);
-  assert.equal((script.match(/showOwnVideo\(\)/g) || []).length, 2, 'defined once, called once (submitted branch only)');
+  // Homework v2: the replay lives on the week card (submitted or marked); it opens from the "Xem lại video của con" button.
+  assert.match(script, /cardState === 'submitted' \|\| cardState === 'marked'\) \{ paintWeek\(\); show\('week'\)/);
+  assert.match(script, /el\('hw-own-play'\)\.addEventListener\('click', \(\) => \{[^\n]*showOwnVideo\(\)/);
+  assert.equal((script.match(/showOwnVideo\(\)/g) || []).length, 2, 'defined once, called once (the replay button only)');
   assert.match(script, /\/api\/read2lead-homework-video\?code=.*&task=/);
   assert.match(page, /<video id="hw-own-video"[^>]*controls[^>]*playsinline/);
   assert.match(page, /id="hw-own"[^>]*hidden/);

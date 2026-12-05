@@ -105,23 +105,45 @@ const arrow = 'M15 5l-7 7 7 7';
         <p id="hw-submit-status" class="hw__alert" role="alert" hidden></p>
       </section>
 
+      <!-- week card (Homework v2): submitted-waiting / marked. Designs hw2-kid-homework-390 + hw2-kid-marked-390. -->
+      <section id="hw-week" class="r2l-card hw__card hw__week" data-design="hw.week" aria-labelledby="hw-week-h" hidden>
+        <div class="hw__titlerow"><h2 id="hw-week-h" class="r2l-d hw__h2s">Bài tuần này</h2><span id="hw-week-pill" class="hw__pill hw__pill--red">Thầy Felix giao</span></div>
+        <div class="hw__weekmain"><div class="hw__cover" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 90 90"><rect width="90" height="90" fill="#6CC7F5"></rect><circle cx="66" cy="24" r="13" fill="#FFC83D"></circle><path d="M0 64 C 30 54 60 62 90 56 L90 90 L0 90Z" fill="#4FB868"></path></svg></div>
+          <div class="hw__weekinfo"><span id="hw-week-title" class="r2l-d hw__weektitle" lang="en"></span><div class="hw__pills"><span id="hw-week-mode" class="hw__pill"></span><span id="hw-week-due" class="hw__pill hw__pill--ink" hidden></span></div></div></div>
+        <div id="hw-week-steps" class="hw__wsteps" role="img" aria-label="Con đã làm xong cả 3 bước"><div class="hw__wstep"><span class="hw__wdot"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg></span>Xem video</div><div class="hw__wstep"><span class="hw__wdot"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg></span>Quay video</div><div class="hw__wstep"><span class="hw__wdot"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg></span>Nộp bài</div></div>
+        <div id="hw-waiting" class="hw__waiting"><svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true" style="flex:none"><circle cx="27" cy="27" r="24" fill="#FFE7A8" stroke="#17324D" stroke-width="3"></circle><path d="M27 14v14l9 6" stroke="#17324D" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg><div class="hw__waittext"><span class="r2l-d hw__waith" id="hw-week-done-title" tabindex="-1">Đã nộp bài!</span><span class="hw__waitp">Thầy Felix sẽ xem và tặng kim cương cho con.</span></div></div>
+        <div id="hw-result" class="hw__result" hidden><div class="hw__resultrow"><svg aria-hidden="true" width="54" height="54" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.4" stroke-linejoin="round"></path></svg><div><span id="hw-result-gems" class="r2l-d hw__resultnum">+0</span><br><span class="hw__resultlbl">kim cương thầy Felix tặng</span></div></div><p id="hw-result-note" class="hw__note2" hidden><b>Thầy Felix:</b> <span id="hw-result-note-text"></span></p></div>
+        <div class="hw__weekactions">
+          <button id="hw-own-play" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#17324D"></path></svg>Xem lại video của con</button>
+          <button id="hw-rerecord" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5" stroke="#17324D" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>Quay lại bài khác</button>
+          <p id="hw-week-hint" class="hw__weekhint">Con quay lại được đến khi thầy chấm bài.</p>
+        </div>
+        <section id="hw-own" class="hw__ownbox" aria-label="Video của con" hidden>
+          <div class="hw__video hw__video--review"><video id="hw-own-video" class="hw__videoel" controls playsinline preload="metadata"></video></div>
+          <p id="hw-own-error" class="hw__alert" role="alert" hidden></p>
+        </section>
+      </section>
+
+      <!-- "Các tuần trước": the weekly log (GET /api/read2lead-homework-log). A failed load is a Vietnamese retry line, never blank. -->
+      <section id="hw-log" class="r2l-card hw__card hw__log" data-design="hw.log" aria-labelledby="hw-log-h" hidden>
+        <div class="hw__titlerow"><h2 id="hw-log-h" class="r2l-d hw__h2s">Các tuần trước</h2><span id="hw-log-count" class="hw__lbl"></span></div>
+        <div id="hw-log-summary" class="hw__sum" hidden><div class="hw__sumbox hw__sumbox--leaf"><span id="hw-sum-sent" class="r2l-d hw__sumnum">0/0</span><span class="hw__sumlbl">tuần đã nộp</span></div><div class="hw__sumbox hw__sumbox--dia"><span class="r2l-d hw__sumnum"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg><span id="hw-sum-dia">0</span></span><span class="hw__sumlbl">thầy tặng</span></div></div>
+        <div id="hw-log-rows" class="hw__rows"></div>
+        <p id="hw-log-empty" class="hw__p" hidden>Tuần sau thầy giao bài mới, con quay lại đây xem nhé.</p>
+        <div id="hw-log-error" class="hw__logerr" role="alert" hidden><span>Chưa mở được các tuần trước. Con bấm "Thử lại" nhé.</span><button id="hw-log-retry" class="r2l-btn r2l-btn-sm" type="button">Thử lại</button></div>
+      </section>
+
       <!-- done -->
       <section id="hw-done" class="hw__done" hidden>
         <div class="hw__donehero" data-design="hw.done-hero">
           <div class="hw__bigcheck" aria-hidden="true"><svg width="60" height="60" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></div>
           <h2 class="r2l-d hw__doneh" id="hw-done-title" tabindex="-1">Đã nộp bài!</h2>
           <p class="hw__donep">Thầy Felix sẽ xem bài của con.</p>
-          <span id="hw-reward" class="r2l-chip" data-design="hw.reward" hidden><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg><span id="hw-reward-text">+20 kim cương</span></span>
         </div>
         <div id="hw-door" class="r2l-card hw__door" data-design="hw.door" hidden>
           <div class="hw__doorbox" aria-hidden="true"><svg width="52" height="52" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="12" rx="2" fill="#FFF8E7" stroke="#17324D" stroke-width="1.4"></rect><rect x="2" y="6" width="20" height="4" rx="1.5" fill="#D7263D" stroke="#17324D" stroke-width="1.4"></rect><path d="M12 6v15" stroke="#D7263D" stroke-width="3"></path><path d="M12 6c-2-4-6-3-5 0M12 6c2-4 6-3 5 0" stroke="#17324D" stroke-width="1.4" fill="#D7263D"></path></svg></div>
           <div class="hw__doortext"><span id="hw-door-title" class="r2l-d hw__doorh">Mở cửa 5!</span><span id="hw-door-line" class="hw__doorp"></span></div>
         </div>
-        <section id="hw-own" class="r2l-card hw__own" data-design="hw.own-video" aria-labelledby="hw-own-label" hidden>
-          <span class="hw__label" id="hw-own-label">Video của con</span>
-          <div class="hw__video hw__video--review"><video id="hw-own-video" class="hw__videoel" controls playsinline preload="metadata"></video></div>
-          <p id="hw-own-error" class="hw__alert" role="alert" hidden></p>
-        </section>
         <div class="hw__doneactions">
           <a id="hw-done-home" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w" data-design="hw.primary" href="/read2lead">Về trang nhà</a>
           <a id="hw-done-more" class="r2l-btn r2l-btn-sm r2l-btn-w" data-design="hw.more" href="/read2lead/library">Nghe thêm truyện</a>
