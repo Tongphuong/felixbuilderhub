@@ -9,9 +9,10 @@
 // --serve: stays up and prints a local URL so pages can be screenshotted (Ctrl-C / SIGTERM to stop).
 //          Synthetic child code: R2L-SYNTHETIC-PHONE, link /r2l/start/?t=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 //
-// KNOWN DEPENDENCIES (not in this repo yet; paths overridable):
-//   --fixture   Codex's synthetic fixture builder rehearsal-v90-fixture.mjs (it also needs its sibling
-//               candidate-v90-inactive/ and sky-release-proof.json). Default points into ~/Documents/Codex/...
+// KNOWN DEPENDENCIES (not in this repo; paths overridable):
+//   --fixture   the synthetic fixture builder rehearsal-v90-fixture.mjs (it also needs its sibling
+//               candidate-v90-inactive/ and sky-release-proof.json). Default is the folder
+//               ~/work/r2l-workshop/rehearsal-fixture-v90/ (outside the repo); override with --fixture.
 //   --miniflare / --esbuild   resolved from the repo's node_modules, then the npx cache. No new npm dependencies.
 import fs from 'node:fs/promises';
 import {existsSync, readdirSync} from 'node:fs';
@@ -35,8 +36,7 @@ const candAssets = path.join(candidate, 'assets');
 const pagesRoot = path.join(repo, 'dist') + path.sep;
 for (const p of [path.join(sourceDir, 'cloudflare/read2lead-private-preview/worker.mjs'), candAssets, pagesRoot]) if (!existsSync(p)) fail('missing ' + p);
 
-const CODEX = '/home/felixbuilderhub/Documents/Codex/2026-09-20/read-and-execute-the-implementation-goal/work/';
-const fixturePath = path.resolve(opt('fixture', CODEX + 'existing-site-20260928/child-ui-r2/production-release-20261015/rehearsal-v90-fixture.mjs'));
+const fixturePath = path.resolve(opt('fixture', path.join(os.homedir(), 'work', 'r2l-workshop', 'rehearsal-fixture-v90', 'rehearsal-v90-fixture.mjs')));
 if (!existsSync(fixturePath)) fail('fixture builder not found: ' + fixturePath + ' (known dependency, see header)');
 
 function findModule(name, rel, explicit) {

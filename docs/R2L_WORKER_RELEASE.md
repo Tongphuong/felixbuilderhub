@@ -67,7 +67,7 @@ approval). The Pages deploy and the Worker candidate must be the same commit.
 
 1. **Pick the base.** The base is the candidate directory of the Worker version currently live, and the
    base config is that candidate's wrangler config.
-   * First release after the takeover: base =
+   * First release after the takeover (history only; that Codex folder was deleted on 2026-12-04): base =
      `~/Documents/Codex/2026-09-20/read-and-execute-the-implementation-goal/work/theme-match-20261016/release/header-followup/candidate-v98`,
      base config = `.../header-followup/wrangler.production.json`.
    * Later releases: base = the previous `--out` directory, base config = its `wrangler.release.json`.
@@ -103,9 +103,10 @@ approval). The Pages deploy and the Worker candidate must be the same commit.
    ```
    Screenshot with the printed URL at 390 / 768 / 1024 / 1280. Child code `R2L-SYNTHETIC-PHONE`, entry
    link `/r2l/start/?t=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`. Stop the server with SIGTERM.
-   *Known dependency:* the synthetic data comes from Codex's `rehearsal-v90-fixture.mjs` (and its sibling
-   `candidate-v90-inactive/` and `sky-release-proof.json`) in `~/Documents/Codex/.../production-release-20261015/`.
-   Override with `--fixture`. Do not delete that folder until the fixture is vendored into this repo.
+   *Known dependency:* the synthetic data comes from `rehearsal-v90-fixture.mjs` (and its sibling
+   `candidate-v90-inactive/` and `sky-release-proof.json`) in `~/work/r2l-workshop/rehearsal-fixture-v90/`.
+   It is not in this repo; the files are hard-linked copies, so treat them as read-only.
+   Override with `--fixture`.
    Miniflare and esbuild are not repo dependencies; they are found in `node_modules` or the npx cache
    (override `--miniflare` / `--esbuild`). Nothing new is installed.
 6. **Elon uploads** (creates a version, does NOT change live traffic):
@@ -198,10 +199,10 @@ over SQL.
 * The manifest's sha256 is pinned in the Worker config (`vars.R2L_PREVIEW_PACKAGE_SHA256`); the tool
   rewrites it. Every new `_astro` chunk must be listed in `publicAssets` or it 404s; the tool adds them.
 * **Disk and hard links:** a candidate costs almost no disk because it shares files with its base. The
-  Codex folder holds the only other names for those files. Do **not** delete the base candidate AND the new
+  remaining names for those files are the live base candidate in `~/work/r2l-candidates/<live candidate>` and the
+  bundles in `~/work/r2l-releases/` (the old Codex folder is gone). Do **not** delete the base candidate AND the new
   one; deleting the base alone is safe (the data lives on through the new links), deleting every link
-  destroys the content. Before anyone cleans up `~/Documents/Codex/`, make sure the current live
-  candidate is held somewhere else too.
+  destroys the content.
 * Server source: files present in the base are replaced from the repo; files the worker's import graph now
   needs but the base lacks are added; base-only files are kept (all listed in the proof).
 
