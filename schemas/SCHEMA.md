@@ -85,3 +85,34 @@ Breaking changes require:
 
 Additive optional fields can ship without a major version bump, but must still
 update this doc and regenerate types.
+
+## One Story a Day story game packs (private R2, R2L-OSAD-GAMES)
+
+Stored in the private `R2L_MEDIA` bucket, never in git (they hold book text and audio).
+`{KEY}` matches `^L[12]_[A-Z][a-z]{2}_\d{2}$`.
+
+| R2 key | Written by | Notes |
+|---|---|---|
+| `osad/games/{KEY}/draft.json` | `scripts/osad/prep-osad-games.mjs` (Lead-run) | the draft pack |
+| `osad/games/{KEY}/data.json` | ONLY `POST /api/admin/osad-games/{KEY}/approve` | the approved pack, overwritten on re-approval |
+| `osad/games/{KEY}/a100.mp3` | prep tool | book voice at 100%, mono, 44.1 kHz, 80 kbps |
+| `osad/games/{KEY}/a85.mp3` | prep tool | same, `atempo=0.85` |
+| `osad/games/{KEY}/pic.jpg` | prep tool | 5 equal panels side by side, 1600 px wide |
+
+Pack JSON (the same shape for draft and approved):
+
+```
+{ schema_version: 1, key, title, level, month, num, slow: 0.85,
+  sentences: [ { text, who, si, s, e,
+                 words:  [[word, s, e], ...],
+                 chunks: [{ text, s, e }, ...] } ],
+  extra: { quiz: [ { q, a: [correct, wrong, wrong, wrong], s } ],
+           fix:  [ [ { s, word, fake, opts: [word, other, other] } x 3..5 ], [ ... ] ] },
+  status: 'draft' | 'approved', source: 'imported' | 'llm',
+  drafted_at, approved_at?, checks: [ { level: 'error'|'warn', item, msg_vi } ] }
+```
+
+- `s`/`e` are seconds on the 100% audio timeline, relative to the cut start. A player at speed k plays `[s/k, e/k]` of the matching file.
+- Sentence `si` is the panel index; panel count `NP = max(si) + 1` (2 to 8, normally 5).
+- `quiz[].a[0]` is the correct answer and `fix[][].opts[0] === word`; screens shuffle for display.
+- Assets are served to the admin only while `draft.json` OR `data.json` exists. The validator is `validateGamePack` in `functions/lib/read2lead/osad-games.mjs`.

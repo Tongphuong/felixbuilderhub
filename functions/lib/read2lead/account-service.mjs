@@ -75,9 +75,9 @@ export function createRead2LeadAccountService({ db, transaction, now, progressIn
       let backgroundAttempted = false;
       const media = effects ? { R2L_MEDIA: effects.media }
         : ['media-read', 'external-read'].includes(route.execution) && infrastructure.R2L_MEDIA
-          ? { R2L_MEDIA: Object.freeze({ get: (...args) => infrastructure.R2L_MEDIA.get(...args) }) } : {};
+          ? { R2L_MEDIA: Object.freeze({ get: (...args) => infrastructure.R2L_MEDIA.get(...args), list: (...args) => infrastructure.R2L_MEDIA.list(...args) }) } : {};
       const result = await handler({ request, params, data: {},
-        // Account bindings override legacy KV; media readers get only get().
+        // Account bindings override legacy KV; media readers get only get() and list() (read-only).
         env: { ...infrastructure, ...accountEnv, ...media },
         ...(route.execution === 'generation-status' ? { commitTerminalFailure(response) { committedFailure = response; return response; } } : {}),
         waitUntil(promise) {
