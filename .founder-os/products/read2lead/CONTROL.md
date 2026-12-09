@@ -19,13 +19,14 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/xmas-rc6** (= v111, 2026-12-04; its wrangler.release.json holds absolute paths — do not move it); live Worker **1e7dd7d6** (rollback fb53cb18 = v110, then 40b3f245 = v109).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-games-rc1** (2026-12-09, manifest 764231c2…; its wrangler.release.json holds absolute paths — do not move it); live Worker **4244f9ec** (rollback 1e7dd7d6 = v111 + Pages 89102d40; older: fb53cb18 = v110).
 
 ## Current task
 
 - Task ID: R2L-OSAD-GAMES (One Story a Day story games. Step 0: story game packs, prepared on this PC and approved by Phương in admin. Step 1: Live mode, a team game on the class TV behind the admin password. Step 2, Homework mode, is task R2L-OSAD-HOMEWORK-PATH: planned alongside, built after Live mode is in use)
-- Status: active
+- Status: complete
 - Status notes:
+  - **COMPLETE 2026-12-09.** Released (Pages f9aa62a + Worker 4244f9ec). Phương taught "What Do Birds Eat?" with Live mode in a real class: "class went fine, no freeze, sound worked".
   - Plan APPROVED by Phương 2026-12-09 (~/.claude/plans/sorted-petting-wreath-of-4651fa2e-6d1a-4145-9077-d72a19630b68.md).
   - Pictures APPROVED 2026-12-09 ("yes all 4 are right, go ahead"): `_ops/outbox/osad-games/`.
   - Spec: `_ops/specs/SPEC_R2L_OSAD_GAMES.md`. §3 holds the contracts, §4 the lanes and files, §6 the acceptance criteria.
@@ -33,10 +34,8 @@
   - BOTH LANES MERGED into local main 7bd15b9 (not pushed); 0 lanes open.
     - Lane S: Buffet approve; addenda S-1 and S-2.
     - Lane U: Buffet reject, fix U-1, approve.
-  - Next:
-    - The real packs: Phương's laptop is copying the audio and pictures onto the USB via `HANDOFF_COPY_ONESTORY_MEDIA_2026-12-09.md`.
-    - Then prep the 3 ready stories (dry run, then his OK for --apply).
-    - Then the release on his "Deploy to production".
+  - Packs: the 3 ready stories are in R2 (L1_Jan_29 approved; L1_Jan_28 and L1_Feb_04 are drafts waiting for his approval whenever he likes).
+  - Next big step (not started; needs its own pictures and plan approval): Homework mode, task R2L-OSAD-HOMEWORK-PATH. Carry the addendum S-2 follow-ups.
 - Owner: Elon (spec, pictures, prep-tool runs, integration). Builders: Mark (prep script, pack storage, approval API) and Steve (Live screens, approval page). Reviewer: Buffet.
 - Source:
   - the handoffs `HANDOFF_ONESTORY_HOMEWORK_2026-11-27.md` and `HANDOFF_ONESTORY_HOMEWORK_ADDENDUM_GAMES_2026-12-08.md` (repo root, listed in .git/info/exclude);
@@ -57,9 +56,7 @@
   - Wayground / Quizizz (self-paced homework, power-ups, audio questions): rejected for the same reasons, plus separate accounts and reports.
   - H5P (open-source interactive content: sequencing, quizzes): rejected. It needs a separate host (WordPress, Moodle or Lumi), has no team scoreboard, and has no tie to kid links or 💎.
   - Verdict: reuse Phương's own `story_games.html` (played in class 08/12) as the shared engine.
-- Waiting on Phương:
-  1. Copy the book audio and pictures to the USB (5 laptop folders).
-  2. Approve the pictures.
+- Waiting on Phương: nothing for this task. Optional: approve the L1_Jan_28 and L1_Feb_04 drafts on /admin/osad-games; name the next stories to prepare.
 - Lane:
   - Mark (lane S, server and prep tool): worktree `.claude/worktrees/mark-osad-games`, branch claude-bg/mark-osad-games.
   - Steve (lane U, Live and approval screens): worktree `.claude/worktrees/steve-osad-live`, branch claude-bg/steve-osad-live.
@@ -114,11 +111,12 @@
 - Operational reality:
   - Packs exist only after Phương's USB copy and an Elon-run prep with his OK.
   - The admin pages need a Pages + Worker release on his "Deploy to production". That release also carries R1 (dormant) and CODEX-P2.
-  - Rollback: Worker fb53cb18 + Pages 44c1b9ee (= v111).
+  - Rollback (after the 2026-12-09 release): Worker 1e7dd7d6 + Pages 89102d40 (= v111).
 - Tradeoff watch:
   - 1) **Draft quality.** Signal: Phương rewrites many drafted questions. Query: changed quiz/fix items between draft.json and data.json per story, counted by Elon after each approval batch. Threshold: more than 4 of 12 questions changed on 3 stories in a row → revise the prompt before the next batch.
   - 2) **Storage.** Signal: the R2 bucket growing. Query: Cloudflare R2 bucket size (`wrangler r2 bucket info` or the dashboard) at each pack upload. Threshold: 6 GB → tell Phương.
   - 3) **Class reliability.** Signal: a freeze or silent round in a real class. Query: Elon asks Phương after each of the first 3 Live classes. Threshold: any freeze or silent round → a fix before the next class.
+     - Class 1 (2026-12-09, "What Do Birds Eat?"): OK — "class went fine, no freeze, sound worked". Still ask after classes 2 and 3.
 - Design self-verification:
   - **What Steve rendered:** the built dist in real Chrome via `scripts/osad/live-e2e.mjs --shots`, against the approved pictures `_ops/outbox/osad-games/shots/`. That is 27 PNGs in `_ops/outbox/osad-games/built/`:
     - Live setup, listen, tiles, fix, echo, retell and end at 1280×720, 1920×1080 and 1024×768;
@@ -132,19 +130,19 @@
     - surprise tiles reveal their label only when used;
     - the Echo, and round 2 at NP 6, control rows wrap to 2 lines at 1280 (cosmetic);
     - Fredoka was blocked in the test run (fallback font in the PNGs).
-  - **Still pending:** a re-check on the deployed release (rule 20).
+  - **Deployed check (rule 20):** Elon cannot open /admin on production (no admin password, 401). Instead Phương drove both deployed screens on felixbuilderhub.com: the approval page (approved L1_Jan_29) and Live mode in a real class on 2026-12-09, with no layout, freeze or sound problem reported.
 - Founder handoff:
   - **Release.** RELEASED 2026-12-09 on Phương's "I need that live site now" (teaching What Do Birds Eat? today).
   - **What he was given:**
     - 2-step instructions: approve Birds on /admin/osad-games, then run /admin/live (F11, keys);
     - the claude.ai Jan 29 page as backup;
     - a note that R1 is live but dormant, and that the library-default change is visible.
-  - **Ask still open:** after each of the first 3 classes, "any freeze or silent round?" (tradeoff watch 3).
-- Verified commit: f9aa62ae on origin/main = Pages deployment of f9aa62a. Worker version 4244f9ec @100% is built from the same commit (candidate ~/work/r2l-candidates/osad-games-rc1, manifest 764231c2…).
+  - **After-class report (class 1, 2026-12-09):** "class went fine, no freeze, sound worked". The same question is asked after classes 2 and 3 (tradeoff watch 3).
+- Verified commit: f9aa62a (origin/main = Pages deployment of f9aa62a). Worker version 4244f9ec @100% is built from the same commit (candidate ~/work/r2l-candidates/osad-games-rc1, manifest 764231c2…).
 - Founder-operated surface check: PASS on production, 2026-12-09.
   - Phương: "approved, live mode works".
   - The approve round-trip (POST approve → data.json) and Live mode with the real "What Do Birds Eat?" pack were driven by Phương on felixbuilderhub.com.
-  - A real class is today; his report after it closes the task.
+  - Real class 2026-12-09: "class went fine, no freeze, sound worked".
 
 ## Paused task — R2L-HOMEWORK-V2-R1 (built and reviewed; launches inside Homework mode, R2L-OSAD-HOMEWORK-PATH)
 
@@ -239,7 +237,7 @@
 
 ## Acceptance criteria reconciliation
 
-- R2L-OSAD-GAMES (both lanes merged into local main 7bd15b9 on 2026-12-09; packs and release pending):
+- R2L-OSAD-GAMES (both lanes merged 2026-12-09; released the same day as Pages f9aa62a + Worker 4244f9ec; class 1 OK):
   - AC1: PASS. Every validator rule has a failing and a passing test (tests/osad-games-pack.test.mjs); made-up fixtures.
   - AC2: PASS. The list, detail, approve and asset contracts are tested. Buffet's probes confirmed:
     - approve can't change anything but quiz and fix;
@@ -251,7 +249,7 @@
   - AC5: PASS. The engine maths, plus fair hashed shuffles (addendum U-1: 3,000-seed test; Buffet's probe gave slots 25/25/25/25%, all-12-same 0%).
   - AC6: PASS. Real-Chrome e2e, 14/14: offline after Start, reload restore, sessionStorage throwing, NP 4/6 with surprises off.
   - AC7: PASS. The approval page tests include Hoàn tác restoring the loaded row after deletions (round-1 bug fixed).
-  - AC8: PASS on the local render (see Design self-verification). The deployed re-check is pending.
+  - AC8: PASS on the local render (see Design self-verification). On the deployed release, Phương used both screens in a real class with no problem (Elon has no production admin password).
   - AC9: PASS. No kid-facing or protected file in either lane. Full `npm test` on 7bd15b9: 4419 / 4415 pass / 0 fail / 4 skip.
   - AC10: PASS. Buffet's scripted corpus checks on both lanes found 0 sentence or item matches; no media committed.
   - Review history: lane S approved first time. Lane U was REJECTED in round 1 (the quiz answer order leaked: about 25% of games put all 12 answers in one slot; Hoàn tác used a draft index), fixed per addendum U-1, and approved in round 2.
