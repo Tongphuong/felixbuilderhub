@@ -1,0 +1,24 @@
+---
+// R2L-OSAD-GAMES lane U: "Game truyen" approval page. Full-page like the approved mock (own top bar, no site header/footer).
+// Basic-auth for /admin/* is enforced by the middleware.
+import '../../styles/osad-games-admin.css';
+---
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Game truyện | Felix Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="og-root"><p style="padding:2rem">Đang tải…</p></div>
+    <noscript><p style="padding:2rem">Trang này cần JavaScript. Vui lòng bật JavaScript rồi tải lại.</p></noscript>
+    <script>
+      import '../../scripts/osad-games-admin.ts';
+    </script>
+  </body>
+</html>

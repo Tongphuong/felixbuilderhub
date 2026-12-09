@@ -1,0 +1,24 @@
+---
+// R2L-OSAD-GAMES lane U: Live mode, full-screen for the class TV. By design there is NO site header, nav or footer here
+// (AGENTS.md rule 13: the approved picture defines the whole viewport). Basic-auth for /admin/* is enforced by the middleware.
+import '../../styles/osad-live.css';
+---
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Live class | Felix Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app"><div class="tv"><div class="center"><div class="card"><b>Đang tải…</b></div></div></div></div>
+    <noscript><p style="padding:2rem">Trang này cần JavaScript. Vui lòng bật JavaScript rồi tải lại.</p></noscript>
+    <script>
+      import '../../scripts/osad-live.ts';
+    </script>
+  </body>
+</html>
