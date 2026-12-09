@@ -140,7 +140,7 @@ test('AC7: delete is refused below 8 questions, and works above', async () => {
   assert.match(a.render(), new RegExp(`Cần giữ ít nhất ${MIN_QUIZ} câu hỏi`));
 });
 
-test('AC7: Hoàn tác puts the selected question back to the draft version', async () => {
+test('AC7: Hoàn tác puts the selected question back to its loaded version', async () => {
   const { a } = harness();
   await a.loadList(); await a.select('L1_Feb_05');
   a.selectQ(4);
@@ -154,15 +154,32 @@ test('AC7: Hoàn tác puts the selected question back to the draft version', asy
   assert.equal(a.st.quiz[3].q, 'Question 4?');
 });
 
-test('AC7: when an approved pack exists the base is the approved one, and Hoàn tác restores the DRAFT text', async () => {
-  const approved = mkPack(12, 'approved'); approved.extra.quiz[0].q = 'Approved wording?';
+test('AC7 (U-1): Hoàn tác restores the row as LOADED from the server (approved), never a draft looked up by index', async () => {
   const draft = mkPack(12);
+  const approved = mkPack(8, 'approved');
+  approved.extra.quiz = draft.extra.quiz.slice(4).map(x => ({ ...x, a: [...x.a] })); // approved = draft minus Q0-Q3
   const { a } = harness({ detail: { ok: true, key: 'L1_Feb_05', status: 'approved', approved, draft, checks: [] } });
   await a.loadList(); await a.select('L1_Feb_05');
-  assert.equal(a.st.quiz[0].q, 'Approved wording?');
+  assert.equal(a.st.quiz.length, 8);
   assert.equal(a.st.chip, 'Đã duyệt ✓');
-  a.selectQ(0); a.revert();
-  assert.equal(a.st.quiz[0].q, 'Question 0?');
+  const want = approved.extra.quiz[0];
+  a.selectQ(0); a.editQ(0, 'my edit'); a.editA(0, 0, 'my right'); a.editA(0, 3, 'my wrong');
+  a.st.quiz[0].s = 99;
+  a.revert();
+  assert.equal(a.st.quiz[0].q, want.q);
+  assert.deepEqual([...a.st.quiz[0].a], want.a);
+  assert.equal(a.st.quiz[0].s, want.s, 'the sentence index comes back too');
+  assert.notEqual(a.st.quiz[0].q, draft.extra.quiz[0].q, 'it is NOT the draft question at the same index');
+});
+
+test('AC7 (U-1): after deleting rows, Hoàn tác on a later row still restores that same row', async () => {
+  const { a } = harness({ detail: { ok: true, key: 'L1_Feb_05', status: 'draft', draft: mkPack(12), checks: [] } });
+  await a.loadList(); await a.select('L1_Feb_05');
+  a.selectQ(0); a.deleteQ(); a.selectQ(0); a.deleteQ();
+  a.selectQ(2); a.editQ(2, 'edited'); a.editA(2, 1, 'zzz'); a.revert();
+  assert.equal(a.st.quiz[2].q, 'Question 4?');
+  assert.deepEqual([...a.st.quiz[2].a], ['right 4', 'x4', 'y4', 'z4']);
+  assert.equal(a.st.quiz[2].s, 4 % 3);
 });
 
 test('AC7: clicking a sentence plays it from the 100% recording between its start and end', async () => {

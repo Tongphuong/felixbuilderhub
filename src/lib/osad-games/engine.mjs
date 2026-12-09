@@ -42,10 +42,29 @@ export const panelBackground = (p, np) => `${panelPosition(p, np)}% 50%`;
 
 // ---------- seeded shuffle (deterministic: the same seed always gives the same board) ----------
 
+// 32-bit integer mix (murmur3 finalizer). Every shuffle seed is HASHED from (base seed, purpose, index): never `seed + i`,
+// because neighbouring seeds fed to a simple generator give correlated shuffles (the answer slot leaked).
+export function mix32(x) {
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return (x ^ (x >>> 16)) >>> 0;
+}
+export function mixSeed(base, purpose = '', index = 0) {
+  let h = mix32((Math.trunc(Number(base) || 0) ^ 0x9e3779b9) >>> 0);
+  for (let i = 0; i < String(purpose).length; i++) h = mix32((h ^ String(purpose).charCodeAt(i)) + Math.imul(i + 1, 0x7f4a7c15));
+  return mix32((h ^ mix32((Math.trunc(Number(index) || 0) + 0x632be5ab) >>> 0)) >>> 0);
+}
+
+// mulberry32, started from a hashed seed so even raw consecutive seeds are unrelated.
 function rngFrom(seed) {
-  let s = Math.abs(Math.trunc(Number(seed) || 1)) % 2147483647;
-  if (s === 0) s = 1;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let s = mix32(Math.trunc(Number(seed) || 1));
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let z = s;
+    z = Math.imul(z ^ (z >>> 15), z | 1);
+    z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+    return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 export function shuffleSeeded(arr, seed) {
@@ -69,7 +88,7 @@ export function tileBoard(quizCount, { surprises = true, seed = 1 } = {}) {
   const tiles = [];
   for (let qi = 0; qi < quizCount; qi++) tiles.push({ kind: 'q', qi });
   if (surprises) for (const sp of SURPRISES) tiles.push({ kind: 'sp', sp });
-  return shuffleSeeded(tiles, seed).map((t, k) => ({ ...t, no: k + 1 }));
+  return shuffleSeeded(tiles, mixSeed(seed, 'tiles', 0)).map((t, k) => ({ ...t, no: k + 1 }));
 }
 
 export const nextTurn = (turn, teamCount) => (teamCount > 0 ? (turn + 1) % teamCount : 0);

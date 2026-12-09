@@ -3,7 +3,7 @@
 // Game rules are in src/lib/osad-games/engine.mjs, sound in audio.mjs. Everything after Start works with no network:
 // the pack JSON, both recordings (decoded) and the picture (a blob URL) are fully loaded before Start is enabled.
 import {
-  SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, answerOrder, tileBoard, nextTurn, applyAward,
+  SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, mixSeed, answerOrder, tileBoard, nextTurn, applyAward,
   applySurprise, surpriseNote, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, winnerTitle, missedList,
 } from '../lib/osad-games/engine.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
@@ -21,6 +21,7 @@ const ROUNDS = [
   { icon: '📖', title: 'Retell relay', vi: 'Nhìn tranh, kể lại bằng lời của con' },
 ];
 const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+const MSG_PACK = 'Không tải được gói game của truyện này. Bấm Thử lại.';
 const MSG_LOAD = 'Không tải được tiếng của truyện. Bấm Thử lại.';
 
 const app = document.getElementById('app') as HTMLElement;
@@ -185,7 +186,7 @@ async function loadStory(key: string) {
   try {
     const d = await fetchJson(`${API}/${encodeURIComponent(key)}`);
     const pack = d.approved;
-    if (!pack || !Array.isArray(pack.sentences) || !pack.extra) throw new Error('not_approved');
+    if (!pack || !Array.isArray(pack.sentences) || !pack.extra) throw new Error('bad_pack');
     step();
     const get = async (name: string) => {
       const r = await fetch(`${API}/${encodeURIComponent(key)}/asset/${name}`, { credentials: 'same-origin' });
@@ -208,7 +209,8 @@ async function loadStory(key: string) {
   } catch (e) {
     if (token !== SU.token) return;
     SU.load = { state: 'error', step: 0, total: 4 };
-    SU.error = (e as Error).message === 'no_audio' ? 'Trình duyệt này không phát được tiếng. Hãy mở bằng Chrome.' : MSG_LOAD;
+    const em = (e as Error).message;
+    SU.error = em === 'no_audio' ? 'Trình duyệt này không phát được tiếng. Hãy mở bằng Chrome.' : em === 'bad_pack' ? MSG_PACK : MSG_LOAD;
   }
   if (G) afterResumeLoad(); else render();
 }
@@ -236,7 +238,7 @@ function enterRound(r: number) {
   G.round = r;
   if (r === 1) { G.r1 = { si: 0, state: 'pause' }; render(); T.timer = setTimeout(() => r1Play(0), 400); }
   else if (r === 2) {
-    G.r2 = { queue: shuffleSeeded(T.units.map((_: any, i: number) => i), G.seed + 2), k: 0, awarded: -1, revealed: false };
+    G.r2 = { queue: shuffleSeeded(T.units.map((_: any, i: number) => i), mixSeed(G.seed, 'r2queue', 0)), k: 0, awarded: -1, revealed: false };
     render(); T.timer = setTimeout(r2Play, 600);
   } else if (r === 3) { G.r3 = { open: null, phase: '', showAns: false, tried: [], retry: -1, note: '' }; render(); }
   else if (r === 4) { G.r4 = { set: 0, models: [fixModel(T.pack.sentences, T.pack.extra.fix[0]), null], si: 0, started: false, stopped: false, reading: false, finished: false, team: -1, wrong: [], msg: '' }; render(); T.timer = setTimeout(() => r4Read(0), 700); }
@@ -283,7 +285,7 @@ function r1Play(si: number) {
 
 // ---------- round 2: Which picture? ----------
 const r2Unit = () => T.units[G.r2.queue[G.r2.k]];
-const r2Panels = () => shuffleSeeded(Array.from({ length: T.np }, (_, i) => i), G.seed * 31 + G.r2.k);
+const r2Panels = () => shuffleSeeded(Array.from({ length: T.np }, (_, i) => i), mixSeed(G.seed, 'r2panels', G.r2.k));
 function r2Html() {
   const R = G.r2, u = r2Unit(), panels = r2Panels(), total = R.queue.length;
   const tiles = panels.map((p: number, i: number) => panelTile(p, i + 1, R.revealed ? (p === u.si ? 'right' : 'faded') : '')).join('');
@@ -323,7 +325,7 @@ function r3Overlay(tile: any) {
     return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${inf.en}</b><span>${inf.vi}</span></div><span class="grow"></span>${turnChip}</div>${body}</div>`;
   }
   const q = quiz()[tile.qi];
-  const order = answerOrder(q.a, G.seed + tile.qi);
+  const order = answerOrder(q.a, mixSeed(G.seed, 'answers', tile.qi));
   const answers = order.map((a: any, i: number) => `<div class="a${R.showAns && a.correct ? ' right' : ''}"><b>${'ABCD'[i]}</b>${esc(a.text)}</div>`).join('');
   const head = `<div class="qhead"><span class="qno">${tile.no}</span><span class="qtxt">${esc(q.q)}</span>${turnChip}</div><div class="ans">${answers}</div>`;
   const common = `<button class="btn" data-act="r3-play">🔊 Play the sentence</button><button class="btn" data-act="r3-show">👁 ${R.showAns ? 'Hide answer' : 'Show answer'}</button>`;
@@ -418,7 +420,7 @@ function r4Html() {
   } else if (errIdx < 0) {
     box = `<div class="msg good" role="status">Câu này không còn chữ sai · Nothing wrong here</div><div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
   } else {
-    const e = m.errs[errIdx], opts = shuffleSeeded(e.opts, G.seed + errIdx * 13 + R.set);
+    const e = m.errs[errIdx], opts = shuffleSeeded(e.opts, mixSeed(G.seed, 'fixopts' + R.set, errIdx));
     box = `<div class="label">Which team stopped first? · Đội nào hô trước?</div><div class="teams2">${teamBtns('team', [], R.team)}</div>
       <div class="label">The right word is… · Chữ đúng là…</div><div class="opts4">${opts.map((o: string) => `<button class="o${R.wrong.includes(o) ? ' wrong' : ''}" data-act="r4-opt" data-o="${esc(o)}"${R.wrong.includes(o) ? ' disabled' : ''}>${esc(o)}</button>`).join('')}</div>
       ${R.msg ? `<div class="msg" role="alert">${esc(R.msg)}</div>` : ''}<div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
@@ -528,6 +530,14 @@ function r6Hint() {
 }
 
 // ---------- end ----------
+// Underline the missed word with a whole-word match on the UNESCAPED text, then escape each piece.
+function underline(text: string, word: string) {
+  const re = new RegExp(`(^|[^A-Za-z'])(${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z'])`, 'i');
+  const m = re.exec(text);
+  if (!m) return esc(text);
+  const i = m.index + m[1].length;
+  return esc(text.slice(0, i)) + '<u>' + esc(m[2]) + '</u>' + esc(text.slice(i + m[2].length));
+}
 function renderEnd() {
   const rows = podium(G.scores, G.names);
   const order = rows.length > 1 ? [rows[1], rows[0], ...rows.slice(2)] : rows;
@@ -535,7 +545,7 @@ function renderEnd() {
   const pod = order.map(r => `<div class="col">${r.place === 1 ? '<span class="crown">👑</span>' : ''}<div class="step t${r.team + 1}" style="height:${(H[r.place] || 115) / 16}rem"><b>${r.place}</b><span>${esc(r.name)}</span><span class="pts">${r.score}</span></div></div>`).join('');
   const list = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: G.r4 ? G.r4.models : [], sentences: T.pack.sentences });
   const miss = list.length ? list.map((m: any) => {
-    const txt = m.kind === 'fix' ? `“${esc(m.text).replace(new RegExp(esc(m.word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), x => `<u>${x}</u>`)}”` : esc(m.text);
+    const txt = m.kind === 'fix' ? `“${underline(m.text, m.word)}”` : esc(m.text);
     return `<div class="miss"><b>✗ ${m.n} team${m.n > 1 ? 's' : ''}</b><div>${txt}<small>${esc(m.note)}</small></div></div>`;
   }).join('') : '<div class="miss none"><div>Cả lớp trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = [['8%', '12%', 't1', 20], ['22%', '6%', 't4', -30], ['38%', '16%', 't3', 50], ['52%', '5%', '', -10], ['30%', '28%', 't2', 70]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('');

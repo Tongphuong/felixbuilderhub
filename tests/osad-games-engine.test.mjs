@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SURPRISES, buildUnits, unitIndexOf, panelCount, panelPosition, panelBackground, shuffleSeeded, answerOrder, tileBoard, nextTurn,
-  applyAward, applySurprise, surpriseNote, fixTokens, fixModel, fixDisplayText, fixRender, fixMarkFound, fixErrIn, fixMissed, echoGap,
+  applyAward, mixSeed, mix32, applySurprise, surpriseNote, fixTokens, fixModel, fixDisplayText, fixRender, fixMarkFound, fixErrIn, fixMissed, echoGap,
   podium, winnerTitle, missedList,
 } from '../src/lib/osad-games/engine.mjs';
 import { createAudio } from '../src/lib/osad-games/audio.mjs';
@@ -244,4 +244,49 @@ test('audio: onended fires onTime(-1) and done once; a stopped sound never calls
 test('audio: a missing Web Audio throws a clear error instead of hanging', async () => {
   const a = createAudio({ win: {} });
   await assert.rejects(() => a.unlock(), /no_audio/);
+});
+
+test('U-1: shuffles are fair: answer slots near-uniform, no repeat bias, no all-12-in-one-slot games', () => {
+  const GAMES = 3000, Q = 12;
+  const slots = [0, 0, 0, 0]; let same = 0, pairs = 0, allSame = 0;
+  for (let g = 0; g < GAMES; g++) {
+    const base = 1000 + g * 7 + (g % 3); // includes consecutive-ish seeds, like Date.now() % 900000 would give
+    let prev = -1, firstSlot = -1, constant = true;
+    for (let q = 0; q < Q; q++) {
+      const slot = answerOrder(['c', 'a', 'b', 'd'], mixSeed(base, 'answers', q)).findIndex(x => x.correct);
+      slots[slot]++;
+      if (prev >= 0) { pairs++; if (slot === prev) same++; }
+      if (firstSlot < 0) firstSlot = slot; else if (slot !== firstSlot) constant = false;
+      prev = slot;
+    }
+    if (constant) allSame++;
+  }
+  slots.forEach(n => { const r = n / (GAMES * Q); assert.ok(r > 0.2 && r < 0.3, `slot share ${r}`); });
+  const rep = same / pairs;
+  assert.ok(rep > 0.2 && rep < 0.3, `consecutive same-slot ${rep}`);
+  assert.ok(allSame / GAMES <= 0.005, `all-12-same ${allSame}`);
+  assert.equal(answerOrder(['c', 'a', 'b', 'd'], mixSeed(1000, 'answers', 0)).findIndex(x => x.correct) >= 0, true);
+});
+
+test('U-1: mixSeed is deterministic, depends on every part, and raw consecutive seeds shuffle unrelatedly', () => {
+  assert.equal(mixSeed(5, 'x', 1), mixSeed(5, 'x', 1));
+  assert.notEqual(mixSeed(5, 'x', 1), mixSeed(5, 'x', 2));
+  assert.notEqual(mixSeed(5, 'x', 1), mixSeed(5, 'y', 1));
+  assert.notEqual(mixSeed(5, 'x', 1), mixSeed(6, 'x', 1));
+  assert.ok(mix32(1) !== 1 && Number.isInteger(mix32(1)));
+  let sameFirst = 0;
+  for (let s = 1; s <= 2000; s++) if (shuffleSeeded([0, 1, 2, 3], s)[0] === shuffleSeeded([0, 1, 2, 3], s + 1)[0]) sameFirst++;
+  assert.ok(sameFirst / 2000 > 0.2 && sameFirst / 2000 < 0.3, 'even `seed + 1` is no longer correlated');
+});
+
+test('U-1: boards with 4 and 6 panels, and with surprises off, stay consistent', () => {
+  for (const np of [4, 6]) {
+    const sents = Array.from({ length: np * 2 }, (_, i) => mk(`Sentence number ${i}.`, Math.floor(i / 2), i * 2, i * 2 + 1));
+    assert.equal(panelCount(sents), np);
+    assert.equal(panelPosition(np - 1, np), 100);
+    assert.equal(buildUnits(sents).length, np * 2);
+  }
+  const off = tileBoard(12, { surprises: false, seed: 31 });
+  assert.equal(off.length, 12);
+  assert.deepEqual(off.map(t => t.qi).sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i));
 });

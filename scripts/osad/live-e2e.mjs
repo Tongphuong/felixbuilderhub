@@ -26,17 +26,22 @@ const SENT = [
   ['He drinks water and plays with a yellow frog.', 2], ['Then he finds a big orange pumpkin.', 2], ['The pumpkin is as round as the sun.', 3],
   ['Pip rolls it home with his nose.', 3], ['“What a strong fox!”', 4], ['says Mama Fox.', 4],
 ];
-const sentences = SENT.map(([text, si], i) => {
-  const s = i * 1.5, e = s + 1.2, w = text.split(' '), h = Math.ceil(w.length / 2);
-  return {
-    text, who: 'narrator', si, s, e,
-    words: w.map((x, k) => [x, +(s + (k * 1.2) / w.length).toFixed(2), +(s + ((k + 1) * 1.2) / w.length).toFixed(2)]),
-    chunks: [{ text: w.slice(0, h).join(' '), s, e: +(s + (h * 1.2) / w.length).toFixed(2) }, { text: w.slice(h).join(' '), s: +(s + (h * 1.2) / w.length).toFixed(2), e }],
-  };
-});
+const EXTRA = [['The sun goes down.', 0], ['Pip yawns and smiles.', 0], ['Good night, little fox.', 0]];
+function makeSentences(np) {
+  const base = np === 5 ? SENT : np === 4 ? SENT.slice(0, 8).map(([x], i) => [x, Math.floor(i / 2)]) : [...SENT.map(([x], i) => [x, Math.floor(i / 2)]), ...EXTRA].slice(0, 12).map(([x], i) => [x, Math.floor(i / 2)]);
+  return base.map(([text, si], i) => {
+    const s = i * 1.5, e = s + 1.2, w = text.split(' '), h = Math.ceil(w.length / 2);
+    return {
+      text, who: 'narrator', si, s, e,
+      words: w.map((x, k) => [x, +(s + (k * 1.2) / w.length).toFixed(2), +(s + ((k + 1) * 1.2) / w.length).toFixed(2)]),
+      chunks: [{ text: w.slice(0, h).join(' '), s, e: +(s + (h * 1.2) / w.length).toFixed(2) }, { text: w.slice(h).join(' '), s: +(s + (h * 1.2) / w.length).toFixed(2), e }],
+    };
+  });
+}
+let sentences = makeSentences(5);
 const quizText = ['What colour is Pip?', 'Where does Pip live?', 'Where does Pip run every morning?', 'What does Pip play with?', 'What does Pip find?', 'What is the pumpkin like?',
   'How does Pip bring it home?', 'Who says Pip is strong?', 'Which animal is Pip?', 'Which colour is NOT in the story?', 'Why is the pumpkin like the sun?', 'What is the forest like?'];
-const pack = {
+let pack = {
   schema_version: 1, key: 'L1_Feb_04', title: 'Pip the Fox', level: 1, month: 'Feb', num: 4, slow: 0.85, sentences, status: 'approved', source: 'imported',
   extra: {
     quiz: quizText.map((q, i) => ({ q, a: [`right ${i}`, `wrong a${i}`, `wrong b${i}`, `wrong c${i}`], s: i % sentences.length })),
@@ -46,6 +51,7 @@ const pack = {
     ],
   },
 };
+function setNp(np) { sentences = makeSentences(np); pack.sentences = sentences; pack.extra.quiz.forEach((q, i) => { q.s = i % sentences.length; }); }
 const stories = [
   { key: 'L1_Feb_04', title: 'Pip the Fox', level: 1, month: 'Feb', num: 4, status: 'approved', approved_at: '2026-12-09T08:00:00Z' },
   { key: 'L1_Feb_05', title: 'The Brave Pumpkin', level: 1, month: 'Feb', num: 5, status: 'draft' },
@@ -57,7 +63,7 @@ const classes = [{ id: 'c1', name: 'Level 1 · Tối thứ 2', students: [{ code
 
 function makeAssets() {
   const f = n => path.join(tmp, n), ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
-  ff('-f', 'lavfi', '-i', 'sine=frequency=330:duration=14', '-ac', '1', '-ar', '44100', '-b:a', '64k', f('a100.mp3'));
+  ff('-f', 'lavfi', '-i', 'sine=frequency=330:duration=20', '-ac', '1', '-ar', '44100', '-b:a', '64k', f('a100.mp3'));
   ff('-i', f('a100.mp3'), '-filter:a', 'atempo=0.85', '-ac', '1', f('a85.mp3'));
   const colours = ['0xe8554e', '0xf5a623', '0x7ed321', '0x4a90e2', '0x9b59b6'];
   ff(...colours.flatMap(c => ['-f', 'lavfi', '-i', `color=c=${c}:s=320x900:d=1`]), '-filter_complex', 'hstack=inputs=5', '-frames:v', '1', '-q:v', '5', f('pic.jpg'));
@@ -296,6 +302,49 @@ async function ac6(browser, assets, base) {
   return out;
 }
 
+
+// ---------- NP 4 / NP 6, surprises OFF x reload ----------
+async function variants(browser, assets, base) {
+  for (const np of [4, 6]) {
+    setNp(np);
+    const { context, page, errors } = await newPage(browser, assets, base);
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'opt', '[data-o="surprises"]');
+    await click(page, 'start');
+    await page.waitForFunction(() => window.__state().round === 1);
+    await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 2);
+    assert.equal(await page.locator('.tile2').count(), np, `round 2 shows ${np} numbered pictures`);
+    await page.keyboard.press('1');
+    await click(page, 'next-round');
+    await page.waitForSelector('.board');
+    assert.equal(await page.locator('.tile').count(), 12, 'surprises OFF: 12 tiles, no surprise');
+    await page.locator('.tile[data-act="tile"]').first().click();
+    await page.keyboard.press('r');
+    await page.locator('.tile[data-act="tile"]').first().click(); // left open on purpose
+    const before = await st(page);
+    await page.reload();
+    await page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+    await click(page, 'resume');
+    await page.waitForSelector('.qtxt');
+    assert.deepEqual(await st(page), before, `NP ${np}, surprises off: state identical after reload`);
+    assert.equal(await page.locator('.tile').count(), 12);
+    await page.keyboard.press('r'); await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 4);
+    await click(page, 'next-round'); await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 6);
+    assert.equal(await page.locator('.prog i').count(), np, `round 6 has ${np} pictures`);
+    for (let i = 0; i < np; i++) await page.keyboard.press('r');
+    await click(page, 'next-round');
+    await page.waitForSelector('.stage.end');
+    assert.deepEqual(errors, [], 'no page errors');
+    console.log(`PASS NP=${np} story, surprises OFF, reload mid-round: rounds 2 and 6 and the end screen work`);
+    await context.close();
+  }
+  setNp(5);
+}
+
 // ---------- AC8 screenshots ----------
 async function shots(browser, assets, base, dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -345,14 +394,33 @@ async function shots(browser, assets, base, dir) {
   console.log('Screenshots:\n' + names.map(n => '  ' + path.join(dir, n)).join('\n'));
 }
 
+
+async function npShots(browser, assets, base, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const np of [4, 6]) {
+    setNp(np);
+    const { context, page } = await newPage(browser, assets, base);
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    await click(page, 'next-round'); await page.waitForSelector('.tile2'); await sleep(300);
+    await page.screenshot({ path: path.join(dir, `live-r2-np${np}-1280x720.png`) });
+    await click(page, 'next-round'); await click(page, 'next-round'); await click(page, 'next-round'); await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 6); await sleep(300);
+    await page.screenshot({ path: path.join(dir, `live-r6-np${np}-1280x720.png`) });
+    await context.close();
+  }
+  setNp(5);
+}
+
 // ---------- main ----------
 if (!fs.existsSync(path.join(DIST, 'admin/live/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const assets = makeAssets();
 const { srv, base } = await serveDist();
 const browser = await launch();
 try {
-  if (shotsDir) await shots(browser, assets, base, shotsDir);
-  else { const r = await ac6(browser, assets, base); console.log(`\nAC6 e2e: ${r.length} checks passed`); }
+  if (shotsDir) { await shots(browser, assets, base, shotsDir); await npShots(browser, assets, base, shotsDir); }
+  else { const r = await ac6(browser, assets, base); await variants(browser, assets, base); console.log(`\nAC6 e2e: ${r.length + 2} checks passed`); }
 } catch (e) {
   console.error('FAIL', e);
   process.exitCode = 1;

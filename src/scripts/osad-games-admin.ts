@@ -62,11 +62,10 @@ export function createAdmin(deps: { fetch: (u: string, i?: any) => Promise<any>;
     st.general = [];
     const i = st.selQ;
     if (i < 0) { st.general = ['Bấm vào một câu hỏi trước, rồi bấm Hoàn tác.']; return; }
-    const src = st.quiz[i].src;
-    const d = st.draft && st.draft.extra && st.draft.extra.quiz && st.draft.extra.quiz[src];
-    const from = d || (st.orig.quiz.find((x: any) => x.src === src));
+    // Undo my unsaved edits: back to the row as LOADED FROM THE SERVER (approved if approved, else draft). Never a draft lookup by index.
+    const from = st.orig.quiz.find((x: any) => x.src === st.quiz[i].src);
     if (!from) return;
-    st.quiz[i].q = from.q; st.quiz[i].a = [...from.a];
+    st.quiz[i].q = from.q; st.quiz[i].a = [...from.a]; st.quiz[i].s = from.s;
     delete st.errors['quiz.' + i];
   }
 
