@@ -23,6 +23,108 @@
 
 ## Current task
 
+- Task ID: R2L-OSAD-HOMEWORK-PATH (One Story a Day Homework mode: the kid's weekly story path at home. Its 5 stations are Which picture?, Boss Battle, Fix the Story from memory, Say it like the book, and the R1 video. It adds bonus games, Bài nợ, the listen meter, 💎 once per game per story, a class board and a weekly assign window. Step 2 of the 2026-12-09 plan; it absorbs the paused R1)
+- Status: active
+- Status notes:
+  - Pictures APPROVED 2026-12-09 ("all OK, go ahead"): `_ops/outbox/osad-homework/` (8 screens).
+  - Spec: `_ops/specs/SPEC_R2L_OSAD_HOMEWORK_PATH.md`. §4 holds the contracts, §6 the lanes, §7 AC1–AC12, §9 the tradeoff watch.
+  - Phương's answers (2026-12-09):
+    - the listening goal is 20 a week for L1 and 10 for L2 (10 per story);
+    - the kid sees at most the 2 latest Bài nợ;
+    - games pay only while the week is open;
+    - with unapproved questions, the kid gets the video and listening only.
+- Owner: Elon (spec, pictures, integration, release). Builders: Mark (lane S, server) and Steve (lane UA kid screens, lane UB admin screens; two separate worktrees, disjoint files). Reviewer: Buffet.
+- Source: the approved plan (`~/.claude/plans/sorted-petting-wreath-of-4651fa2e-6d1a-4145-9077-d72a19630b68.md`, Step 2); Phương's `story_games.html` (reference, outside the repo, no book content).
+- Lane:
+  - Mark (lane S): worktree `.claude/worktrees/mark-osad-hp`, branch claude-bg/mark-osad-hp.
+  - Steve (lane UA): worktree `.claude/worktrees/steve-osad-hp-kid`, branch claude-bg/steve-osad-hp-kid.
+  - Steve (lane UB): worktree `.claude/worktrees/steve-osad-hp-admin`, branch claude-bg/steve-osad-hp-admin.
+  - All three are cut from local main via `company dispatch register … --create`. The UI lanes code against spec §4 with stubs. Integration order: S, then UA, then UB.
+  - Why three in parallel: the files are disjoint and the contracts are fixed in the spec. UA, the game port, is the largest piece, and the admin screens don't wait on it.
+- Starting commit: local main 57d5697 (origin/main f9aa62a = live Pages; +2 non-source CONTROL commits).
+- Files owned: exactly as spec §6.
+  - Mark (lane S):
+    - New:
+      - functions/lib/read2lead/osad-homework-play.mjs;
+      - functions/api/read2lead-homework-week.js, read2lead-homework-pack.js, read2lead-homework-asset.js, read2lead-homework-play.js;
+      - functions/api/admin/classes/[id]/osad-week.js, osad-board.js;
+      - tests/read2lead-osad-homework-path.test.mjs, tests/read2lead-osad-homework-play.test.mjs, tests/admin-osad-week-board.test.mjs.
+    - Edit:
+      - functions/lib/read2lead/osad-homework.mjs;
+      - functions/api/read2lead-osad-video.js, read2lead-homework-submit.js, read2lead-progress.js, read2lead-homework-log.js, _homework.js (export only);
+      - functions/lib/read2lead/account-routes.mjs, account-service.mjs;
+      - functions/api/admin/osad-games/[key]/asset/[name].js;
+      - scripts/osad/prep-osad-games.mjs;
+      - schemas/SCHEMA.md;
+      - the existing tests tied to these.
+  - Steve (lane UA):
+    - New:
+      - src/lib/osad-games/solo.mjs;
+      - src/scripts/osad-homework-games.ts, src/scripts/osad-homework-say.ts;
+      - src/styles/osad-homework.css;
+      - tests/osad-homework-solo.test.mjs, tests/osad-homework-ui.test.mjs;
+      - scripts/osad/homework-e2e.mjs.
+    - Edit:
+      - src/pages/read2lead/homework.astro, src/scripts/read2lead-homework.ts;
+      - src/components/Read2LeadChildHome.astro, src/scripts/read2lead-child-home.ts;
+      - the UI tests asserting homework_today;
+      - additive exports only in src/lib/osad-games/engine.mjs and audio.mjs.
+  - Steve (lane UB):
+    - New: src/pages/admin/osad-board.astro, src/scripts/osad-board.ts, src/lib/osad-board-view.mjs, src/styles/osad-board.css, tests/osad-board-ui.test.mjs.
+    - Edit: src/pages/admin/classes.astro (spec §5.2 only); tests/admin-classes.test.mjs if needed.
+- Acceptance criteria: AC1–AC12 in spec §7.
+  - AC1: week model.
+  - AC2: Bài nợ.
+  - AC3: pay once / week window (cross product, real progress state).
+  - AC4: kid pack and assets (data.json only).
+  - AC5: osad-week.
+  - AC6: board.
+  - AC7: surfaces (progress, log, celebration, parent).
+  - AC8: kid UI with no dead ends (mic denied, game not ready, load failure).
+  - AC9: games (template star rules, fair shuffles, e2e every game on NP=5 and NP≠5).
+  - AC10: screens vs the approved pictures.
+  - AC11: no protected or Live change, no book content, full npm test green.
+  - AC12: S-2 follow-ups 1–3.
+- Stop condition:
+  - Per lane: a committed branch, targeted tests green, and one report.
+  - No push, merge, deploy or R2/KV write by workers.
+  - Stop and ask if:
+    - a protected file would need to change;
+    - Live mode behaviour would change;
+    - the account gateway can't host a route as specified;
+    - book content would be needed in the repo.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: USD 0 new.
+  - Station 4 uses the browser's own speech recognition: no Whisper, no audio upload.
+  - No new service.
+  - A few KV writes per game event.
+- Reuse survey:
+  - Wayground / Quizizz homework mode (self-paced quizzes, power-ups): rejected. The book's voice and pictures would go to a third party, kids would need separate accounts and would leave their link, and there is no tie to 💎 or the filmed retell.
+  - Blooket homework mode: rejected for the same reasons, and its game modes don't use the story audio.
+  - H5P (open-source interactive content): rejected. It needs a separate host (WordPress, Moodle or Lumi), with no link to kid codes or 💎.
+  - Web Speech API (built into Chrome/Safari) for station 4: adopted. It is free, on-device, and already wrapped by src/lib/shadowing-speech.mjs.
+  - Google Classroom / Seesaw for the class board: rejected (see R1's survey: accounts, paid seats, no 💎).
+  - Verdict: reuse Phương's own story_games.html (the solo games), our R1 video flow and records, and the Live-mode engine.
+- Tradeoff watch:
+  - 1) **Game 💎 crowd out his marks.** Signal: game pay exceeds his video marks. Query: per week, the sum of games `paid` for the week's stories vs the sum of video `mark.diamonds` (board data), read by Elon each Monday for the first 4 weeks. Threshold: the class's game 💎 more than 2× his video 💎 for 2 weeks running → tell Phương.
+  - 2) **On-device speech is weak on kids' voices.** Signal: station 4 is mostly skipped. Query: `games[story].say.tap` vs the sentence count. Threshold: over half of the kids skip at least half the sentences for 2 weeks → review station 4.
+  - 3) **Too little listening.** Signal: low listen counts. Query: the board's 🎧 column (median per class per week). Threshold: median under 5 for 2 weeks → tell Phương.
+  - 4) **Ghost Words word timing** (difflib not ported). Signal: the highlight is visibly off a word. Query: Steve's e2e PNGs on the 3 real packs, plus Phương's reports. Threshold: any visible miss on a real pack → port the alignment.
+- Runtime bindings/secrets: no new env.X. Uses R2L_MEDIA (confirmed in Production AND Preview on 2026-12-04) and READ2LEAD_CODES (the same).
+- State inventory:
+  - Kid: {no class / week with 1 or 2 stories / no stories this week} × {Bài nợ 0 / 1 / 2 / 3+} × {pack approved / draft only / none} × {station locked / open / tried / passed} × {week open / closed} × {mic ok / denied / unsupported} × {network ok / load fails} × {localStorage ok / throws} × 390 / 768 / 1024 × {December night / daytime}.
+  - Admin: {week with 1 / 2 stories / none} × {past / current / next week} × {story with / without submissions on re-save} × 1280.
+- Operational reality:
+  - Games exist only for stories with an approved pack. Only 3 packs exist today (L1_Jan_29 approved; L1_Jan_28 and L1_Feb_04 drafts).
+  - Each future homework story needs a prep run (an LLM draft, his OK for upload) and his approval, or kids get the video and listening only.
+  - The release is Pages + Worker from the same commit, on his "Deploy to production" (base ~/work/r2l-candidates/osad-games-rc1). It also switches on R1's video flow.
+  - Rollback: Worker 4244f9ec + Pages f9aa62a.
+- Design self-verification: pending. Rendered builds vs `_ops/outbox/osad-homework/shots/` at 390 / 768 / 1024 (kid) and 1280 (admin), in `_ops/outbox/osad-homework/built/`.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending. Phương assigns a real week on /admin/osad-board, and the QA kid code plays and films (spec §8.3).
+
+## Previous task — R2L-OSAD-GAMES (complete)
+
 - Task ID: R2L-OSAD-GAMES (One Story a Day story games. Step 0: story game packs, prepared on this PC and approved by Phương in admin. Step 1: Live mode, a team game on the class TV behind the admin password. Step 2, Homework mode, is task R2L-OSAD-HOMEWORK-PATH: planned alongside, built after Live mode is in use)
 - Status: complete
 - Status notes:
@@ -236,6 +338,10 @@
 - Founder-operated surface check: N/A — no founder-operated surface touched.
 
 ## Acceptance criteria reconciliation
+
+- R2L-OSAD-HOMEWORK-PATH: pending (AC1–AC12 in spec §7; filled in at completion).
+
+## Previous acceptance reconciliation — R2L-OSAD-GAMES
 
 - R2L-OSAD-GAMES (both lanes merged 2026-12-09; released the same day as Pages f9aa62a + Worker 4244f9ec; class 1 OK):
   - AC1: PASS. Every validator rule has a failing and a passing test (tests/osad-games-pack.test.mjs); made-up fixtures.
