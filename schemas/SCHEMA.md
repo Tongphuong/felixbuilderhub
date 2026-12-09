@@ -116,3 +116,44 @@ Pack JSON (the same shape for draft and approved):
 - Sentence `si` is the panel index; panel count `NP = max(si) + 1` (2 to 8, normally 5).
 - `quiz[].a[0]` is the correct answer and `fix[][].opts[0] === word`; screens shuffle for display.
 - Assets are served to the admin only while `draft.json` OR `data.json` exists. The validator is `validateGamePack` in `functions/lib/read2lead/osad-games.mjs`.
+
+## One Story a Day homework path (account store, R2L-OSAD-HOMEWORK-PATH)
+
+Kid and class state lives in the account store (never in git). Nothing here holds book text.
+
+### Class assignment history `osad_assign:{CLASS_ID}`
+
+`{ schema_version: 1, assignments: [ { task_id, story_key, mode: 'dub'|'retell', assigned_at, week_start?, due_date?, codes: [CODE] } ] }`
+
+- New writes (`POST /api/admin/classes/{id}/osad-week`) always set `week_start` (a Monday, `YYYY-MM-DD`, Vietnam time) and `due_date` (that Sunday).
+- A legacy entry (written by `homework.js`, no `week_start`) takes the Vietnam Monday of `assigned_at`, `due_date = week_start + 6`; its old `due_date` is ignored for the window.
+- This history is the ONLY source of a kid's stories. `codeData.homework.tasks` is no longer read for One Story a Day.
+- A kid's entries are those whose `codes` include the kid (`kidAssignments`), newest week first.
+
+### Kid record `osad_hw:{CODE}` (additions to `submissions`)
+
+```
+games:  { [story_key]: { [game]: { best: 0..3, plays, paid: 0|10|15, first_at, last_at, tap? } } }
+missed: { [story_key]: [item ids] }             // union over plays, at most 30 per story
+listens:{ [week_start]: { [story_key]: n } }    // the newest 12 weeks
+listen_last: { [story_key]: ISO }               // 20-second guard
+day:    { date: 'YYYY-MM-DD', n }               // daily event counter (VN date), cap 400
+```
+
+- Game ids: stations `pic`, `boss`, `fix_mem`, `say`; bonus `rain`, `train`, `ghost`, `order`, `boss_hard`.
+- Item ids match `^(quiz\.\d{1,2}|fix\.[01]\.\d{1,2})$`.
+- Diamonds are paid only for `pic`, `boss`, `fix_mem`, only while the task's week is open, to `[0,0,10,15][best]`, keyed by `story_key` (a story assigned again never pays twice). `say` and the bonus games give stars only.
+- `saveOsadRecord` keeps every extra field a caller leaves out (grading saves only `submissions`).
+
+### Routes
+
+| Route | Notes |
+|---|---|
+| `GET /api/read2lead-homework-week?code=[&task=]` | `homework_week` view plus `pack:{ready, audio}` per story (one R2 `list` each) |
+| `GET /api/read2lead-homework-pack?code=&task=` | approved `data.json` only, never `draft.json` |
+| `GET /api/read2lead-homework-asset?code=&task=&name=` | `a100.mp3` / `a85.mp3` / `pic.jpg`, Range stream; draft-only packs serve assets |
+| `POST /api/read2lead-homework-play` | listen or finished game; record save and `rewardStudent` share one transaction |
+| `GET/POST /api/admin/classes/{id}/osad-week` | read / upsert one week |
+| `GET /api/admin/classes/{id}/osad-board` | class board for a week |
+
+`GET /api/read2lead-progress` returns `homework_week` (null without a class) and no longer returns `homework_today`.

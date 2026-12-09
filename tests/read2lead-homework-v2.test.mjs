@@ -10,7 +10,7 @@ import { buildHomeworkRecord } from '../functions/api/_homework.js';
 import {
   OSAD_CATALOGUE_KEY,
   homeworkLogFor,
-  homeworkTodayFor,
+  homeworkWeekFor,
   loadHomeworkAccount,
   loadOsadAssignments,
   recordOsadAssignments,
@@ -77,9 +77,17 @@ const T2 = 'ov_week2bbbb';
 const task = (id, story_key = 'L1_Apr_01') => ({ id, type: 'osad_video', story_key, mode: 'retell' });
 const hw = (tasks) => buildHomeworkRecord({ tasks, note_vi: '', photo: null }, null);
 
-function world() {
+// R2L-OSAD-HOMEWORK-PATH: a kid's stories come only from the class assignment history. `seed` pre-loads T1 as a
+// LEGACY entry (no week_start; assigned Tue 2026-12-01 VN, so its week is 30 Nov .. 6 Dec); the tests that save
+// weeks through homework.js start from an empty history instead.
+function world({ seed = true } = {}) {
   const bucket = fakeR2();
+  const entry = (codes) => ({ task_id: T1, story_key: 'L1_Apr_01', mode: 'retell', assigned_at: '2026-12-01T03:00:00.000Z', codes });
   const kv = memoryKv({
+    ...(seed ? {
+      'osad_assign:class-a': { schema_version: 1, assignments: [entry([CODE_A, CODE_A2])] },
+      'osad_assign:class-b': { schema_version: 1, assignments: [entry([CODE_B])] },
+    } : {}),
     'admin:classes:v1': { classes: [
       { id: 'class-a', name: 'Class A', student_codes: [CODE_A, CODE_A2] },
       { id: 'class-b', name: 'Class B', student_codes: [CODE_B] },
@@ -113,8 +121,10 @@ async function saveWeek(env, classId, tasks, codes, now) {
   return { res, body: await res.json() };
 }
 const diamondsOf = async (env, code) => (await loadProgressState(env, code, await env.READ2LEAD_CODES.get(code, { type: 'json' }))).diamonds;
-const getLog = async (env, code) => {
-  const res = await homeworkLog({ request: { url: `https://x.test/api/read2lead-homework-log?code=${code}`, headers: new Headers() }, env });
+const DEC3 = at('2026-12-03T03:00:00Z'); // inside the week of Mon 30 Nov (the T1 week)
+const DEC9 = at('2026-12-09T03:00:00Z'); // the week after
+const getLog = async (env, code, now = DEC9) => {
+  const res = await homeworkLog({ request: { url: `https://x.test/api/read2lead-homework-log?code=${code}`, headers: new Headers() }, env, now });
   return { res, body: await res.json() };
 };
 const recordOf = (kv, code) => JSON.parse(kv.values.get(`osad_hw:${code}`));
@@ -308,7 +318,7 @@ test('AC3: validation order - class 404, other-class kid 403, unknown sub 404, t
 // ---- AC4: assignment history through the real homework.js ------------------
 
 test('AC4: re-saving the same week merges codes, keeps assigned_at, does not duplicate', async () => {
-  const { env, kv } = world();
+  const { env, kv } = world({ seed: false });
   const t = task(T1);
   const first = await saveWeek(env, 'class-a', [t], [CODE_A], at('2026-12-01T01:00:00Z'));
   assert.equal(first.res.status, 200);
@@ -325,7 +335,7 @@ test('AC4: re-saving the same week merges codes, keeps assigned_at, does not dup
 });
 
 test('AC4: a save without osad_video tasks, or with no updated codes, records nothing', async () => {
-  const { env, kv } = world();
+  const { env, kv } = world({ seed: false });
   await saveWeek(env, 'class-a', [{ type: 'read', id: 't1', sentences: ['Hello there.'] }], [CODE_A], NOW);
   assert.equal(kv.values.has('osad_assign:class-a'), false);
   await saveWeek(env, 'class-a', [task(T1)], ['R2L-GHOST-9999'], NOW); // not in the class -> no target codes
@@ -333,7 +343,7 @@ test('AC4: a save without osad_video tasks, or with no updated codes, records no
 });
 
 test('AC4: a new week makes the unsubmitted previous week missed; a submitted one stays submitted', async () => {
-  const { env } = world();
+  const { env } = world({ seed: false });
   await saveWeek(env, 'class-a', [task(T1)], [CODE_A, CODE_A2], at('2026-12-01T01:00:00Z'));
   await firstSub(env, CODE_A2); // A2 submits week 1, A does not
   await saveWeek(env, 'class-a', [task(T2, 'L1_Apr_02')], [CODE_A, CODE_A2], at('2026-12-08T01:00:00Z'));
@@ -345,7 +355,7 @@ test('AC4: a new week makes the unsubmitted previous week missed; a submitted on
 });
 
 test('AC4: a kid added later never sees earlier weeks', async () => {
-  const { env } = world();
+  const { env } = world({ seed: false });
   await saveWeek(env, 'class-a', [task(T1)], [CODE_A], at('2026-12-01T01:00:00Z'));
   await saveWeek(env, 'class-a', [task(T2, 'L1_Apr_02')], [CODE_A, CODE_A2], at('2026-12-08T01:00:00Z'));
   const late = (await getLog(env, CODE_A2)).body;
@@ -356,7 +366,7 @@ test('AC4: a kid added later never sees earlier weeks', async () => {
 });
 
 test('assignment history is newest first and capped at 200', async () => {
-  const { kv } = world();
+  const { kv } = world({ seed: false });
   for (let i = 0; i < 205; i += 1) {
     const stamp = new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString();
     await recordOsadAssignments(kv, 'class-a', [task(`ov_cap${String(i).padStart(6, '0')}`)], [CODE_A], stamp);
@@ -381,42 +391,49 @@ test('homeworkLogFor: statuses, totals, title fallback to the story key', () => 
     { id: 's1', task_id: 'w1', submitted_at: '2026-12-02T00:00:00Z' },
   ];
   const catalogue = { stories: new Map([['L1_Apr_01', { title: 'Zorp' }], ['L1_Apr_02', { title: 'Teapot' }]]) };
-  const log = homeworkLogFor({ assignments, submissions, code: CODE_A.toLowerCase(), catalogue });
+  const log = homeworkLogFor({ assignments, submissions, code: CODE_A.toLowerCase(), catalogue, today: '2026-12-16' });
   assert.deepEqual(log.weeks.map((w) => [w.task_id, w.status, w.title]), [
     ['w3', 'todo', 'Zorp'], ['w2', 'marked', 'Teapot'], ['w1', 'submitted', 'L2_May_09'],
   ]);
+  // a week that has not started is hidden; todo only while today <= due_date, then missed
+  assert.deepEqual(homeworkLogFor({ assignments, submissions: [], code: CODE_A, catalogue, today: '2026-12-09' }).weeks.map((w) => [w.task_id, w.status]), [['w2', 'todo'], ['w1', 'missed']]);
+  assert.deepEqual(homeworkLogFor({ assignments, submissions: [], code: CODE_A, catalogue, today: '2026-12-13' }).weeks.map((w) => [w.task_id, w.status]), [['w2', 'todo'], ['w1', 'missed']], 'Sunday is still open');
+  assert.deepEqual(homeworkLogFor({ assignments, submissions: [], code: CODE_A, catalogue, today: '2026-12-14' }).weeks.map((w) => [w.task_id, w.status]), [['w3', 'todo'], ['w2', 'missed'], ['w1', 'missed']], 'Monday: the new week opens, the old one is missed');
   assert.deepEqual(log.weeks[1].mark, { diamonds: 20, note: 'ok', marked_at: '2026-12-10T00:00:00Z' }, 'paid is never exposed');
   assert.deepEqual(log.totals, { weeks: 3, submitted: 2, marked: 1, diamonds: 20 });
-  assert.deepEqual(homeworkLogFor({ assignments, submissions: [], code: CODE_B, catalogue: null }).weeks.map((w) => w.task_id), ['other']);
+  assert.deepEqual(homeworkLogFor({ assignments, submissions: [], code: CODE_B, catalogue: null, today: '2026-12-21' }).weeks.map((w) => w.task_id), ['other']);
   assert.deepEqual(homeworkLogFor({}).weeks, []);
 });
 
 // ---- AC5: the surfaces the kid / parent / home card would render -----------
 
-test('AC5: log endpoint + homeworkTodayFor + progress card agree: todo -> submitted -> marked (status, diamonds, note)', async () => {
-  const { env } = world();
+test('AC5: log endpoint + homeworkWeekFor + progress card agree: todo -> submitted -> marked (status, diamonds, note)', async () => {
+  const { env } = world({ seed: false });
   await saveWeek(env, 'class-a', [task(T1)], [CODE_A], at('2026-12-01T01:00:00Z'));
   const homeCard = async () => {
     const account = await loadHomeworkAccount(env, CODE_A, await env.READ2LEAD_CODES.get(CODE_A, { type: 'json' }));
-    return homeworkTodayFor(account);
+    const week = homeworkWeekFor({ assignments: account.assignments, record: account.record, code: CODE_A, catalogue: account.catalogue, today: '2026-12-03' });
+    return { ...week.stories[0].video, task_id: week.stories[0].task_id, week };
   };
+  const logNow = (code) => getLog(env, code, DEC3);
   // todo
-  let log = (await getLog(env, CODE_A)).body;
+  let log = (await logNow(CODE_A)).body;
   assert.equal(log.ok, true);
   assert.equal(log.weeks[0].status, 'todo');
   assert.equal((await homeCard()).status, 'todo');
   // submitted
   const id = await firstSub(env);
-  log = (await getLog(env, CODE_A)).body;
+  log = (await logNow(CODE_A)).body;
   assert.equal(log.weeks[0].status, 'submitted');
   assert.equal(log.weeks[0].sub_id, id);
   let card = await homeCard();
   assert.equal(card.status, 'submitted');
   assert.equal(card.sub_id, id);
   assert.equal('mark' in card, false);
+  assert.equal(card.week.latest_mark, undefined);
   // marked
   await gradeSub(env, 'class-a', { code: CODE_A, sub_id: id, diamonds: 20, note: 'Kể đủ ý, giỏi!' });
-  log = (await getLog(env, CODE_A)).body;
+  log = (await logNow(CODE_A)).body;
   assert.equal(log.weeks[0].status, 'marked');
   assert.equal(log.weeks[0].mark.diamonds, 20);
   assert.equal(log.weeks[0].mark.note, 'Kể đủ ý, giỏi!');
@@ -429,19 +446,24 @@ test('AC5: log endpoint + homeworkTodayFor + progress card agree: todo -> submit
   assert.equal(card.mark.note, 'Kể đủ ý, giỏi!');
   assert.ok(card.mark.marked_at);
   assert.equal('paid' in card.mark, false);
-  // the real progress endpoint hands the same card to the home page
-  const res = await progress({ request: { url: `https://x.test/api/read2lead-progress?code=${CODE_A}`, headers: new Headers() }, env });
+  // the real progress endpoint hands the same week to the home page; the celebration keys on latest_mark
+  const res = await progress({ request: { url: `https://x.test/api/read2lead-progress?code=${CODE_A}`, headers: new Headers() }, env, now: DEC3 });
   const body = await res.json();
-  assert.equal(body.homework_today.status, 'marked');
-  assert.equal(body.homework_today.mark.diamonds, 20);
-  assert.equal(body.homework_today.mark.note, 'Kể đủ ý, giỏi!');
+  assert.equal(body.homework_today, undefined);
+  assert.equal(body.homework_week.stories[0].video.status, 'marked');
+  assert.equal(body.homework_week.stories[0].video.mark.diamonds, 20);
+  assert.equal(body.homework_week.latest_mark.sub_id, id);
+  assert.equal(body.homework_week.latest_mark.diamonds, 20);
+  assert.equal(body.homework_week.latest_mark.note, 'Kể đủ ý, giỏi!');
+  assert.equal(body.homework_week.latest_mark.title, 'Zorp Visits The Moon');
   // a changed mark changes marked_at so the celebration can show again
   await gradeSub(env, 'class-a', { code: CODE_A, sub_id: id, diamonds: 30, note: 'Kể đủ ý, giỏi!' }, NOW + 60000);
   assert.equal((await homeCard()).mark.diamonds, 30);
+  assert.notEqual((await homeCard()).mark.marked_at, card.mark.marked_at);
 });
 
 test('AC5: log endpoint errors are calm: missing code 400, unknown code 404, a kid with no class gets an empty log', async () => {
-  const { env } = world();
+  const { env } = world({ seed: false });
   const missing = await getLog(env, '');
   assert.equal(missing.res.status, 400);
   assert.equal((await getLog(env, 'R2L-NOPE-9999')).res.status, 404);
@@ -451,7 +473,7 @@ test('AC5: log endpoint errors are calm: missing code 400, unknown code 404, a k
 });
 
 test('AC5: admin osad-submissions shows mark, assignments (no codes) and students', async () => {
-  const { env } = world();
+  const { env } = world({ seed: false });
   await saveWeek(env, 'class-a', [task(T1)], [CODE_A], at('2026-12-01T01:00:00Z'));
   const id = await firstSub(env);
   await gradeSub(env, 'class-a', { code: CODE_A, sub_id: id, diamonds: 10, note: 'Nói to hơn nhé' });
@@ -469,7 +491,8 @@ test('AC5: admin osad-submissions shows mark, assignments (no codes) and student
     { code: CODE_A, student_name: 'Testa' },
     { code: CODE_A2, student_name: 'Testa Two' },
   ]);
-  // an unmarked row has mark:null
+  // an unmarked row has mark:null (A2 is added to the week first: only the history decides who may submit)
+  await saveWeek(env, 'class-a', [task(T1)], [CODE_A2], at('2026-12-02T01:00:00Z'));
   await firstSub(env, CODE_A2);
   const again = await (await adminSubmissions({ request: { url: 'https://x.test/x', headers: new Headers() }, env, params: { id: 'class-a' } })).json();
   assert.equal(again.submissions.find((s) => s.code === CODE_A2).mark, null);

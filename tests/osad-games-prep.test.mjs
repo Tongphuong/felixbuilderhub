@@ -258,11 +258,40 @@ test('--apply without --bucket refuses before doing any work; --apply without --
 test('--apply with a bucket runs wrangler once per planned file and never for data.json', async () => {
   const w = workspace();
   const runs = [];
-  await main([...w.argv, '--no-llm', '--upload', '--apply', '--bucket', 'test-bucket'], { log: () => {}, run: (cmd, args) => runs.push([cmd, args]) });
+  const checked = [];
+  await main([...w.argv, '--no-llm', '--upload', '--apply', '--bucket', 'test-bucket'], { log: () => {}, run: (cmd, args) => runs.push([cmd, args]), dataExists: (bucket, key) => { checked.push([bucket, key]); return false; } });
+  assert.deepEqual(checked, [['test-bucket', 'L1_Zzz_01']], 'the approved data.json is looked up once per story');
   const wr = runs.filter((r) => r[0] === 'npx');
   assert.equal(wr.length, 4);
   assert.deepEqual(wr[0][1].slice(0, 5), ['wrangler', 'r2', 'object', 'put', 'test-bucket/osad/games/L1_Zzz_01/draft.json']);
   assert.ok(wr.every((r) => r[1].includes('--remote') && !r[1].join(' ').includes('data.json')));
+});
+
+// S-2 follow-up 3 (R2L-OSAD-HOMEWORK-PATH): an approved pack is Phương's work.
+test('--apply refuses a story whose approved data.json exists; nothing is put', async () => {
+  const w = workspace();
+  const runs = [];
+  await assert.rejects(
+    main([...w.argv, '--no-llm', '--upload', '--apply', '--bucket', 'test-bucket'], { log: () => {}, run: (cmd, args) => runs.push([cmd, args]), dataExists: () => true }),
+    /refusing --apply: L1_Zzz_01 already has an approved data\.json.*--replace-approved/,
+  );
+  assert.equal(runs.filter((r) => r[0] === 'npx').length, 0, 'no wrangler put ran');
+});
+
+test('--apply --replace-approved goes ahead over an approved story, still never putting data.json', async () => {
+  const w = workspace();
+  const runs = [];
+  let asked = 0;
+  await main([...w.argv, '--no-llm', '--upload', '--apply', '--replace-approved', '--bucket', 'test-bucket'], { log: () => {}, run: (cmd, args) => runs.push([cmd, args]), dataExists: () => { asked += 1; return true; } });
+  assert.equal(asked, 0, 'the flag skips the lookup');
+  const wr = runs.filter((r) => r[0] === 'npx');
+  assert.equal(wr.length, 4);
+  assert.ok(wr.every((r) => !r[1].join(' ').includes('data.json')));
+});
+
+test('a dry run (--upload without --apply) never looks at the bucket', async () => {
+  const w = workspace();
+  await main([...w.argv, '--no-llm', '--upload'], { log: () => {}, run: () => {}, dataExists: () => { throw new Error('must not be called'); } });
 });
 
 test('missing media: the story is skipped with the exact path and the batch carries on', async () => {

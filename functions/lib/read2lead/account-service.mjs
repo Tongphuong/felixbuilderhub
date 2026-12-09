@@ -8,6 +8,8 @@ import { prepareRead2LeadVoice, renderRead2LeadVoice } from '../../api/read2lead
 import { accountSpeakingCheck } from './account-speaking-check.mjs';
 import { accountMediaEffects } from './account-media-effects.mjs';
 
+/** The read-only R2 capability a media-read route gets: get() and list() only (put/delete are absent). */
+export const mediaReadBinding = bucket => Object.freeze({ get: (...args) => bucket.get(...args), list: (...args) => bucket.list(...args) });
 const json = (body, status, headers = {}) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 // Explicit routes precede parameter routes (e.g. reset-levels vs [code]).
 const routes = [...ACCOUNT_ROUTES].sort((a, b) => {
@@ -75,7 +77,7 @@ export function createRead2LeadAccountService({ db, transaction, now, progressIn
       let backgroundAttempted = false;
       const media = effects ? { R2L_MEDIA: effects.media }
         : ['media-read', 'external-read'].includes(route.execution) && infrastructure.R2L_MEDIA
-          ? { R2L_MEDIA: Object.freeze({ get: (...args) => infrastructure.R2L_MEDIA.get(...args), list: (...args) => infrastructure.R2L_MEDIA.list(...args) }) } : {};
+          ? { R2L_MEDIA: mediaReadBinding(infrastructure.R2L_MEDIA) } : {};
       const result = await handler({ request, params, data: {},
         // Account bindings override legacy KV; media readers get only get() and list() (read-only).
         env: { ...infrastructure, ...accountEnv, ...media },

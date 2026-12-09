@@ -10,7 +10,7 @@ import { onRequestPost as approve } from '../functions/api/admin/osad-games/[key
 import { onRequestGet as getAsset } from '../functions/api/admin/osad-games/[key]/asset/[name].js';
 import { onRequest as middleware } from '../functions/_middleware.js';
 import { ACCOUNT_ROUTES } from '../functions/lib/read2lead/account-routes.mjs';
-import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
+import { createRead2LeadAccountService, mediaReadBinding } from '../functions/lib/read2lead/account-service.mjs';
 import { OSAD_CATALOGUE_KEY } from '../functions/lib/read2lead/osad-homework.mjs';
 import { buildSentences, parseChunksFile } from '../scripts/osad/prep-osad-games.mjs';
 
@@ -214,6 +214,20 @@ test('asset: allowlist and path traversal are 400', async () => {
   for (const key of ['../L1_Zzz_01', 'L1_Zzz_01/..', 'L9_Zzz_01']) assert.equal((await asset(bucket, key, 'a100.mp3')).status, 400, key);
 });
 
+test('asset: existence is checked with list(), never get() (S-2 follow-up 1); a pack with neither file is 404', async () => {
+  const bucket = withCatalogue({ 'osad/games/L1_Zzz_01/draft.json': '{}', 'osad/games/L1_Zzz_01/pic.jpg': new Uint8Array(4), 'osad/games/L1_Zzz_02/pic.jpg': new Uint8Array(4) });
+  const gets = [];
+  const spy = { ...bucket, get: async (key, options) => { gets.push(key); return bucket.get(key, options); }, list: (o) => bucket.list(o) };
+  assert.equal((await asset(spy, 'L1_Zzz_01', 'pic.jpg')).status, 200);
+  assert.deepEqual(gets, ['osad/games/L1_Zzz_01/pic.jpg'], 'only the asset itself is fetched');
+  gets.length = 0;
+  const none = await asset(spy, 'L1_Zzz_02', 'pic.jpg');
+  assert.equal(none.status, 404);
+  assert.deepEqual(gets, [], 'no get() at all when list() says the pack is not there');
+  const down = { ...bucket, list: async () => { throw new Error('r2 down'); } };
+  assert.equal((await asset(down, 'L1_Zzz_01', 'pic.jpg')).status, 502);
+});
+
 test('asset: served for a draft-only pack, with the right type and Range 206', async () => {
   const bytes = new Uint8Array(100).map((_, i) => i);
   const bucket = withCatalogue({ 'osad/games/L1_Zzz_01/draft.json': '{}', 'osad/games/L1_Zzz_01/a100.mp3': bytes, 'osad/games/L1_Zzz_01/pic.jpg': new Uint8Array(10) });
@@ -322,13 +336,20 @@ test('gateway: the LIST route lists statuses through the real gateway, following
   assert.deepEqual(by, { L1_Zzz_01: 'approved', L1_Zzz_02: 'draft', L2_Yyy_03: 'none' });
 });
 
-test('gateway: the media-read wrapper exposes get and list only (put and delete are not there)', () => {
-  const src = readFileSync(new URL('../functions/lib/read2lead/account-service.mjs', import.meta.url), 'utf8');
-  const line = src.split('\n').find((l) => l.includes("['media-read', 'external-read']"));
-  const wrapper = src.slice(src.indexOf(line), src.indexOf(line) + 400);
-  const body = /Object\.freeze\(\{([^}]*)\}\)/.exec(wrapper)[1];
-  assert.deepEqual([...body.matchAll(/(\w+): \(\.\.\.args\)/g)].map((m) => m[1]), ['get', 'list']);
-  assert.doesNotMatch(body, /put|delete/);
-  // and an approve (media-write) is still served by the effects wrapper, not by this one
-  assert.match(src, /effects\.media/);
+test('gateway: the media-read wrapper exposes get and list only (put and delete are not there)', async () => {
+  const calls = [];
+  const bucket = {
+    async get(key, options) { calls.push(['get', key, options]); return { key }; },
+    async list(options) { calls.push(['list', options]); return { objects: [] }; },
+    async put() { throw new Error('put must not be reachable'); },
+    async delete() { throw new Error('delete must not be reachable'); },
+  };
+  const wrapped = mediaReadBinding(bucket);
+  assert.deepEqual(Object.keys(wrapped).sort(), ['get', 'list']);
+  assert.equal(wrapped.put, undefined);
+  assert.equal(wrapped.delete, undefined);
+  assert.throws(() => { 'use strict'; wrapped.put = () => {}; }, TypeError, 'the wrapper is frozen');
+  assert.deepEqual(await wrapped.get('osad/x', { range: 1 }), { key: 'osad/x' });
+  assert.deepEqual(await wrapped.list({ prefix: 'osad/' }), { objects: [] });
+  assert.deepEqual(calls, [['get', 'osad/x', { range: 1 }], ['list', { prefix: 'osad/' }]]);
 });
