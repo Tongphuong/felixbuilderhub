@@ -133,9 +133,18 @@
     - the Echo, and round 2 at NP 6, control rows wrap to 2 lines at 1280 (cosmetic);
     - Fredoka was blocked in the test run (fallback font in the PNGs).
   - **Still pending:** a re-check on the deployed release (rule 20).
-- Founder handoff: pending.
-- Verified commit: pending.
-- Founder-operated surface check: pending. Phương approves one story on the admin page and runs one real class on the TV (rule 26).
+- Founder handoff:
+  - **Release.** RELEASED 2026-12-09 on Phương's "I need that live site now" (teaching What Do Birds Eat? today).
+  - **What he was given:**
+    - 2-step instructions: approve Birds on /admin/osad-games, then run /admin/live (F11, keys);
+    - the claude.ai Jan 29 page as backup;
+    - a note that R1 is live but dormant, and that the library-default change is visible.
+  - **Ask still open:** after each of the first 3 classes, "any freeze or silent round?" (tradeoff watch 3).
+- Verified commit: f9aa62ae on origin/main = Pages deployment of f9aa62a. Worker version 4244f9ec @100% is built from the same commit (candidate ~/work/r2l-candidates/osad-games-rc1, manifest 764231c2…).
+- Founder-operated surface check: PASS on production, 2026-12-09.
+  - Phương: "approved, live mode works".
+  - The approve round-trip (POST approve → data.json) and Live mode with the real "What Do Birds Eat?" pack were driven by Phương on felixbuilderhub.com.
+  - A real class is today; his report after it closes the task.
 
 ## Paused task — R2L-HOMEWORK-V2-R1 (built and reviewed; launches inside Homework mode, R2L-OSAD-HOMEWORK-PATH)
 
