@@ -267,7 +267,7 @@ test('middleware refuses unauthenticated requests to every game-pack route', asy
   }
 });
 
-function gateway(t, objects) {
+function gateway(t, objects, { pageSize } = {}) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   const transaction = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -276,7 +276,7 @@ function gateway(t, objects) {
     async get(key, options) { events.push(`get:${key}`); return fakeR2(Object.fromEntries(objects)).get(key, options); },
     async put(key, value) { events.push(`put:${key}`); objects.set(key, value); },
     async delete(key) { events.push(`delete:${key}`); objects.delete(key); },
-    async list() { return { objects: [], truncated: false }; },
+    list: (options) => fakeR2(Object.fromEntries(objects), { pageSize }).list(options),
   };
   const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD: 'pw', R2L_MEDIA: bucket } });
   const call = (path, init = {}) => service(new Request(`https://ordinary.test${path}`, { ...init, headers: { Authorization: 'Basic ' + btoa('x:pw'), ...(init.headers || {}) } }));
@@ -309,11 +309,26 @@ test('gateway: detail and asset (media-read) work through the account gateway', 
   assert.equal((await g.call('/api/admin/osad-games/L1_Zzz_01/asset/pic.jpg')).status, 200);
 });
 
-test('gateway: the LIST route needs R2 list(), which the media-read wrapper does not expose',
-  { todo: 'account-service.mjs hands media-read handlers only get(): Elon must allow list() there (outside lane S files)' },
-  async (t) => {
-    const objects = new Map([[OSAD_CATALOGUE_KEY, JSON.stringify(CATALOGUE)]]);
-    const g = gateway(t, objects);
-    const res = await g.call('/api/admin/osad-games');
-    assert.equal(res.status, 200);
-  });
+test('gateway: the LIST route lists statuses through the real gateway, following truncated pages', async (t) => {
+  const objects = new Map([
+    [OSAD_CATALOGUE_KEY, JSON.stringify(CATALOGUE)],
+    ['osad/games/L1_Zzz_01/draft.json', '{}'], ['osad/games/L1_Zzz_01/data.json', '{}'], ['osad/games/L1_Zzz_01/a100.mp3', 'x'],
+    ['osad/games/L1_Zzz_02/draft.json', '{}'], ['osad/games/L2_Yyy_03/pic.jpg', 'x'],
+  ]);
+  const g = gateway(t, objects, { pageSize: 2 });
+  const res = await g.call('/api/admin/osad-games');
+  assert.equal(res.status, 200);
+  const by = Object.fromEntries((await res.json()).stories.map((s) => [s.key, s.status]));
+  assert.deepEqual(by, { L1_Zzz_01: 'approved', L1_Zzz_02: 'draft', L2_Yyy_03: 'none' });
+});
+
+test('gateway: the media-read wrapper exposes get and list only (put and delete are not there)', () => {
+  const src = readFileSync(new URL('../functions/lib/read2lead/account-service.mjs', import.meta.url), 'utf8');
+  const line = src.split('\n').find((l) => l.includes("['media-read', 'external-read']"));
+  const wrapper = src.slice(src.indexOf(line), src.indexOf(line) + 400);
+  const body = /Object\.freeze\(\{([^}]*)\}\)/.exec(wrapper)[1];
+  assert.deepEqual([...body.matchAll(/(\w+): \(\.\.\.args\)/g)].map((m) => m[1]), ['get', 'list']);
+  assert.doesNotMatch(body, /put|delete/);
+  // and an approve (media-write) is still served by the effects wrapper, not by this one
+  assert.match(src, /effects\.media/);
+});
