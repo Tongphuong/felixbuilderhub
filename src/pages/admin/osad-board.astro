@@ -1,0 +1,22 @@
+---
+// R2L-OSAD-HOMEWORK-PATH lane UB: class homework board + "Giao bài tuần" modal (pictures hp-admin-board / hp-admin-assign).
+// Full-page like the approved mock (no site header/footer). Basic-auth for /admin/* is enforced by the middleware.
+import '../../styles/r2l-fonts.css';
+import '../../styles/osad-board.css';
+---
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Bài về nhà tuần | Felix Admin</title>
+  </head>
+  <body>
+    <div id="ob-root"><p style="padding:2rem">Đang tải…</p></div>
+    <noscript><p style="padding:2rem">Trang này cần JavaScript. Vui lòng bật JavaScript rồi tải lại.</p></noscript>
+    <script>
+      import '../../scripts/osad-board.ts';
+    </script>
+  </body>
+</html>

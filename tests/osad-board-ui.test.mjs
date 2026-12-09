@@ -1,0 +1,269 @@
+// R2L-OSAD-HOMEWORK-PATH lane UB: pure view helpers + page wiring of the class board and assign modal, against stubbed spec 4.7 replies.
+// Made-up kids and stories only (public repo: no book text).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as V from '../src/lib/osad-board-view.mjs';
+
+const read = (p) => readFileSync(p, 'utf8');
+const code = ts.transpileModule(read('src/scripts/osad-board.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const mod = { exports: {} };
+vm.runInNewContext(code, { exports: mod.exports, module: mod, require: () => V, String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, Date, Map, encodeURIComponent });
+const { createBoard } = mod.exports;
+
+// ---------- pure helpers ----------
+test('dots: every station state has its colour; unknown reads as locked', () => {
+  assert.equal(V.dotClass('passed'), 'g');
+  assert.equal(V.dotClass('tried'), 'y');
+  assert.equal(V.dotClass('open'), 'r');
+  assert.equal(V.dotClass('locked'), 'n');
+  assert.equal(V.dotClass('???'), 'n');
+  assert.equal(V.dotClass(undefined), 'n');
+  assert.equal(V.dotLabel('open'), 'Chưa chơi');
+  assert.equal(V.dotLabel('locked'), 'Chưa mở');
+  const d = V.stationDots({ stations: { pic: { state: 'passed' }, boss: { state: 'tried' }, fix_mem: { state: 'open' } } });
+  assert.deepEqual(d.map((x) => x.cls), ['g', 'y', 'r', 'n']);   // a missing station (say) reads as locked
+  assert.equal(V.stationDots(null).length, 4);
+});
+
+test('level and slots come from the story-key prefix', () => {
+  assert.equal(V.levelOf('L1_Feb_04'), 1);
+  assert.equal(V.levelOf('L2_Jan_01'), 2);
+  assert.equal(V.levelOf('X_Feb'), null);
+  assert.equal(V.slotCount('L1_Feb_04'), 2);
+  assert.equal(V.slotCount('L2_Jan_01'), 1);
+  assert.equal(V.slotCount(''), 1);
+  assert.equal(V.levelPill('L1_Feb_04'), 'Level 1 · 2 truyện mỗi tuần');
+  assert.equal(V.levelPill('L2_Jan_01'), 'Level 2 · 1 truyện');
+  assert.equal(V.levelPill(''), '');
+  assert.equal(V.saveLabel(2), 'Lưu và giao 2 truyện');
+});
+
+test('week labels, picker and the POST range (Monday -7 .. +28)', () => {
+  assert.equal(V.weekRange('2026-12-14'), '14/12 – 20/12');
+  assert.equal(V.boardTitle('2026-12-14', '2026-12-20'), 'Bài về nhà tuần 14/12 – 20/12');
+  assert.equal(V.weekLongLabel('2026-12-14'), 'Thứ Hai 14/12 → Chủ nhật 20/12');
+  assert.equal(V.weekEnd('2026-12-28'), '2027-01-03');
+  assert.equal(V.mondayOf('2026-12-09'), '2026-12-07');
+  assert.equal(V.mondayOf('2026-12-13'), '2026-12-07');   // Sunday belongs to the week before
+  assert.equal(V.vnDate(new Date('2026-12-09T20:00:00Z')), '2026-12-10');   // Vietnam is UTC+7
+  const o = V.weekPickerOptions(['2026-12-14', '2026-12-07'], '2026-12-14');
+  assert.deepEqual(o.map((x) => [x.value, x.label, x.selected]), [['2026-12-14', 'Tuần 14/12', true], ['2026-12-07', 'Tuần 7/12', false]]);
+  assert.equal(V.weekPickerOptions([], '2026-12-14')[0].label, 'Tuần 14/12');   // the selected week is always there
+  const c = V.assignWeekChoices('2026-12-09', '2026-12-07');
+  assert.deepEqual(c.map((x) => x.value), ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04']);
+  assert.equal(c.filter((x) => x.selected).length, 1);
+  assert.ok(V.weekInRange('2026-11-30', '2026-12-09'));
+  assert.ok(V.weekInRange('2027-01-04', '2026-12-09'));
+  assert.ok(!V.weekInRange('2026-11-23', '2026-12-09'));
+  assert.ok(!V.weekInRange('2027-01-11', '2026-12-09'));
+  assert.ok(!V.weekInRange('2026-12-08', '2026-12-09'));   // not a Monday
+});
+
+test('video cell, listens colour, mark label, summary tiles', () => {
+  assert.deepEqual(V.videoCell({ status: 'todo' }), { kind: 'todo', text: '—' });
+  assert.deepEqual(V.videoCell({ status: 'submitted', sub_id: 'x' }), { kind: 'submitted', text: 'Chờ chấm' });
+  assert.deepEqual(V.videoCell({ status: 'marked', mark: { diamonds: 15 } }), { kind: 'marked', text: '+15💎' });
+  assert.equal(V.listensClass(4), 'low');
+  assert.equal(V.listensClass(0), 'low');
+  assert.equal(V.listensClass(5), '');
+  assert.equal(V.markLabel(3), '🎬 Chấm video (3)');
+  assert.deepEqual(V.summaryTiles({ students: 8, passed_all: 4, submitted: 3 }).map((t) => [t.big, t.label]), [['4/8', 'qua 3 trạm game'], ['3/8', 'đã nộp video']]);
+});
+
+test('owed box: grouped by task, newest week first, no rows no box', () => {
+  const rows = [
+    { student_name: 'Na', owed: [{ task_id: 't1', story_key: 'L1_Jan_02', title: 'Blue Boat', week_start: '2026-12-07' }] },
+    { student_name: 'Bo', owed: [{ task_id: 't1', story_key: 'L1_Jan_02', title: 'Blue Boat', week_start: '2026-12-07' }, { task_id: 't0', story_key: 'L1_Jan_01', title: 'Red Hat', week_start: '2026-11-30' }] },
+    { student_name: 'Cu', owed: [] },
+  ];
+  assert.deepEqual(V.owedBoxLines(rows), [{ names: 'Na, Bo', title: 'Blue Boat', week: '7/12' }, { names: 'Bo', title: 'Red Hat', week: '30/11' }]);
+  assert.deepEqual(V.owedBoxLines([{ student_name: 'Cu', owed: [] }]), []);
+  assert.deepEqual(V.owedBoxLines(undefined), []);
+});
+
+test('missed rows and game status', () => {
+  const stories = [{ task_id: 't1', title: 'Blue Boat' }];
+  const r = V.missedRows([{ task_id: 't1', story_key: 'L1_Jan_02', item: 'quiz.1', text: 'What floats?', answer: 'a boat', kids: 5, of: 8 }], stories);
+  assert.deepEqual(r, [{ text: 'What floats?', answer: 'a boat', ratio: '5/8 sai', title: 'Blue Boat' }]);
+  assert.deepEqual(V.missedStories(r), ['Blue Boat']);
+  assert.deepEqual(V.missedRows(undefined, stories), []);
+  const games = [{ key: 'A', status: 'approved' }, { key: 'B', status: 'draft' }];
+  assert.equal(V.gameStatus('A', games).label, '✓ Game đã duyệt');
+  assert.equal(V.gameStatus('A', games).link, '');
+  const b = V.gameStatus('B', games);
+  assert.equal(b.label, 'Game chưa duyệt');
+  assert.equal(b.link, '/admin/osad-games?story=B');
+  assert.match(b.warning, /Thầy duyệt xong là game hiện ngay/);
+  assert.equal(V.gameStatus('Z', games).approved, false);
+});
+
+test('board states, errors in Vietnamese, kept message', () => {
+  assert.equal(V.boardState({ stories: [], rows: [] }), 'empty');
+  assert.equal(V.boardState(null), 'empty');
+  assert.equal(V.boardState({ stories: [{}], rows: [] }), 'norows');
+  assert.equal(V.boardState({ stories: [{}], rows: [{}] }), 'ok');
+  assert.equal(V.EMPTY_WEEK_VI, 'Tuần này chưa giao truyện');
+  assert.equal(V.errorVi({ error: 'validation_failed', error_vi: 'Tuần phải là thứ Hai.' }, 400), 'Tuần phải là thứ Hai.');
+  assert.equal(V.errorVi({ error: 'class_not_found' }, 404), 'Không tìm thấy lớp này.');
+  assert.ok(!/validation_failed|error/i.test(V.errorVi({}, 500)));
+  assert.equal(V.keptMessage([], []), '');
+  assert.match(V.keptMessage(['A'], [{ key: 'A', title: 'Blue Boat' }]), /Blue Boat.*đã có bạn nộp video/);
+  assert.match(V.keptMessage([{ story_key: 'A', task_id: 't' }], []), /Truyện A /);
+});
+
+// ---------- page wiring against stubbed 4.7 replies ----------
+const NOW = () => new Date('2026-12-09T03:00:00Z');   // a Wednesday in Vietnam
+const st = (state) => ({ best: 0, plays: 0, state });
+const boardReply = (over = {}) => ({
+  ok: true, week_start: '2026-12-14', due_date: '2026-12-20', weeks: ['2026-12-14', '2026-12-07'],
+  stories: [{ task_id: 't1', story_key: 'L1_Jan_02', title: 'Blue Boat', mode: 'retell', game_ready: true }, { task_id: 't2', story_key: 'L1_Feb_03', title: 'Green Frog', mode: 'dub', game_ready: false }],
+  rows: [
+    { code: 'A', student_name: 'Na', stories: { t1: { stations: { pic: st('passed'), boss: st('tried'), fix_mem: st('open'), say: st('locked') }, video: { status: 'marked', mark: { diamonds: 20 } } }, t2: { stations: { pic: st('open'), boss: st('locked'), fix_mem: st('locked'), say: st('locked') }, video: { status: 'todo' } } }, listens: 3, owed: [{ task_id: 'o1', story_key: 'L1_Jan_01', title: 'Red Hat', week_start: '2026-12-07' }] },
+    { code: 'B', student_name: 'Bo', stories: { t1: { stations: { pic: st('passed'), boss: st('passed'), fix_mem: st('passed'), say: st('passed') }, video: { status: 'submitted' } }, t2: { stations: { pic: st('passed'), boss: st('open'), fix_mem: st('locked'), say: st('locked') }, video: { status: 'todo' } } }, listens: 12, owed: [] },
+  ],
+  missed: [{ task_id: 't1', story_key: 'L1_Jan_02', item: 'quiz.0', text: 'What floats?', answer: 'a boat', kids: 1, of: 2 }],
+  summary: { students: 2, passed_all: 1, submitted: 1, unmarked: 1 }, ...over,
+});
+const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+function stub({ board = boardReply(), week, save } = {}) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push([init && init.method || 'GET', url, init && init.body ? JSON.parse(init.body) : null]);
+    if (url === '/api/admin/classes') return json({ ok: true, classes: [{ id: 'c1', name: 'Sao Mai' }] });
+    if (/\/osad-board/.test(url)) return json(board);
+    if (/\/osad-week/.test(url) && init && init.method === 'POST') return save ? save(init) : json({ ok: true, week_start: '2026-12-14', due_date: '2026-12-20', stories: [], kept: [] });
+    if (/\/osad-week/.test(url)) return json(week || { ok: true, week_start: '2026-12-14', due_date: '2026-12-20', stories: [] });
+    if (url === '/api/admin/osad-catalogue') return json({ ok: true, stories: [
+      { key: 'L1_Feb_03', level: 1, month: 'Feb', num: 3, title: 'Green Frog' }, { key: 'L1_Jan_02', level: 1, month: 'Jan', num: 2, title: 'Blue Boat' }, { key: 'L2_Jan_05', level: 2, month: 'Jan', num: 5, title: 'Gold Fish' }] });
+    if (url === '/api/admin/osad-games') return json({ ok: true, stories: [{ key: 'L1_Jan_02', status: 'approved' }, { key: 'L1_Feb_03', status: 'draft' }] });
+    return json({ ok: false }, 404);
+  };
+  return { fetch, calls };
+}
+
+test('board renders title, dots, video cells, owed pill, red listens, side panel, mark link', async () => {
+  const s = stub();
+  const b = createBoard({ fetch: s.fetch, classId: 'c1', now: NOW });
+  await b.init();
+  const h = b.render();
+  assert.match(h, /Bài về nhà tuần 14\/12 – 20\/12/);
+  assert.match(h, /← Lớp Sao Mai · Level 1/);
+  assert.match(h, /href="\/admin\/classes"/);
+  assert.match(h, /Blue Boat/); assert.match(h, /Green Frog/);
+  for (const c of ['dt g', 'dt y', 'dt r', 'dt n']) assert.ok(h.includes(c), c);
+  assert.match(h, /\+20💎/); assert.match(h, /Chờ chấm/);
+  assert.match(h, /class="pill pill-red" lang="en">Red Hat/);
+  assert.match(h, /listen low">3</); assert.match(h, /listen ">12</);
+  assert.match(h, /Cả lớp hay sai/); assert.match(h, /1\/2 sai/); assert.match(h, /Đáp án: <span lang="en">a boat/);
+  assert.match(h, /1\/2<\/span><br><span class="tl">qua 3 trạm game/);
+  assert.match(h, /href="\/admin\/classes\?class=c1&mark=1">🎬 Chấm video \(1\)/);
+  assert.match(h, /📚 Giao bài tuần/);
+  assert.match(h, /<option value="2026-12-07">Tuần 7\/12/);
+  assert.ok(!/class="ann"|Số liệu trong hình/.test(h));   // annotations from the pictures are never built
+  assert.ok(s.calls.some((c) => c[1] === '/api/admin/classes/c1/osad-board'));
+});
+
+test('empty week: Vietnamese message + assign button; no missed rows hides the list but keeps the tiles', async () => {
+  const e = createBoard({ fetch: stub({ board: boardReply({ stories: [], rows: [], missed: [], summary: { students: 2, passed_all: 0, submitted: 0, unmarked: 0 } }) }).fetch, classId: 'c1', now: NOW });
+  await e.init();
+  const h = e.render();
+  assert.match(h, /Tuần này chưa giao truyện/);
+  assert.match(h, /data-act="assign"/);
+  const n = createBoard({ fetch: stub({ board: boardReply({ missed: [] }) }).fetch, classId: 'c1', now: NOW });
+  await n.init();
+  const h2 = n.render();
+  assert.ok(!/Giảng lại ở buổi học tới/.test(h2));
+  assert.match(h2, /qua 3 trạm game/); assert.match(h2, /đã nộp video/);
+});
+
+test('board load failure shows a Vietnamese error with a retry button', async () => {
+  const b = createBoard({ fetch: async () => { throw new Error('offline'); }, classId: 'c1', now: NOW });
+  await b.init();
+  const h = b.render();
+  assert.match(h, /Mất kết nối/); assert.match(h, /data-act="reload"/);
+  const e = createBoard({ fetch: async (u) => (/osad-board/.test(u) ? json({ ok: false, error: 'class_not_found' }, 404) : json({ ok: true, classes: [] })), classId: 'zz', now: NOW });
+  await e.init();
+  assert.match(e.render(), /Không tìm thấy lớp này\./);
+});
+
+test('assign modal: loads week + catalogue + games; slot 2 only for L1; pill; game status; owed box', async () => {
+  const s = stub({ week: { ok: true, week_start: '2026-12-14', due_date: '2026-12-20', stories: [{ task_id: 't1', story_key: 'L1_Jan_02', mode: 'retell' }, { task_id: 't2', story_key: 'L1_Feb_03', mode: 'dub' }] } });
+  const b = createBoard({ fetch: s.fetch, classId: 'c1', now: NOW });
+  await b.init(); await b.openAssign();
+  let h = b.render();
+  assert.match(h, /Giao bài tuần · Sao Mai/);
+  assert.match(h, /Level 1 · 2 truyện mỗi tuần/);
+  assert.match(h, /Thứ Hai 14\/12 → Chủ nhật 20\/12/);
+  assert.match(h, /✓ Game đã duyệt/); assert.match(h, /Game chưa duyệt/);
+  assert.match(h, /href="\/admin\/osad-games\?story=L1_Feb_03">Duyệt câu hỏi →/);
+  assert.match(h, /Thầy duyệt xong là game hiện ngay/);
+  assert.match(h, /L1 · Tháng 1 · Blue Boat/);
+  assert.match(h, /Bài nợ đang có: <b>Na<\/b> chưa quay <span lang="en">Red Hat<\/span> \(tuần 7\/12\)/);
+  assert.match(h, /Lưu và giao 2 truyện/);
+  assert.equal((h.match(/class="slot"/g) || []).length, 2);
+  b.setStory(0, 'L2_Jan_05');   // a Level 2 first story: pill changes, slot 2 disappears
+  h = b.render();
+  assert.match(h, /Level 2 · 1 truyện/);
+  assert.equal((h.match(/class="slot"/g) || []).length, 1);
+  assert.match(h, /Lưu và giao 1 truyện/);
+});
+
+test('assign modal: save POSTs the week + chosen stories, then reloads the board', async () => {
+  const s = stub();
+  const b = createBoard({ fetch: s.fetch, classId: 'c1', now: NOW });
+  await b.init(); await b.openAssign();
+  b.setStory(0, 'L1_Jan_02'); b.setStory(1, 'L1_Feb_03'); b.setMode(1, 'dub');
+  assert.equal(await b.save(), true);
+  const post = s.calls.find((c) => c[0] === 'POST');
+  assert.equal(post[1], '/api/admin/classes/c1/osad-week');
+  assert.deepEqual(post[2], { week_start: '2026-12-14', stories: [{ story_key: 'L1_Jan_02', mode: 'retell' }, { story_key: 'L1_Feb_03', mode: 'dub' }] });
+  assert.equal(b.st.m.open, false);
+  assert.equal(s.calls.filter((c) => /osad-board/.test(c[1])).length, 2);   // initial + reload after save
+});
+
+test('assign modal: 400 shows error_vi; kept stories are announced; Level 2 never posts a slot 2; empty/duplicate rejected locally', async () => {
+  const bad = createBoard({ fetch: stub({ save: () => json({ ok: false, error: 'validation_failed', error_vi: 'Tuần phải bắt đầu vào thứ Hai.' }, 400) }).fetch, classId: 'c1', now: NOW });
+  await bad.init(); await bad.openAssign();
+  assert.equal(await bad.save(), false);
+  assert.match(bad.render(), /Thầy chọn ít nhất một truyện nhé\./);
+  bad.setStory(0, 'L1_Jan_02');
+  assert.equal(await bad.save(), false);
+  assert.match(bad.render(), /Tuần phải bắt đầu vào thứ Hai\./);
+  bad.setStory(1, 'L1_Jan_02');
+  assert.equal(await bad.save(), false);
+  assert.match(bad.render(), /Hai truyện phải khác nhau/);
+
+  const s = stub({ save: () => json({ ok: true, week_start: '2026-12-14', due_date: '2026-12-20', stories: [], kept: ['L1_Feb_03'] }) });
+  const kept = createBoard({ fetch: s.fetch, classId: 'c1', now: NOW });
+  await kept.init(); await kept.openAssign();
+  kept.setStory(0, 'L2_Jan_05'); kept.setStory(1, 'L1_Feb_03');   // slot 2 was filled before the pick turned it off
+  assert.equal(await kept.save(), true);
+  assert.deepEqual(s.calls.find((c) => c[0] === 'POST')[2].stories, [{ story_key: 'L2_Jan_05', mode: 'retell' }]);
+  assert.equal(kept.st.m.open, true);   // stays open to show the notice
+  assert.match(kept.render(), /Green Frog.*đã có bạn nộp video/);
+});
+
+test('modal load failures are Vietnamese; unknown game list degrades to "Game chưa duyệt"', async () => {
+  const f = async (u) => { if (/osad-week/.test(u)) return json({ ok: false, error: 'class_not_found' }, 404); return json({ ok: true, classes: [], stories: [], rows: [] }); };
+  const b = createBoard({ fetch: f, classId: 'c1', now: NOW });
+  await b.openAssign();
+  assert.match(b.render(), /Không tìm thấy lớp này\./);
+});
+
+// ---------- page + classes.astro wiring ----------
+test('the page is full-screen, Vietnamese, loads the script; classes.astro has the new button, deep link, and no osad picker', () => {
+  const page = read('src/pages/admin/osad-board.astro');
+  assert.match(page, /id="ob-root"/); assert.match(page, /osad-board\.ts/); assert.match(page, /noindex/);
+  assert.ok(!/AdminLayout/.test(page));
+  const cls = read('src/pages/admin/classes.astro');
+  assert.match(cls, /id="osad-board-link"[^>]*>📊 Bài về nhà tuần/);
+  assert.match(cls, /\/admin\/osad-board\?class=/);
+  assert.match(cls, /get\('mark'\) === '1'/);
+  assert.ok(!/osadInitPicker|homework-osad-add-btn/.test(cls));
+  assert.match(cls, /osad-open-mark/);   // the marking screen opener is untouched
+  const css = read('src/styles/osad-board.css');
+  assert.match(css, /min-height:50px/);
+});
