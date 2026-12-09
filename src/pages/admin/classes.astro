@@ -1010,9 +1010,6 @@ import '../../styles/r2l-fonts.css';
     $hwm('hwm-save').addEventListener('click', () => void saveMark());
     $hwm('hwm-chips').replaceChildren(...QUICK_NOTES.map((text) => { const b = mkEl('button', 'hwm__chip', text) as HTMLButtonElement; b.type = 'button'; b.onclick = () => { $hwm<HTMLTextAreaElement>('hwm-note').value = text; }; return b; }));
     window.addEventListener('resize', () => { if (!$hwm('hwm').hidden) renderHwm(); });
-    // The general homework modal no longer offers One Story a Day (the weekly board does: /admin/osad-board). The old picker markup stays hidden.
-    document.getElementById('homework-osad-box')?.setAttribute('hidden', '');
-
     function hwTaskId() {
       return 't' + Math.random().toString(36).slice(2, 9);
     }

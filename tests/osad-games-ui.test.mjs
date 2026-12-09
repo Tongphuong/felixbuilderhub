@@ -9,8 +9,8 @@ import ts from 'typescript';
 const src = p => readFileSync(p, 'utf8');
 const code = ts.transpileModule(src('src/scripts/osad-games-admin.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const mod = { exports: {} };
-vm.runInNewContext(code, { exports: mod.exports, module: mod, String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, encodeURIComponent });
-const { createAdmin, MIN_QUIZ } = mod.exports;
+vm.runInNewContext(code, { exports: mod.exports, module: mod, String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, encodeURIComponent, URLSearchParams });
+const { createAdmin, MIN_QUIZ, storyToOpen, storyLevelFromSearch } = mod.exports;
 
 // ---- made-up pack (public repo: no book text) ----
 const sentences = ['Pip is red.', 'He runs far.', 'Mama waves.'].map((text, i) => ({ text, si: i, s: i * 2, e: i * 2 + 1.5 }));
@@ -244,4 +244,22 @@ test('AC10: no committed file of this lane carries book content (the story text 
   const files = ['src/lib/osad-games/engine.mjs', 'src/lib/osad-games/audio.mjs', 'src/scripts/osad-live.ts', 'src/scripts/osad-games-admin.ts', 'scripts/osad/live-e2e.mjs', 'tests/osad-games-engine.test.mjs', 'tests/osad-games-ui.test.mjs'];
   for (const f of files) assert.doesNotMatch(src(f), new RegExp(['Corn and' + ' butter', 'shines like' + ' gold', 'You are' + ' rich'].join('|'), 'i'), f);
   assert.deepEqual(readdirSync('tests').filter(n => /osad-games.*\.(mp3|jpg|png)$/.test(n)), [], 'no committed audio or picture');
+});
+
+test('UB-1: ?story=<KEY> opens a listed story as if clicked; missing or unknown key gives the normal page', async () => {
+  const { a } = harness();
+  await a.loadList();
+  assert.equal(storyToOpen('?story=L1_Feb_05', a.st.stories), 'L1_Feb_05');
+  assert.equal(storyToOpen('', a.st.stories), '');
+  assert.equal(storyToOpen('?story=NOPE_1', a.st.stories), '');
+  assert.equal(storyToOpen('?story=L1_Feb_05', []), '');
+  const none = a.st.stories.find(s => s.status === 'none');
+  assert.equal(storyToOpen('?story=' + none.key, a.st.stories), '', 'a story with no game cannot be opened');
+  assert.equal(storyLevelFromSearch('?story=L2_Jan_01'), 2);
+  assert.equal(storyLevelFromSearch('?story=L1_Feb_05'), 1);
+  assert.equal(storyLevelFromSearch('?story=zzz'), 0);
+  assert.equal(storyLevelFromSearch(''), 0);
+  await a.select(storyToOpen('?story=L1_Feb_05', a.st.stories));   // the page then selects it exactly like a click
+  assert.equal(a.st.sel, 'L1_Feb_05');
+  assert.equal(a.st.loadState, 'ok');
 });
