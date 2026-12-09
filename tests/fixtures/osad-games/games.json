@@ -1,0 +1,190 @@
+{
+ "quiz": [
+  {
+   "q": "Where does the fox live?",
+   "a": [
+    "In a tiny house",
+    "In a big castle",
+    "In a cave",
+    "In a tree"
+   ],
+   "s": 0
+  },
+  {
+   "q": "What does the fox bake every morning?",
+   "a": [
+    "Bread and jam tarts",
+    "Pizza and soup",
+    "Rice and eggs",
+    "Pies and cookies"
+   ],
+   "s": 1
+  },
+  {
+   "q": "Why is the fox sad?",
+   "a": [
+    "His bread is burnt",
+    "He lost his hat",
+    "He is hungry",
+    "It is raining"
+   ],
+   "s": 2
+  },
+  {
+   "q": "What does the fox do when he is sad?",
+   "a": [
+    "He sings a song",
+    "He goes to sleep",
+    "He runs away",
+    "He paints a wall"
+   ],
+   "s": 3
+  },
+  {
+   "q": "Who hears the song?",
+   "a": [
+    "A green frog",
+    "A grey cat",
+    "A small bird",
+    "A brown dog"
+   ],
+   "s": 4
+  },
+  {
+   "q": "What does the frog bring?",
+   "a": [
+    "Fresh flour",
+    "Sweet milk",
+    "Red apples",
+    "Warm socks"
+   ],
+   "s": 5
+  },
+  {
+   "q": "Which animal lives in the tiny house?",
+   "a": [
+    "A purple fox",
+    "A pink pig",
+    "A blue cow",
+    "A white duck"
+   ],
+   "s": 0
+  },
+  {
+   "q": "What do they bake together?",
+   "a": [
+    "A giant cake",
+    "A pie",
+    "A pizza",
+    "A pan"
+   ],
+   "s": 6
+  },
+  {
+   "q": "Who shares the cake?",
+   "a": [
+    "The fox and the frog",
+    "The cat and the dog",
+    "The bird and the fish",
+    "The cow and the pig"
+   ],
+   "s": 7
+  },
+  {
+   "q": "Why does the frog bring flour?",
+   "a": [
+    "To help make bread",
+    "To play a game",
+    "To clean the house",
+    "To feed a bird"
+   ],
+   "s": 5
+  }
+ ],
+ "fix": [
+  [
+   {
+    "s": 1,
+    "word": "bakes",
+    "fake": "burns",
+    "opts": [
+     "bakes",
+     "eats",
+     "makes"
+    ]
+   },
+   {
+    "s": 3,
+    "word": "sad",
+    "fake": "happy",
+    "opts": [
+     "sad",
+     "mad",
+     "bad"
+    ]
+   },
+   {
+    "s": 5,
+    "word": "fresh",
+    "fake": "rotten",
+    "opts": [
+     "fresh",
+     "flesh",
+     "frost"
+    ]
+   },
+   {
+    "s": 7,
+    "word": "share",
+    "fake": "hide",
+    "opts": [
+     "share",
+     "shape",
+     "shake"
+    ]
+   }
+  ],
+  [
+   {
+    "s": 0,
+    "word": "purple",
+    "fake": "orange",
+    "opts": [
+     "purple",
+     "purr",
+     "people"
+    ]
+   },
+   {
+    "s": 4,
+    "word": "green",
+    "fake": "grey",
+    "opts": [
+     "green",
+     "greet",
+     "glean"
+    ]
+   },
+   {
+    "s": 6,
+    "word": "giant",
+    "fake": "tiny",
+    "opts": [
+     "giant",
+     "giants",
+     "gaunt"
+    ]
+   },
+   {
+    "s": 3,
+    "word": "sings",
+    "fake": "sinks",
+    "opts": [
+     "sings",
+     "sing",
+     "singe"
+    ]
+   }
+  ]
+ ]
+}

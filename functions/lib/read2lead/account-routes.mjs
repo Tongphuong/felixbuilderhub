@@ -59,6 +59,10 @@ import * as route72 from '../../api/read2lead-homework-submit.js';
 import * as route73 from '../../api/read2lead-homework-video.js';
 import * as route74 from '../../api/admin/classes/[id]/osad-grade.js';
 import * as route75 from '../../api/read2lead-homework-log.js';
+import * as route76 from '../../api/admin/osad-games.js';
+import * as route77 from '../../api/admin/osad-games/[key].js';
+import * as route78 from '../../api/admin/osad-games/[key]/approve.js';
+import * as route79 from '../../api/admin/osad-games/[key]/asset/[name].js';
 
 import * as hostRoute0 from '../../api/admin/classes/[id]/homework-extract.js';
 import * as hostRoute1 from '../../api/admin/classes/[id]/homework-photo.js';
@@ -128,6 +132,10 @@ export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/read2lead-library", file: "functions/api/read2lead-library.js", state: "transactional", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route51 }),
   Object.freeze({ pattern: "/api/read2lead-osad-video", file: "functions/api/read2lead-osad-video.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: code-authorized Range stream of an assigned story video; read-only R2 capability.", handlers: route69 }),
   Object.freeze({ pattern: "/api/admin/osad-catalogue", file: "functions/api/admin/osad-catalogue.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: admin story picker titles from the private catalogue; read-only R2 capability.", handlers: route70 }),
+  Object.freeze({ pattern: "/api/admin/osad-games", file: "functions/api/admin/osad-games.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-OSAD-GAMES: admin list of story game packs with draft/approved status; read-only R2 capability.", handlers: route76 }),
+  Object.freeze({ pattern: "/api/admin/osad-games/[key]", file: "functions/api/admin/osad-games/[key].js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-OSAD-GAMES: admin read of one story game pack (draft and approved) with checks; read-only R2 capability.", handlers: route77 }),
+  Object.freeze({ pattern: "/api/admin/osad-games/[key]/approve", file: "functions/api/admin/osad-games/[key]/approve.js", state: "transactional", execution: "media-write", methods: Object.freeze(["POST"]), reason: "R2L-OSAD-GAMES: the teacher approves a story game pack; one JSON overwrite of data.json, no account record.", handlers: route78 }),
+  Object.freeze({ pattern: "/api/admin/osad-games/[key]/asset/[name]", file: "functions/api/admin/osad-games/[key]/asset/[name].js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-OSAD-GAMES: admin Range stream of a pack voice or picture; read-only R2 capability.", handlers: route79 }),
   Object.freeze({ pattern: "/api/admin/classes/[id]/osad-submissions", file: "functions/api/admin/classes/[id]/osad-submissions.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: admin list and playback of submitted videos; read-only R2 capability.", handlers: route71 }),
   Object.freeze({ pattern: "/api/read2lead-homework-submit", file: "functions/api/read2lead-homework-submit.js", state: "transactional", execution: "media-write", methods: Object.freeze(["POST"]), reason: "R2L-XMAS-OSAD: homework video upload; pays once and opens a door inside the account transaction, deferred media cleanup on failure.", handlers: route72 }),
   Object.freeze({ pattern: "/api/read2lead-homework-video", file: "functions/api/read2lead-homework-video.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-XMAS-OSAD: the child's own submitted homework video, Range stream; R2 key from the stored submission record; read-only R2 capability.", handlers: route73 }),
