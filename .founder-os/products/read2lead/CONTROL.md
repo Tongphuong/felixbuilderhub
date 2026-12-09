@@ -6,15 +6,366 @@
   - Free for everyone via self sign-up.
   - Cheapest possible running cost.
   - Then FROZEN: fixes only, no features.
-- **MODE: MAINTENANCE ONLY (back since 2026-10-21, after R2L-ISLAND R3).** Fixes only, no features; usual review and Phương's "Deploy to production". Runbook: _ops/outbox/R2L_MAINTENANCE.md.
-- Active workers: 2 for R2L-MAINT-1 (Mark — harness + flaky tests; Steve — storyboard weight, admin-gifts fallback, 3D Minny measurement)
-- Last updated: 2026-10-21
+- **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
+- Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
+- Last updated: 2026-12-05.
+  - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
+    - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
+    - R2, the "story week" practice steps (ticks, not 💎): pictures next;
+    - R3, B1/IELTS: its own plan later.
+  - R1 pictures APPROVED 2026-12-05 ("yes, all 5 are right; keep the 3 quick notes; use my homepage photo"). Spec: _ops/specs/SPEC_R2L_HOMEWORK_V2.md.
+  - R2L-CODEX-P2 COMPLETE (local main a0308f1, rides with the next release).
+  - Website restructure ("two clear doors") comes after homework. 2026-12-04: **Christmas (v111) LIVE; homework shipped DORMANT** pending the homework-v2 plan (Phương's 2026-12-04 decisions: homework diamonds granted only by him by quality — remove the automatic 20💎 before switching homework on; kid page homework-first; site keeps 4 purposes; he picks story videos and brings them by USB). Memory: project_homework_v2_decisions.md.
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now ~/work/r2l-releases/v109-20261021; live Worker 40b3f245 (rollback 22319667 = v108, 49b59f3f = v107).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/xmas-rc6** (= v111, 2026-12-04; its wrangler.release.json holds absolute paths — do not move it); live Worker **1e7dd7d6** (rollback fb53cb18 = v110, then 40b3f245 = v109).
 
 ## Current task
+
+- Task ID: R2L-OSAD-GAMES (One Story a Day story games. Step 0: story game packs, prepared on this PC and approved by Phương in admin. Step 1: Live mode, a team game on the class TV behind the admin password. Step 2, Homework mode, is task R2L-OSAD-HOMEWORK-PATH: planned alongside, built after Live mode is in use)
+- Status: active
+- Status notes:
+  - Plan APPROVED by Phương 2026-12-09 (~/.claude/plans/sorted-petting-wreath-of-4651fa2e-6d1a-4145-9077-d72a19630b68.md).
+  - Pictures APPROVED 2026-12-09 ("yes all 4 are right, go ahead"): `_ops/outbox/osad-games/`.
+  - Spec: `_ops/specs/SPEC_R2L_OSAD_GAMES.md`. §3 holds the contracts, §4 the lanes and files, §6 the acceptance criteria.
+  - Dispatched 2026-12-09.
+  - BOTH LANES MERGED into local main 7bd15b9 (not pushed); 0 lanes open.
+    - Lane S: Buffet approve; addenda S-1 and S-2.
+    - Lane U: Buffet reject, fix U-1, approve.
+  - Next:
+    - The real packs: Phương's laptop is copying the audio and pictures onto the USB via `HANDOFF_COPY_ONESTORY_MEDIA_2026-12-09.md`.
+    - Then prep the 3 ready stories (dry run, then his OK for --apply).
+    - Then the release on his "Deploy to production".
+- Owner: Elon (spec, pictures, prep-tool runs, integration). Builders: Mark (prep script, pack storage, approval API) and Steve (Live screens, approval page). Reviewer: Buffet.
+- Source:
+  - the handoffs `HANDOFF_ONESTORY_HOMEWORK_2026-11-27.md` and `HANDOFF_ONESTORY_HOMEWORK_ADDENDUM_GAMES_2026-12-08.md` (repo root, listed in .git/info/exclude);
+  - the games pack in `~/work/onestory-data/games/`. Its `code/` is the template and builder. Its `content/` holds book text and never goes in the repo.
+- Phương's decisions (2026-12-09):
+  - Two separate modes, Live (class) and Homework (home), with one goal: hear the story many times, understand it, and produce the language later.
+  - Level 1 gets 2 stories a week, Level 2 gets 1. A story opens Monday and closes Sunday. One video per story.
+  - A missed video comes back as "Bài nợ" until it is filmed. The video is open from the start.
+  - Homework games pay once per game per story: 10💎 at the first 2★, +5💎 at the first 3★, at most 45💎 per story from the 3 main games.
+  - Live mode pays nothing; he gives 💎 by hand.
+  - Packs are prepared on this PC. He approves the questions before kids see them.
+  - Build Live mode first. R1 (the video) does NOT launch alone: it launches inside Homework mode.
+- Supersedes: the R2 "story week" addendum in SPEC_R2L_HOMEWORK_V2.md. Minny's spoken questions and the retell ×3 are dropped for now.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: LLM drafts of at most USD 0.05 per story (≈ USD 0.65/month); storage ≈ 1.3 MB per story; no new service.
+- Reuse survey:
+  - Baamboozle (a live team quiz on one shared screen): rejected as a base. The free plan is limited to one mode, the book's voice and pictures would have to go to a third party, and it has no story-audio rounds. Phương may keep using it in class as it is.
+  - Blooket (solo and homework game modes): rejected. Kids would leave their link, the book content would be uploaded to a third party, there is no filmed retell, and there is no 💎 tie-in.
+  - Wayground / Quizizz (self-paced homework, power-ups, audio questions): rejected for the same reasons, plus separate accounts and reports.
+  - H5P (open-source interactive content: sequencing, quizzes): rejected. It needs a separate host (WordPress, Moodle or Lumi), has no team scoreboard, and has no tie to kid links or 💎.
+  - Verdict: reuse Phương's own `story_games.html` (played in class 08/12) as the shared engine.
+- Waiting on Phương:
+  1. Copy the book audio and pictures to the USB (5 laptop folders).
+  2. Approve the pictures.
+- Lane:
+  - Mark (lane S, server and prep tool): worktree `.claude/worktrees/mark-osad-games`, branch claude-bg/mark-osad-games.
+  - Steve (lane U, Live and approval screens): worktree `.claude/worktrees/steve-osad-live`, branch claude-bg/steve-osad-live.
+  - Both are cut from local main via `company dispatch register … --create`, with disjoint files.
+  - Steve codes against the §3.3 contract with stubs. Integration order: S first, then U.
+  - Why two workers in parallel: the files are disjoint and the contract is fixed in the spec, so the lanes don't wait on each other. The same shape as R1's lanes S/U.
+- Starting commit: local main e28d9f1 (not pushed; origin/main aad2a63 = live v111 Pages).
+- Files owned: exactly as spec §4.
+  - Mark (lane S):
+    - functions/lib/read2lead/osad-games.mjs;
+    - functions/api/admin/osad-games.js;
+    - functions/api/admin/osad-games/[key].js;
+    - functions/api/admin/osad-games/[key]/approve.js;
+    - functions/api/admin/osad-games/[key]/asset/[name].js;
+    - scripts/osad/prep-osad-games.mjs;
+    - tests/osad-games-pack.test.mjs, tests/osad-games-admin-api.test.mjs, tests/osad-games-prep.test.mjs, tests/fixtures/osad-games/*;
+    - EDIT functions/lib/read2lead/account-routes.mjs, schemas/SCHEMA.md, and tests/read2lead-account-host-routes.test.mjs (only if the route tests require it).
+    - Addendum S-1: EDIT functions/lib/read2lead/account-service.mjs (the media-read wrapper gets list(), read-only) plus its covering test.
+  - Steve (lane U):
+    - src/pages/admin/live.astro, src/pages/admin/osad-games.astro;
+    - src/lib/osad-games/engine.mjs, src/lib/osad-games/audio.mjs;
+    - src/scripts/osad-live.ts, src/scripts/osad-games-admin.ts;
+    - src/styles/osad-live.css, src/styles/osad-games-admin.css;
+    - tests/osad-games-engine.test.mjs, tests/osad-games-ui.test.mjs;
+    - scripts/osad/live-e2e.mjs (the AC6 run, launched by hand);
+    - EDIT src/pages/admin/index.astro.
+- Acceptance criteria: AC1–AC10 in spec §6.
+  - AC1: validator rules.
+  - AC2: admin API.
+  - AC3: route table registered.
+  - AC4: prep tool pure parts and dry-run safety.
+  - AC5: engine maths.
+  - AC6: Live end-to-end with MUTE, offline after Start, reload restore.
+  - AC7: approval page.
+  - AC8: screens vs approved pictures at 1280×720 / 1920×1080 / 1024×768 and admin 1280 / 768.
+  - AC9: nothing kid-facing changed, protected files untouched, full npm test green.
+  - AC10: no book content in the repo.
+- Stop condition:
+  - Per lane: a committed branch, targeted tests green, and one report.
+  - No push, merge, deploy or R2 write by workers (`--apply` is Elon-only after Phương's OK, rule 32).
+  - Stop and ask if:
+    - a protected or kid-facing file would need to change;
+    - the gateway media-write contract doesn't fit (spec §3.3);
+    - book content would be needed in the repo.
+- Runtime bindings/secrets:
+  - No new env.X in functions/. Uses R2L_MEDIA (confirmed in Production AND Preview on 2026-12-04).
+  - The prep tool (a local script, not a function) reads OPENROUTER_API_KEY from Elon's shell at run time.
+  - At release: update the route-table pin R2L_ACCOUNT_ROLLOUT_SHA256 per docs/R2L_WORKER_RELEASE.md.
+- State inventory:
+  - Live: {story with NP=5 / NP≠5} × {surprises on / off} × {timer on / off} × {2 / 3 / 4 teams} × {network ok / lost after Start} × {reload mid-round} × {sessionStorage ok / throws} × 1280×720 / 1920×1080 / 1024×768.
+  - Approval: {none / draft / approved} × {valid / invalid edit} × {8–12 questions} × 1280 / 768.
+- Operational reality:
+  - Packs exist only after Phương's USB copy and an Elon-run prep with his OK.
+  - The admin pages need a Pages + Worker release on his "Deploy to production". That release also carries R1 (dormant) and CODEX-P2.
+  - Rollback: Worker fb53cb18 + Pages 44c1b9ee (= v111).
+- Tradeoff watch:
+  - 1) **Draft quality.** Signal: Phương rewrites many drafted questions. Query: changed quiz/fix items between draft.json and data.json per story, counted by Elon after each approval batch. Threshold: more than 4 of 12 questions changed on 3 stories in a row → revise the prompt before the next batch.
+  - 2) **Storage.** Signal: the R2 bucket growing. Query: Cloudflare R2 bucket size (`wrangler r2 bucket info` or the dashboard) at each pack upload. Threshold: 6 GB → tell Phương.
+  - 3) **Class reliability.** Signal: a freeze or silent round in a real class. Query: Elon asks Phương after each of the first 3 Live classes. Threshold: any freeze or silent round → a fix before the next class.
+- Design self-verification:
+  - **What Steve rendered:** the built dist in real Chrome via `scripts/osad/live-e2e.mjs --shots`, against the approved pictures `_ops/outbox/osad-games/shots/`. That is 27 PNGs in `_ops/outbox/osad-games/built/`:
+    - Live setup, listen, tiles, fix, echo, retell and end at 1280×720, 1920×1080 and 1024×768;
+    - admin at 1280×800 and 768;
+    - rounds 2 and 6 at NP 4 and NP 6, 1280×720.
+  - **What Elon checked by eye:** the whole screen for listen 1920, tiles 1920, echo 1280 and retell 1280. Buffet spot-checked r2-np6 and r6-np4.
+  - **Verdict:** match, with these accepted differences:
+    - an "← Admin" link;
+    - real form controls instead of the mock's pills;
+    - "Hoàn tác" instead of "Soạn lại câu này" (spec deviation);
+    - surprise tiles reveal their label only when used;
+    - the Echo, and round 2 at NP 6, control rows wrap to 2 lines at 1280 (cosmetic);
+    - Fredoka was blocked in the test run (fallback font in the PNGs).
+  - **Still pending:** a re-check on the deployed release (rule 20).
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending. Phương approves one story on the admin page and runs one real class on the TV (rule 26).
+
+## Paused task — R2L-HOMEWORK-V2-R1 (built and reviewed; launches inside Homework mode, R2L-OSAD-HOMEWORK-PATH)
+
+- Task ID: R2L-HOMEWORK-V2-R1 (homework v2 release 1: no automatic 20💎; redo until marked; Phương marks each video with 💎 and a note; per-class assignment history and a weekly log for kid, parent and admin; one-time "Thầy Felix đã chấm bài!" celebration; library opens on today's story plus one book)
+- Status: active
+- Owner: Elon (Lead; spec, contracts, integration, picture check). Builders: Mark (lane S, server) and Steve (lane U, screens). Reviewer: Buffet. Approved by Phương 2026-12-05 (plan via plan mode; pictures: "yes, all 5 are right", keep the 3 quick notes, use his homepage photo).
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-hw2-server`, branch claude-bg/mark-hw2-server.
+  - Steve: worktree `.claude/worktrees/steve-hw2-ui`, branch claude-bg/steve-hw2-ui.
+  - Both are cut from local main via `company dispatch register … --create`, with disjoint files. Integration order: S first, then U on top.
+- Starting commit: local main a0308f1 (not pushed; origin/main aad2a63 = live v111 Pages).
+- Spec: _ops/specs/SPEC_R2L_HOMEWORK_V2.md. §3 holds the contracts, §4 the lanes and files, §5 the screens, §6 the acceptance criteria. Design of record: _ops/outbox/homework-v2/mocks/*.html (approved 2026-12-05).
+- Files owned: exactly as spec §4.
+  - Mark (lane S): functions/lib/read2lead/osad-homework.mjs; functions/api/read2lead-homework-submit.js; functions/api/read2lead-progress.js (homework card fields only); functions/api/admin/classes/[id]/homework.js; functions/api/admin/classes/[id]/osad-submissions.js; new functions/api/admin/classes/[id]/osad-grade.js; new functions/api/read2lead-homework-log.js; functions/lib/read2lead/account-routes.mjs; tests/read2lead-osad-homework.test.mjs; new tests/read2lead-homework-v2.test.mjs; any existing test that asserted the 20💎.
+  - Steve (lane U): src/pages/read2lead/homework.astro; src/scripts/read2lead-homework.ts; src/components/Read2LeadChildHome.astro; src/scripts/read2lead-child-home.ts; src/pages/ho-so/ho-so-parent-view.ts (+ ho-so.css); src/pages/admin/classes.astro; src/pages/read2lead/library.html; src/scripts/read2lead-book-library.mjs; new tests/read2lead-homework-v2-ui.test.mjs; updates to tests/read2lead-book-library.test.mjs, tests/admin-classes.test.mjs and tests/r2l-homework.test.mjs.
+- Acceptance criteria: AC1–AC10 in spec §6.
+  - AC1: no auto pay.
+  - AC2: replace before or after a mark.
+  - AC3: grade pays only the delta, idempotent, with limits and class checks.
+  - AC4: assignment history, missed weeks, late joiners.
+  - AC5: surface (rule 31).
+  - AC6: cross product (rule 30).
+  - AC7: screens vs mocks at 390/1280.
+  - AC8: celebration once, no dead end.
+  - AC9: library default.
+  - AC10: full npm test green, no protected file changed.
+- Stop condition: per lane, a committed branch plus targeted tests plus one full `npm test` green, then a report. No push, merge or deploy without Elon. Production needs Phương's "Deploy to production". R2 catalogue/video uploads need his OK.
+- Cost ceiling: Claude team (Max plan, not metered); runtime USD 0 new (no new service; storage stays under the free tier, watched below).
+- Reuse survey:
+  - Google Classroom (assignments + grading + private comments): rejected. 6–12-year-olds have no Google accounts; kids already have permanent magic links; marks must pay Read2Lead diamonds.
+  - Seesaw (kid video portfolios + teacher feedback): rejected. Paid per class, a separate login and app for parents, no diamond tie-in.
+  - Moodle assignment module (open source): rejected. A separate PHP server plus accounts, far heavier than 2 endpoints, no fit with the Worker/SQL account store.
+  - Flip (Microsoft video responses): no fit, the service was shut down in 2024.
+  - Verdict: custom, built on our own live pieces (osad-homework records, `rewardStudent`, the parent portfolio pattern).
+- State inventory:
+  - Kid: {no class / todo / submitted / replaced / marked / re-marked lower / missed weeks / joined the class late} × {1–24 Dec door day / after season} × {localStorage ok / throws} × 390/768/1024/1280.
+  - Admin marking: {phone / computer} × {unmarked / marked / not submitted} × {quick button / Số khác / chip note}.
+  - Library: {first visit / returning}.
+- Operational reality:
+  - Ships only with the next Worker release (base ~/work/r2l-candidates/xmas-rc6; the library page is a Worker asset). Pages and Worker stay on the same commit.
+  - Homework stays effectively off until Phương's chosen stories are uploaded (`build-osad-catalogue.mjs --apply`, his OK) and he sets a week.
+  - Rollback: Worker fb53cb18 + Pages 44c1b9ee (= v111).
+- Tradeoff watch:
+  - 1) **Storage** (keep every video). Signal: R2 bucket felixbuilderhub-read2lead nearing the free 10 GB. Query: Cloudflare R2 bucket size (dashboard or `wrangler r2 bucket info`), checked at every release and monthly. Threshold: 6 GB → tell Phương.
+  - 2) **Marking backlog** (diamonds wait for Phương). Signal: videos waiting. Query: osad-submissions rows with `mark` null and `submitted_at` older than 7 days. Threshold: more than 10 → remind Phương.
+  - 3) **Kids stop submitting** without the instant 20💎. Signal: falling submissions. Query: submitted ÷ codes per assignment (`osad_assign:{CLASS}` vs `osad_hw:*`). Threshold: under 50% for 2 weeks running → report to Phương.
+- Runtime bindings/secrets: no new env.X. Uses R2L_MEDIA and READ2LEAD_CODES, already confirmed in Production AND Preview on 2026-12-04 (see the XMAS block).
+- Design self-verification:
+  - Steve rendered a local `astro build` of e28d9f1's screens, with the §3 API responses stubbed, in real Chrome via Playwright. He re-shot every state at the final lane tip f220188 and viewed each one; e28d9f1 changed no default layout.
+  - States: kid submitted / marked / todo / log-failed (390), kid 768/1280, home 390, celebration 390/1280, parent 390, admin 390/1024/1280, library 390/1280.
+  - PNGs: _ops/outbox/homework-v2/built/*.png.
+  - Elon compared them against the approved mocks (_ops/outbox/homework-v2/shots/), checking home, kid homework, celebration and admin 390 by eye. Buffet spot-checked admin 1280.
+  - Verdict: match, with these accepted differences:
+    - December shows the Christmas night look instead of the daytime sky;
+    - the home "submitted" state keeps v111's green block (the approved caption: only the text changes);
+    - library "Đã nghe" pills and parent video durations are dropped (no data);
+    - admin adds a "Tuần" week picker and native video controls.
+  - Still pending: a re-check on the deployed release (rule 20).
+- Founder handoff: review page _ops/outbox/homework-v2/review-r1.html (approved vs built, side by side; what is done; what only he can check: a real phone camera upload on mobile data and marking on his phone). Three asks:
+  1. the first week's stories plus their videos by USB;
+  2. "Deploy to production";
+  3. the phone test on Android + iPhone, then set the first real week.
+- Verified commit: e28d9f1e78a03983dc62a4ce5b2545bee21749d7 (local main; Buffet ledger approve for lane S tip 2d4a5c1 and lane U tip e28d9f1). Not on origin yet: it rides with the release.
+- Founder-operated surface check: pending. Phương drives the marking screen on production with the QA class (rule 26), as part of his phone test.
+
+## Previous task — R2L-CODEX-P2 (complete)
+
+- Task ID: R2L-CODEX-P2 (dev tooling only: the release rehearsal's default synthetic-fixture path and the release doc stop pointing into the retired ~/Documents/Codex folder; Codex workshop retirement Phase 2 step 2)
+- Status: complete
+- Owner: Elon (Lead); builder Mark; reviewer Buffet. Approved by Phương 2026-12-04 (Codex retirement plan, Phase 2) and re-confirmed 2026-12-05 ("Yes, start it now").
+- Lane: one background worker in the named worktree `.claude/worktrees/mark-codex-p2` (branch claude-bg/mark-codex-p2, cut from local main aad2a63 via `company dispatch register … --create`).
+- Starting commit: aad2a63 (main = origin/main = live v111)
+- Spec: the synthetic fixture (rehearsal-v90-fixture.mjs + sibling candidate-v90-inactive/ + sky-release-proof.json) now lives at ~/work/r2l-workshop/rehearsal-fixture-v90/ (moved 2026-12-04, hard-linked). scripts/r2l-release/rehearse.mjs:38-39 still defaults to /home/felixbuilderhub/Documents/Codex/…/rehearsal-v90-fixture.mjs, which resolves only through a leftover shortcut folder. Repoint the default to path.join(os.homedir(), 'work', 'r2l-workshop', 'rehearsal-fixture-v90', 'rehearsal-v90-fixture.mjs') (keep `--fixture` override), fix the header comment (:12-14), and update docs/R2L_WORKER_RELEASE.md (:71 historical first-release base — mark as historical/deleted 2026-12-04; :106-108 known dependency → new folder; :199-204 hard-links note → the Codex folder is gone, the live base is ~/work/r2l-candidates/<live> plus ~/work/r2l-releases/). After merge, Elon removes the ~/Documents/Codex shortcut and re-runs the rehearsal tests.
+- Files owned: Mark — scripts/r2l-release/rehearse.mjs; docs/R2L_WORKER_RELEASE.md.
+- Acceptance criteria:
+  - T1: `grep -rn "Documents/Codex"` over scripts/, tests/, docs/R2L_WORKER_RELEASE.md returns nothing except clearly-historical wording in the doc.
+  - T2: tests/r2l-rehearsal-routing.test.mjs PASS with the NEW default (no `--fixture` flag), not skipped.
+  - T3: after Elon removes ~/Documents/Codex, T2 still PASSES (proves nothing reaches the old path).
+  - T4: one full `npm test` 0 fail (Buffet's run at review).
+- Stop condition: committed branch, targeted test green, report. No push or merge without Elon; nothing shipped (dev tool only — it rides along with the next release).
+- Cost ceiling: Claude Sonnet background worker — Max plan usage, not metered; runtime USD 0.
+- Reuse survey: N/A — a path-constant and doc correction in our own release tool; the existing fixture is REUSED as-is from its new folder and nothing new is built (no external candidate is applicable).
+- State inventory: default path (no flag) vs `--fixture` override; shortcut present vs removed.
+- Operational reality: affects only local rehearsals on this PC; production untouched.
+- Tradeoff watch: N/A — no shortcut taken; removes a dependency on a folder that is being deleted.
+- Runtime bindings/secrets: N/A — no new env.X.
+- Design self-verification: N/A — non-visual dev tooling.
+- Founder handoff: plain-language report in chat 2026-12-05: "the release test now uses the test data's new folder; the last Codex shortcut is deleted; nothing kids see changed; it ships with the next release". No decision was needed; the step had been approved 2026-12-04 and re-confirmed 2026-12-05.
+- Verified commit: a0308f12f5141113f6d99014ace488a297a7b759 (Buffet review ledger tip-a0308f1… approve)
+- Release state: `company merge` fast-forward → local main a0308f1, NOT pushed. It rides with the next release, so the Pages commit stays equal to the Worker candidate commit. Only scripts/r2l-release/rehearse.mjs and docs/ changed.
+- Founder-operated surface check: N/A — no founder-operated surface touched.
+
+## Acceptance criteria reconciliation
+
+- R2L-OSAD-GAMES (both lanes merged into local main 7bd15b9 on 2026-12-09; packs and release pending):
+  - AC1: PASS. Every validator rule has a failing and a passing test (tests/osad-games-pack.test.mjs); made-up fixtures.
+  - AC2: PASS. The list, detail, approve and asset contracts are tested. Buffet's probes confirmed:
+    - approve can't change anything but quiz and fix;
+    - an invalid body writes nothing;
+    - a draft-only pack with a missing asset gives the Vietnamese 404;
+    - traversal → 400.
+  - AC3: PASS. The 4 routes are in account-routes.mjs. The list route works through the REAL gateway (addendum S-1: media-read wrapper get + list). The middleware refuses unauthenticated access.
+  - AC4: PASS. Path mapping, timing maths and auto_chunks parity, dry-run safety, and data.json never in the put plan. Known non-port: `wordTimes` (addendum S-2 follow-up).
+  - AC5: PASS. The engine maths, plus fair hashed shuffles (addendum U-1: 3,000-seed test; Buffet's probe gave slots 25/25/25/25%, all-12-same 0%).
+  - AC6: PASS. Real-Chrome e2e, 14/14: offline after Start, reload restore, sessionStorage throwing, NP 4/6 with surprises off.
+  - AC7: PASS. The approval page tests include Hoàn tác restoring the loaded row after deletions (round-1 bug fixed).
+  - AC8: PASS on the local render (see Design self-verification). The deployed re-check is pending.
+  - AC9: PASS. No kid-facing or protected file in either lane. Full `npm test` on 7bd15b9: 4419 / 4415 pass / 0 fail / 4 skip.
+  - AC10: PASS. Buffet's scripted corpus checks on both lanes found 0 sentence or item matches; no media committed.
+  - Review history: lane S approved first time. Lane U was REJECTED in round 1 (the quiz answer order leaked: about 25% of games put all 12 answers in one slot; Hoàn tác used a draft index), fixed per addendum U-1, and approved in round 2.
+
+## Paused acceptance reconciliation — R2L-HOMEWORK-V2-R1
+
+- R2L-HOMEWORK-V2-R1 (built and reviewed 2026-12-05; release pending):
+  - AC1: PASS. A first submit pays 0 and leaves the balance unchanged (tests/read2lead-homework-v2.test.mjs). Buffet's whole-repo grep found no pay path, and "+20 kim" is absent from src/.
+  - AC2: PASS.
+    - Replace before the mark: swap, old object deleted after the save, no door.
+    - Replace after the mark → 409.
+    - Marked between the pre-check and the save → 409, with rollback (race test).
+    - Without `replace`: replay.
+  - AC3: PASS. Delta pay through the real rewardStudent (re-save 0, 20→30 +10, a lower mark floored), limits, not_in_class 403, unknown sub 404. Non-blocking: on the plain-KV path a grade has no lock of its own; the gateway serializes it and the UI disables Save in flight.
+  - AC4: PASS. A re-save merges codes; a missed week; a late joiner doesn't see older weeks; the old payload shape doesn't crash (Buffet probe).
+  - AC5: PASS. Real log handler plus real homeworkTodayFor (lane S). Real renderParentView wiring test (lane U; mutation-checked by Buffet).
+  - AC6: PASS. Cross product replace × marked × door day × not in class (test at line ~480).
+  - AC7: PASS. Local render vs the mocks, see Design self-verification. A re-check on the deployed release is still due (rule 20).
+  - AC8: PASS. Celebration once per sub_id+marked_at, again after a changed mark; close works when localStorage throws (hand-rolled DOM test).
+  - AC9: PASS. Library first visit = Bộ 1 · Quyển 1, returning = last book, chip switch (tests). The finish-listening code is untouched.
+  - AC10: PASS. Buffet's full `npm test` on e28d9f1: 4299 / 4295 pass / 0 fail / 4 skip. No protected file changed.
+  - Review history: lane U round 1 was REJECTED by Buffet. The parent weekly-task call had been swallowed into a comment; all tests were green and couldn't see it. Fixed, a real-path test added, approved in round 2.
+  - Files-owned additions accepted at review: src/styles/read2lead-homework.css and tests/r2l-xmas-offseason.test.mjs (Steve).
+
+## Previous acceptance reconciliation — R2L-CODEX-P2
+
+- T1: PASS. `grep -rn "Documents/Codex" scripts tests docs/R2L_WORKER_RELEASE.md` → one hit, docs/R2L_WORKER_RELEASE.md:71, labelled "history only; that Codex folder was deleted on 2026-12-04" (Buffet; main had 4 hits).
+- T2: PASS. `node --test tests/r2l-rehearsal-routing.test.mjs` with the new default → 5 tests / 3 pass / 0 fail / 2 skipped. The 2 skips need candidate xmas-rc2-pages, deleted 2026-12-05 on Phương's OK. They cover candidate-added page routing, which this change does not touch; that routing is exercised by the xmas-rc6 smoke ("serving candidate-added pages: /read2lead/homework").
+- T3: PASS. Buffet ran strace on the xmas-rc6 rehearsal: 0 file accesses under ~/Documents, 1463 under ~/work/r2l-workshop/rehearsal-fixture-v90. Then Elon deleted ~/Documents/Codex (a README plus a symlink chain) and re-ran from main a0308f1: routing test 3/0 fail/2 skip; `rehearse.mjs --candidate ~/work/r2l-candidates/xmas-rc6` → "PASS rehearsal: smoke ok, 4 _astro assets byte-identical to candidate, outbound attempts=0".
+- T4: PASS. Buffet's full `npm test` on a0308f1 → 4258 tests / 4254 pass / 0 fail / 4 skipped.
+- Side note (not a criterion): xmas-rc6's UPLOAD-MANIFEST.json and its __private/package.json `evidence_ref` fields still name old Codex paths. They are historical records, dangling since the 2026-12-04 quarantine delete. Nothing reads them as files: `grep` over scripts/r2l-release/ and functions/ finds no reader of UPLOAD-MANIFEST, and `evidence_ref` is validated as text only (publisher-contract.mjs:36).
+
+## Paused task — R2L-XMAS-OSAD (homework part dormant until the homework-v2 plan)
+
+- Task ID: R2L-XMAS-OSAD (One Story a Day homework first; old StoryWeaver books hidden; library listening counts; Christmas look + 24-door countdown, 1 Dec–1 Jan)
+- Status: active — Part 1 RELEASED 2026-12-04 (v111: Christmas look, countdown, OSAD library, old books retired); homework part dormant until the homework-v2 plan.
+  - Plan approved: Phương "let's start the work", 2026-11-28.
+  - Release approved: Phương 2026-12-04 "keep, keep, deploy to production" (A: library button stays after the reader + audio; B: rank card + leaderboard stay on the Christmas home).
+  - The daily story = his homework (his answer, 2026-11-28).
+- Owner: Elon (Lead; spec, contracts, Christmas pictures, integration). Builders: Mark ×2 (lane B books/library/countdown server; lane H homework Step 1 server + admin) and Steve (lane U kid screens + Christmas look, only after Phương approves the pictures). Reviewer: Buffet.
+- Lane:
+  - three background workers in named worktrees (`company dispatch register … --worktree <name> --create`), disjoint files;
+  - team-level cost is justified by a hard date (Christmas must be live in the first week of December) and two independent lanes (books/Christmas vs homework), per Phương's "both at once".
+- Starting commit: 6b6e1f5 (main = origin/main; live Worker fb53cb18 = v110).
+- Spec: _ops/specs/SPEC_R2L_OSAD_HOMEWORK_XMAS.md (§3 lanes and files, §6 acceptance). Source handoff: ~/work/onestory-data/HANDOFF_ONESTORY_HOMEWORK_2026-11-27.md.
+- Files owned: exact lists in spec §3.
+  - Mark (lane B):
+    - functions/api/generate-read2lead-pack.js;
+    - functions/lib/read2lead/osad-listen.mjs (new);
+    - functions/api/read2lead-library-complete.js (new);
+    - functions/lib/read2lead/account-routes.mjs (lane B adds both lanes' route entries);
+    - functions/api/read2lead-progress.js;
+    - src/data/monster-parts.json + the game policy hat lock;
+    - tests/read2lead-osad-listen.test.mjs (new) + selection tests;
+    - the 11 baseline date-drift test fixes.
+  - Mark (lane H):
+    - functions/api/_homework.js;
+    - src/components/admin/HomeworkModal.astro;
+    - src/pages/admin/classes.astro;
+    - functions/api/read2lead-osad-video.js (new);
+    - functions/api/read2lead-homework-submit.js (new);
+    - functions/lib/read2lead/osad-homework.mjs (new);
+    - scripts/osad/build-osad-catalogue.mjs (new);
+    - homework tests.
+  - Steve (lane U):
+    - src/styles/r2l-season-christmas.css (new) + the season module;
+    - src/components/Read2LeadChildHome.astro;
+    - src/scripts/read2lead-child-home.ts;
+    - src/styles/read2lead-home-island.css;
+    - src/pages/read2lead/homework.astro (new) + script;
+    - src/pages/read2lead/library.astro;
+    - src/scripts/read2lead-book-library.mjs;
+    - public/assets/cosmetics/hat/santa.svg;
+    - tests/design-tokens.test.mjs.
+    - Added 2026-11-28 from the lane B / H reports:
+      - src/pages/ho-so/ho-so-parent-view.ts: hide or replace "Cho con làm lại" for `library:` entries;
+      - src/pages/ho-so/ho-so-kid-view.ts (~L354-361) and src/scripts/r2l-builder.client.ts (~L366-368): the no-story refusal must offer a way forward (library or home), not only "retry";
+      - the companion page must show the Santa hat locked until 24 doors;
+      - the homework page must show a Vietnamese fallback for the gateway's 409 account_changed_retry / 503 account_transaction_unavailable;
+      - remove the TEMPORARY santa.svg test stubs (game-policy / game-assets tests) in the merge that lands santa.svg.
+  - Mark (lane B) also owns: functions/api/_read2lead-v2-state.js (Santa lock in saveAvatarMonster).
+  - Mark (lane H) also owns: functions/api/admin/osad-catalogue.js, functions/api/admin/classes/[id]/osad-submissions.js.
+  - Elon: _design/read2lead-giang-sinh/ (the approved pictures), _ops/specs/design-contracts/r2l-christmas/.
+- Acceptance criteria: AC1–AC9 in spec §6.
+- Non-goals:
+  - automatic scoring (handoff Step 2);
+  - Zalo reminders (Step 3);
+  - Level 3;
+  - lessons or slides for self-study;
+  - any OSAD content in the PUBLIC repo;
+  - parent page / main site look.
+- Stop condition: per lane, a committed branch + targeted tests + one full `npm test` green, then a report. No push, merge or deploy without Elon; production needs Phương's "Deploy to production"; R2 uploads need his OK.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime USD 0 new: Workers AI Whisper is not used in Step 1; R2 stays under the free 10 GB, because only the assigned stories' videos are uploaded. Any paid storage → ask Phương first.
+- Reuse survey:
+  - (1) REUSED, ours: the One Story a Day library reader (src/scripts/read2lead-book-library.mjs + vendored PDF.js + bookLibraryMedia), the v3 homework tasks[] system (_homework.js, HomeworkModal), video upload validation (admin/portfolio/upload.js validateVideoFile, MAX_VIDEO_BYTES), the Range video streaming pattern (parent/video.js), the per-pack diamond ledger, and the companion hat slot.
+  - (2) ADOPTED, external: the browser MediaRecorder API for in-page video, rather than a recording SDK.
+  - (3) REJECTED — RecordRTC (npm): extra JS on cheap kid phones for features MediaRecorder already gives us (webm/mp4 + bitrate).
+  - (4) REJECTED — magic-snowflakes (npm): a JS snow animation; CSS-only snow is lighter and respects reduced-motion.
+  - (5) REJECTED — tsParticles: heavy and main-thread.
+  - (6) REJECTED — zca-js (unofficial Zalo API): breaks Zalo's terms; the handoff forbids it.
+- State inventory: child × {has homework to do / submitted / none} × {mid old book / mid Sky / fresh} × {before 1 Dec / 1–24 Dec / 25 Dec–1 Jan / from 2 Jan} × {camera allowed / denied} × {audio loads / fails} × 390/768/1024/1280.
+- Operational reality:
+  - Pages push of main + Worker candidate v111 built from base v110.
+  - Phương must re-run `wrangler login` once (the token expired 2026-10-21).
+  - Rollback: Worker fb53cb18 (v110) + revert main.
+- Tradeoff watch: diamonds without a read-aloud check (library listening).
+  - SIGNAL: one child farming listen completions.
+  - QUERY: count of `library_completions` per code per Vietnam day.
+  - THRESHOLD: >20 in one day by one child → Elon reviews and tells Phương.
+  - (Also in spec §5: countdown engagement <5 children with a door open 1–8 Dec; R2 bucket ≥8 GB.)
+- Runtime bindings/secrets: no new env.X. Confirmed 2026-12-04 after Phương's `wrangler login` (Cloudflare API, read-only): Pages `felixbuilderhub` Production AND Preview both have R2L_MEDIA→felixbuilderhub-read2lead, DO R2L_MAINTENANCE_STATE, AI, KV READ2LEAD_CODES. Worker version 1e7dd7d6 carries the same 6 secrets + bindings as v110 fb53cb18 (`versions view`).
+  - Lane H reuses R2L_MEDIA (R2) and the existing DO; homework is dormant, so no R2 content was uploaded.
+- Design self-verification: rc5/rc6 fidelity (Mark, _ops/outbox/xmas-osad/fidelity-rc5/summary-final.txt): 6/8 Christmas contracts PASS; xmas-home-submitted and xmas-library-finish FAIL only on below-fold order (home keeps the existing rank + leaderboard cards; library keeps the real reader, declared 11-28) — both shown to Phương as decisions A/B and KEPT by him; island-nopack companion@390 diff = harness clock mismatch (locked Santa tile in season, expected); parents PASS; off-season sweep 10/10. Live render as Minhdt at 390/1280: _ops/outbox/xmas-osad/live-v111/.
+- Founder handoff: review page _ops/outbox/xmas-osad/review-rc5/index.html (built-vs-approved at 390/1280, the 3 bounded asks A/B/C, what is not agent-verifiable: real phone speaker); Phương: "keep, keep, deploy to production" 2026-12-04.
+- Verified commit: aad2a63 (= origin/main = Pages 89102d40 = Worker candidate xmas-rc6 repoCommit).
+- Open before 2 Jan 2027 (Elon): layout-only contracts for the OFF-season home (homework todo / submitted / none) and library. The island home/library contracts are superseded (r2l-island/README.md).
+- Founder-operated surface check: pending — deferred with homework. The admin homework modal (story picker, dub/retell) and the submissions list are founder-operated (rule 26); they are not in use while homework is dormant, and the homework-v2 plan changes them (diamond grant per submission), so Phương tries them then.
+
+## Paused acceptance reconciliation — R2L-XMAS-OSAD
+
+- Pending (R2L-XMAS-OSAD, spec §6 AC1–AC9). Part 1 (Christmas look, countdown, library, old books retired) is live and evidenced above; the homework ACs stay open until homework is switched on under the homework-v2 plan, so the full bullet-by-bullet reconciliation is done then (the task is not claimed complete).
+
+## Previous task — R2L-MAINT-2 (complete)
 
 - Task ID: R2L-MAINT-2 (dev tooling only: the release rehearsal routes requests to the account gateway the way production does)
 - Status: complete
@@ -40,7 +391,7 @@
 - Release state: main 465cb7c pushed 2026-10-21 (`company merge` of the Buffet-approved tip, fast-forward). Only scripts/r2l-release/* and one test changed, so the Pages rebuild serves the same site; no Worker change.
 - Founder-operated surface check: N/A — no founder-operated surface touched.
 
-## Acceptance criteria reconciliation
+## Previous acceptance reconciliation — R2L-MAINT-2
 
 - T1: PASS. Rehearsal of v110: logged-in GET /story-retell/sky/storyboard-v1.webp → 200 image/webp 339,848 B; without the cookie 404 (same as production). Two causes fixed: the routing (rehearse-worker.template.mjs) and the v90 synthetic manifest missing the candidate's /story-retell assets (rehearse.mjs merges them in memory).
 - T2: PASS. Two bites: old routing → 404 with cookie; merge disabled → .webp 404 while png 200.
