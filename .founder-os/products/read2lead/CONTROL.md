@@ -19,7 +19,8 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-homework-rc1** (2026-12-10, manifest ded00930…; its wrangler.release.json holds absolute paths — do not move it); live Worker **36dc714f** (rollback 4244f9ec + Pages f9aa62a; older: 1e7dd7d6 = v111, fb53cb18 = v110).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-homework-rc2** (2026-12-10 P0 header fix, main e5db3b5, manifest ded00930…; its wrangler.release.json holds absolute paths — do not move it); live Worker **77b60fb9** (rollback 36dc714f, but it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
 
