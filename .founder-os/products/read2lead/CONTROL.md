@@ -24,6 +24,39 @@
 
 ## Current task
 
+- Task ID: R2L-OSAD-WAKE ("Wake the Story", the mimic game: 5 grey pictures wake up as the child copies, says with missing words, then tells each one; it replaces station 4 where switched on; a one-week trial on Birds)
+- Status: active
+- Status notes:
+  - 2026-12-11: Phương approved the 9 drawings and 10💎 once per story ("all OK, yes to 10💎, go ahead"). Trial class: he has not named it yet.
+  - Other work is PAUSED on his order (2026-12-11 "before we do anything further"): opening more stories.
+- Owner: Elon (spec, pictures, integration, release). Builders: Mark (lane S, server) and Steve (lane U, kid screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_OSAD_WAKE.md`; drawings `_ops/outbox/osad-mimic/` (shots/s1..s9.png, mocks/screens.html).
+- Lane:
+  - Mark (lane S): worktree `.claude/worktrees/mark-osad-wake`, branch claude-bg/mark-osad-wake.
+  - Steve (lane U): worktree `.claude/worktrees/steve-osad-wake`, branch claude-bg/steve-osad-wake.
+  - Two in parallel: the files are disjoint and spec §4 fixes the contract. Integration order: S, then U.
+- Starting commit: local main 3af13f4 (origin/main 0999379 = live Pages; +1 CONTROL commit).
+- Files owned: exactly as spec §6.
+- Acceptance criteria: W1–W12 in spec §7.
+- Stop condition: per lane, a committed branch + targeted tests + one full `npm test` green, then a report. No push, merge, deploy or R2 write by workers. Stop and ask if a protected file (r2l-recorder.js, r2l-mic-check.js) would need to change, if Live mode would change, or if book content would be needed in the repo.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: USD 0 new (no new service, no audio upload, one small R2 read per homework request).
+- Reuse survey:
+  - ELSA Speak / Speechace (pronunciation apps and APIs): rejected. Paid per child, the voice goes to a third party, kids leave their link, and no tie to the book's voice or 💎.
+  - RecordRTC (open-source recorder): rejected. Our R2LRecorder (unchanged) already handles the iPad, Realtek and permission problems on these kids' devices.
+  - wavesurfer.js (waveform compare): rejected. The drawing needs a few simple bars, not a player.
+  - Verdict: reuse R2LRecorder, the homework game loader/audio and the film screen; build only the mimic steps.
+- Tradeoff watch:
+  - SIGNAL: kids start Wake the Story but don't finish, or the mic step fails. QUERY: on day 2 and day 7 of the trial, the class board's 4th dot for Birds plus each kid's `games.L1_Jan_29.wake` (awake vs voiced, secs). THRESHOLD: fewer than half of the kids who opened it have every picture awake by day 7, or any kid has awake pictures but none voiced → stop and fix before any other story.
+- Runtime bindings/secrets: no new env.X. Uses R2L_MEDIA and READ2LEAD_CODES, both confirmed in Production and Preview (2026-12-04; Production re-confirmed 2026-12-10). New R2 object osad/config/wake.json = the on/off switch; absent = off.
+- State inventory: {switch off / on} × {pack approved / draft / none} × {0 / some / all pictures awake} × {all voiced / some skipped} × {week open / closed} × {paid / not} × {mic ok / denied / none / silent} × {normal browser / inside Zalo} × 360, 390, 768, 1024.
+- Operational reality: release = Pages first, then the Worker, on his "Deploy to production" (base osad-homework-rc3), with the switch off. Elon then writes wake.json for L1_Jan_29. Off again = remove it (seconds, no release). Real iPhone/iPad and Android check by Phương before the class.
+- Design self-verification: pending.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending. A real child's phone run on production (iPhone/iPad + Android).
+
+## Previous task — R2L-OSAD-HOMEWORK-PATH (released 2026-12-10; used in a live class the same night; founder surface check still open)
+
 - Task ID: R2L-OSAD-HOMEWORK-PATH (One Story a Day Homework mode: the kid's weekly story path at home. Its 5 stations are Which picture?, Boss Battle, Fix the Story from memory, Say it like the book, and the R1 video. It adds bonus games, Bài nợ, the listen meter, 💎 once per game per story, a class board and a weekly assign window. Step 2 of the 2026-12-09 plan; it absorbs the paused R1)
 - Status: active
 - Status notes:
