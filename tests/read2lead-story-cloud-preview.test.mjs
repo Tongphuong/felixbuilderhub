@@ -204,6 +204,17 @@ test('authenticated requests fail closed for duplicate or conflicting manifest p
  }
 });
 
+// P0 2026-12-10: the homework games show the story picture from a blob: URL and the homework page films with the
+// camera; both were blocked by these headers on production while every local test (no headers) passed.
+test('page headers let the homework games show their picture and film with the camera',async t=>{
+ const s=await setup(t),cookie=await s.auth();
+ const response=await bundleApp(s,{})(new Request(origin+'/scripts/recorder.js',{headers:{Cookie:cookie}}));
+ const img=response.headers.get('content-security-policy').split(';').map(r=>r.trim()).find(r=>r.startsWith('img-src ')).split(/\s+/);
+ assert.equal(img.includes('blob:'),true);
+ const policy=response.headers.get('permissions-policy');
+ assert.match(policy,/camera=\(self\)/);assert.match(policy,/microphone=\(self\)/);assert.match(policy,/geolocation=\(\)/);
+});
+
 test('only original-book candidates allow the fixed media host, never for scripts',async t=>{
  const s=await setup(t),cookie=await s.auth();
  for(const fields of [{},{existingSite:true},{legacyBooks:[makeStoredBookPack()]},{existingSite:true,legacyBooks:[makeStoredBookPack()]}]) {

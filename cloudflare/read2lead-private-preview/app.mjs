@@ -77,11 +77,12 @@ export function createPreviewApp({store,assets,accessKey,packageSha256,voiceConf
     const headers=new Headers(response.headers);
     headers.set('Cache-Control','private, no-store');headers.set('X-Content-Type-Options','nosniff');
     headers.set('Referrer-Policy','same-origin');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
-    headers.set('Permissions-Policy','microphone=(self), camera=(), geolocation=()');
+    // camera=(self): the homework page films the child's retelling (the browser still asks first).
+    headers.set('Permissions-Policy','microphone=(self), camera=(self), geolocation=()');
     // Existing books retain their original publisher audio/image URLs. This
     // fixed media origin cannot be supplied by a request or load scripts.
     const mediaOrigin=originalBookMedia?' https://audio.felixbuilderhub.com':'';
-    headers.set('Content-Security-Policy',`default-src 'self'; script-src 'self' ${scriptHashes.map(x=>"'"+x+"'").join(' ')}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:${mediaOrigin}; media-src 'self' blob: data:${mediaOrigin}; connect-src 'self'${mediaOrigin}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+    headers.set('Content-Security-Policy',`default-src 'self'; script-src 'self' ${scriptHashes.map(x=>"'"+x+"'").join(' ')}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data:${mediaOrigin}; media-src 'self' blob: data:${mediaOrigin}; connect-src 'self'${mediaOrigin}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     return new Response(response.body,{status:response.status,headers});
   };
   const reply=(text,status=200,headers={})=>secure(new Response(text,{status,headers}));
