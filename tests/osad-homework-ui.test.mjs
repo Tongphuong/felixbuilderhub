@@ -124,7 +124,7 @@ const KID = 'R2L-KIDAA-0001', W1 = '2026-12-07', W0 = '2026-11-30', WED = Date.p
 const CATALOGUE = { schema_version: 1, stories: [
   { key: 'L1_Apr_01', level: 1, month: 'Apr', num: 1, title: 'Zorp Visits The Moon', text: 'x', beats: [] },
   { key: 'L1_Apr_02', level: 1, month: 'Apr', num: 2, title: 'The Purple Teapot', text: 'x', beats: [] },
-  { key: 'L1_Apr_03', level: 1, month: 'Apr', num: 3, title: 'How We Travel', text: 'x', beats: [] },
+  { key: 'L1_Apr_03', level: 1, month: 'Apr', num: 3, title: 'Quibble Goes Sailing', text: 'x', beats: [] },
 ] };
 const mkKv = initial => { const values = new Map(Object.entries(initial).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
   return { values, async get(key, o) { const raw = values.get(key); if (raw == null) return null; return (typeof o === 'string' ? o : o?.type) === 'json' ? JSON.parse(raw) : raw; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } }; };
@@ -151,7 +151,7 @@ test('contract (real lane S data): homeworkWeekFor -> home card and week list', 
   };
   clean('home card / week list', card);
   assert.equal(card.due, 'Hạn: Chủ nhật 13/12'); assert.equal(card.range, 'Tuần 7/12 – 13/12 · hạn Chủ nhật');
-  assert.equal(card.owed, 'How We Travel'); assert.deepEqual(card.stories.map(s => s.title), ['Zorp Visits The Moon', 'The Purple Teapot']);
+  assert.equal(card.owed, 'Quibble Goes Sailing'); assert.deepEqual(card.stories.map(s => s.title), ['Zorp Visits The Moon', 'The Purple Teapot']);
   assert.equal(card.listen, '1/20 lần nghe'); assert.equal(card.pct, 5);
   assert.deepEqual(card.stories[0].dots, ['ok1', 'now2', 'idle3', 'idle4', 'vid5']); assert.equal(card.stories[0].done, '1/5');
   assert.equal(card.stories[0].stars[0].best, 3);
@@ -194,4 +194,82 @@ test('contract (real read2lead-homework-play handler): the win popup shows the s
   clean('win responses', r);
   const bad = await play(env, { task_id: 'a', event: 'game', game: 'boss', stars: 9 });
   assert.equal(bad.ok, false); assert.equal(view('boss', 0, null).saved, false);
+});
+
+// ---- Hostile input (Addendum UA-2): the REAL renderers, run against a fake DOM, never let story text become live markup ----
+// The kid scripts are browser modules (no exports), so each is transpiled, its imports pointed at the real library files, and a
+// test-only line appended that hands back the render functions. The assertions read what the renderers wrote to innerHTML.
+import os from 'node:os';
+import ts from 'typescript';
+import { pathToFileURL } from 'node:url';
+
+const HOSTILE = '<img src=x onerror=alert(1)>', ESCAPED = '&lt;img src=x onerror=alert(1)&gt;';
+const dom = {};
+const mkEl = (id = '') => {
+  const store = { id, innerHTML: '', textContent: '', dataset: {}, style: {}, hidden: false, classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, getBoundingClientRect: () => ({ left: 10, top: 10, right: 60, bottom: 40, width: 50, height: 30 }) };
+  return new Proxy(store, { get: (t, k) => (k in t ? t[k] : typeof k === 'string' ? () => mkEl() : undefined), set: (t, k, v) => { t[k] = v; return true; } });
+};
+const fakeDocument = { getElementById: id => (dom[id] ||= mkEl(id)), querySelector: () => mkEl(), querySelectorAll: () => mkEl(), createElement: () => mkEl(), body: mkEl('body'), documentElement: mkEl('html'), addEventListener() {}, removeEventListener() {}, hidden: false };
+Object.assign(globalThis, { document: fakeDocument, window: globalThis, location: { search: '', href: 'https://x.test/' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, innerWidth: 390, innerHeight: 800, Image: class {}, Audio: class { play() { return Promise.resolve(); } pause() {} }, fetch: async () => { throw new Error('offline'); }, addEventListener() {}, removeEventListener() {}, scrollTo() {} });
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-ui-'));
+process.on('exit', () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ } });
+let tmpN = 0;
+async function loadTs(rel, expose) {
+  let src = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  src = src.replace(/import\s+['"]\.\/r2l-season['"];?/, '');
+  src = src.replace(/(from\s+)['"](\.\.?\/[^'"]+)['"]/g, (_, a, p) => a + JSON.stringify(pathToFileURL(path.resolve(path.dirname(path.join(process.cwd(), rel)), p)).href));
+  const file = path.join(tmpDir, `m${++tmpN}.mjs`);
+  fs.writeFileSync(file, src + '\n' + expose);
+  return import(pathToFileURL(file).href);
+}
+const live = (html, what) => {
+  const tags = String(html).replace(/"[^"]*"/g, '""');   // quoted attribute values are inert text; what is left is real markup
+  assert.ok(!/<img[^>]*\bsrc=x/i.test(tags), what + ': no raw <img src=x');
+  assert.ok(!/<[^>]*\bonerror=/i.test(tags), what + ': no onerror= attribute inside any tag');
+};
+const shown = (html, what) => { live(html, what); assert.ok(html.includes(ESCAPED), what + ': the text is on screen, escaped'); };
+
+test('hostile input: week list (owed + story cards) and the story path (hero, stations, bonus tiles)', async () => {
+  const m = await loadTs('src/scripts/read2lead-homework.ts', 'globalThis.__hw = { renderList, renderPath, set(w, f, t) { week = w; focus = f; taskId = t; } };');
+  const hw = globalThis.__hw;
+  const story = (id, over = {}) => ({ task_id: id, story_key: 'L1_Apr_01', title: HOSTILE, mode: 'retell', open: true, ready: true, audio: true, games: {}, video: { status: 'todo' }, ...over });
+  hw.set({ week_start: W1, due_date: '2026-12-13', listens: { count: 1, target: 20 }, stories: [story(HOSTILE)], owed: [{ task_id: HOSTILE, title: HOSTILE, week_start: HOSTILE }] }, null, 'a');
+  hw.renderList();
+  shown(dom['hp-owed'].innerHTML, 'owed card'); shown(dom['hp-stories'].innerHTML, 'story card');
+  hw.set(null, story(HOSTILE, { pack: { ready: true, audio: true } }), HOSTILE);
+  hw.renderPath();
+  live(dom['hp-stations'].innerHTML, 'stations'); live(dom['hp-bonus-grid'].innerHTML, 'bonus tiles'); void m;
+});
+
+test('hostile input: the kid home card paints stories and owed titles as text', () => {
+  const src = read('src/scripts/read2lead-child-home.ts');
+  const a = src.indexOf('const hwEsc ='), b = src.indexOf('// One-time "Thầy Felix');
+  assert.ok(a > 0 && b > a, 'the homework-card painter is still where the test expects it');
+  const js = ts.transpileModule(src.slice(a, b) + '\nreturn paintHomework;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText.replace(/^return paintHomework;?\s*$/m, 'return paintHomework;');
+  const paint = new Function('el', 'accessCode', 'Image', 'return (() => {' + js + '})()')(id => (dom['c-' + id] ||= mkEl(id)), 'R2L-KIDAA-0001', class {});
+  const story = { task_id: HOSTILE, title: HOSTILE, mode: 'retell', open: true, ready: true, games: {}, video: { status: 'todo' } };
+  paint({ week_start: W1, due_date: '2026-12-13', listens: { count: 1, target: 20 }, stories: [story], owed: [{ task_id: HOSTILE, title: HOSTILE, week_start: W0 }] }, S);
+  shown(dom['c-hpc-stories'].innerHTML, 'home card stories');
+  assert.ok(!/<img/i.test(dom['c-hpc-owe-title'].textContent) || dom['c-hpc-owe-title'].innerHTML === '', 'owed title is set with textContent, never innerHTML');
+  assert.equal(dom['c-hpc-owe-title'].innerHTML, '');
+});
+
+test('hostile input: boss question and options, fix-the-story words and the picker', async () => {
+  const m = await loadTs('src/scripts/osad-homework-games.ts',
+    'globalThis.__g = { bossAsk, startFix, fixTap, set(g, l) { G = g; L = l; } };');
+  const g = globalThis.__g;
+  const sents = [{ s: 0, e: 1, text: 'The Purple Teapot is here' }];
+  const L = { sents, units: [], fix: { 1: [{ s: 0, word: 'Teapot', fake: HOSTILE, opts: [HOSTILE, 'Teapot'] }] }, np: 1, picUrl: '/x.jpg' };
+  const q = [{ q: HOSTILE, a: HOSTILE, opts: [{ text: HOSTILE }, { text: 'a boat' }] }];
+  g.set({ qs: q, k: 0, hp: 3, maxHp: 3, hard: false, hearts: 3, seed: 7, lock: false }, L);
+  try { g.bossAsk(); } catch { /* timers need a real clock; the markup is written first */ }
+  assert.ok(dom['hp-opts'].innerHTML.includes(ESCAPED), 'boss options on screen, escaped'); live(dom['hp-opts'].innerHTML, 'boss options');
+  assert.equal(dom['hp-q'].innerHTML, '', 'the boss question is set as text'); assert.equal(dom['hp-q'].textContent, HOSTILE);
+  g.set({ hearts: 3, seed: 7, pickN: 0, lock: false }, L);
+  try { g.startFix(); } catch { /* ignore audio/timer setup */ }
+  live(dom['hp-board'].innerHTML, 'fix words'); assert.ok(dom['hp-board'].innerHTML.includes(ESCAPED), 'the fake word is on screen, escaped');
+  const wordSpan = mkEl(); wordSpan.dataset.k = '2'; wordSpan.classList = { contains: () => false, add() {}, remove() {} };
+  dom['hp-picker'] = mkEl('hp-picker');
+  try { g.fixTap({ target: { closest: () => null }, preventDefault() {} }, wordSpan); } catch { /* ignore audio/timer setup */ }
+  live(dom['hp-picker'].innerHTML, 'fix picker'); assert.ok(dom['hp-picker'].innerHTML.includes(ESCAPED), 'picker options on screen, escaped'); void m;
 });

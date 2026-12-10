@@ -60,7 +60,7 @@ function makeSv(o = {}) {
   const tasks = {
     [BIRDS]: { task_id: BIRDS, story_key: PACKS[BIRDS].story_key, title: PACKS[BIRDS].title, mode: 'retell', open: true, ready: true, audio: true, games: {}, video: { status: 'todo' } },
     'T-FOX': { task_id: 'T-FOX', story_key: 'L1_Feb_04', title: 'Pip the Fox', mode: 'dub', open: true, ready: true, audio: true, games: {}, video: { status: 'todo' } },
-    'T-OWED': { task_id: 'T-OWED', story_key: 'L1_Jan_22', title: 'How Do You Get Around?', mode: 'retell', open: false, ready: false, audio: false, games: {}, video: { status: 'todo' }, past: true },
+    'T-OWED': { task_id: 'T-OWED', story_key: 'L1_Jan_22', title: 'Quibble Goes Sailing', mode: 'retell', open: false, ready: false, audio: false, games: {}, video: { status: 'todo' }, past: true },
   };
   if (BIRDS === 'T-FOX') delete tasks['T-FOX'].dup;
   const sv = { tasks, week: ['2026-12-14', '2026-12-20'], diamonds: 355, listens: { count: 12, goal: 20 }, latest_mark: null, log: [], failPlay: 0, holdA100: null, failAsset: 0, plays: [], ...o };
@@ -152,7 +152,7 @@ async function stubApi(context, sv) {
     }
     if (p === '/api/read2lead-homework-log') return json(route, { ok: true, weeks: [
       { task_id: 'T-LOG1', title: 'What Colour Are Your Eyes?', mode: 'retell', assigned_at: '2026-12-06T12:00:00Z', status: 'marked', mark: { diamonds: 15, note: '' } },
-      { task_id: 'T-OWED', title: 'How Do You Get Around?', mode: 'retell', assigned_at: '2026-12-06T12:00:00Z', status: 'todo' },
+      { task_id: 'T-OWED', title: 'Quibble Goes Sailing', mode: 'retell', assigned_at: '2026-12-06T12:00:00Z', status: 'todo' },
     ], totals: { weeks: 2, submitted: 1, marked: 1, diamonds: 15 } });
     if (p === '/api/read2lead-osad-video') return route.fulfill({ status: 200, contentType: 'video/mp4', body: VIDEO });
     return json(route, { ok: false }, 404);
@@ -494,7 +494,7 @@ async function robustness(browser, base) {
   { const h = await newPage(browser, base, makeSv({ latest_mark: { sub_id: 's1', task_id: 'T-LOG1', title: 'What Colour Are Your Eyes?', diamonds: 20, note: 'Giỏi lắm!', marked_at: '2026-12-08T10:00:00Z' } }));
     await h.page.goto(`${base}/read2lead?code=${CODE}`); await h.page.waitForSelector('#home-hw:not([hidden])', { timeout: 20000 });
     assert.match(await text(h.page, '#home-hw'), /Bài về nhà tuần này/); assert.match(await text(h.page, '#hpc-due'), /Hạn: Chủ nhật 20\/12/);
-    assert.match(await text(h.page, '#hpc-owe'), /1 bài nợ:.*How Do You Get Around\?/s); assert.equal(await h.page.locator('#hpc-stories .hpc__st').count(), NSTORIES);
+    assert.match(await text(h.page, '#hpc-owe'), /1 bài nợ:.*Quibble Goes Sailing/s); assert.equal(await h.page.locator('#hpc-stories .hpc__st').count(), NSTORIES);
     assert.match(await text(h.page, '#hpc-listen-n'), /12\/20 lần nghe/);
     await h.page.waitForSelector('#hw-celebrate:not([hidden])', { timeout: 10000 });
     assert.match(await text(h.page, '#hwc-title'), /Thầy Felix đã chấm bài!/); assert.match(await text(h.page, '#hwc-gems'), /\+20/);
@@ -545,6 +545,10 @@ async function shots(browser, base, dir) {
     let s = await st(h.page); await tap(h.page, `.hp-panel[data-p="${s.answer}"]`); await sleep(400);
     await save(h.page, `game-${w}`, { fullPage: w === 390 }); await h.context.close();
   }
+  // fix the story + ghost words 390: the 44px word taps stay readable (Addendum UA-2)
+  { const h = await newPage(browser, base, richSv(), { size: { width: 390, height: 844 } });
+    await openGame(h.page, base, T, 'fix_mem'); await sleep(600); await save(h.page, 'fix-390', { fullPage: true });
+    await openGame(h.page, base, T, 'ghost'); await sleep(900); await save(h.page, 'ghost-390', { fullPage: true }); await h.context.close(); }
   // win 390: boss with one wrong answer, picture-5 style (2 stars, +10)
   { const sv = richSv(); sv.tasks[T].games.boss = { best: 0, plays: 0, paid: 0 }; sv.tasks[T].games.pic = { best: 3, plays: 1, paid: 15 };
     const h = await newPage(browser, base, sv, { size: { width: 390, height: 720 } });

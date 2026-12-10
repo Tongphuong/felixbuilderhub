@@ -162,7 +162,7 @@ html[data-season="christmas"] .hw[data-state="list"] .hw__night, html[data-seaso
 
 /* fix the story */
 .hp-fixtext { background: #fff; border: 3px solid var(--ink); border-radius: 22px; padding: 16px; font: 800 24px/1.7 var(--r2l-font-display); }
-.hp-fw { display: inline-block; padding: 0 4px; border-radius: 8px; cursor: pointer; min-height: 32px; }
+.hp-fw { display: inline-block; padding: 0 4px; border-radius: 8px; cursor: pointer; min-height: 44px; line-height: 44px; vertical-align: middle; }
 .hp-fw.cur { background: #FFF1C9; } .hp-fw.fixed { background: var(--r2l-leaf-tint); color: #1B6136; }
 .hp-picker { position: fixed; z-index: 45; background: var(--r2l-cream); border: 3px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 190px; max-width: calc(100vw - 16px); }
 .hp-picker b { font: 800 17px var(--r2l-font-display); }
@@ -190,7 +190,7 @@ html[data-season="christmas"] .hw[data-state="list"] .hw__night, html[data-seaso
 /* ghost words */
 .hp-story { background: #fff; border: 3px solid var(--ink); border-radius: 22px; padding: 16px; font: 800 24px/1.7 var(--r2l-font-display); max-height: 52svh; overflow-y: auto; }
 .hp-story .w.cur { background: #FFF1C9; border-radius: 6px; }
-.hp-story .gh { display: inline-block; padding: 0 6px; border-radius: 10px; background: #E8E4FF; border: 2px dashed #7A66D9; cursor: pointer; min-height: 40px; color: transparent; text-shadow: 0 0 8px #7A66D9; line-height: 1.5; }
+.hp-story .gh { display: inline-block; padding: 0 6px; border-radius: 10px; background: #E8E4FF; border: 2px dashed #7A66D9; cursor: pointer; min-height: 44px; color: transparent; text-shadow: 0 0 8px #7A66D9; line-height: 44px; vertical-align: middle; }
 .hp-story .gh.got { background: var(--r2l-leaf-tint); color: var(--ink); text-shadow: none; border-style: solid; border-color: #1B8A3A; }
 .hp-story .gh.miss { background: #FFE3E8; color: var(--ink); text-shadow: none; border-color: var(--red); }
 

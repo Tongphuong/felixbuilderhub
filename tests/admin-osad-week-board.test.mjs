@@ -365,6 +365,18 @@ test('AC6: summary: passed_all needs pic+boss+fix_mem passed for every story; su
   assert.deepEqual(body.summary, { students: 3, passed_all: 1, submitted: 1, unmarked: 2 });
 });
 
+test('AC6: passed_all is pinned: a kid who passed pic but NOT boss/fix_mem does not count', async () => {
+  const { env, kv } = world({ entries: [entry('x1', 'L1_Apr_01', W1, [KID1, KID2, KID3])] });
+  const passed = { pic: { best: 2, plays: 1, paid: 10 }, boss: { best: 3, plays: 1, paid: 15 }, fix_mem: { best: 2, plays: 1, paid: 10 } };
+  const save = async (code, g) => { const rec = await loadOsadRecord(kv, code); await saveOsadRecord(kv, code, { ...rec, games: g }); };
+  await save(KID1, { L1_Apr_01: passed });                                             // all three passed: counts
+  await save(KID2, { L1_Apr_01: { pic: passed.pic } });                                // pic only: must NOT count
+  await save(KID3, { L1_Apr_01: { pic: passed.pic, boss: { best: 1, plays: 1, paid: 0 } } });   // pic passed, boss only tried: must NOT count
+  const { body } = await getBoard(env);
+  assert.equal(body.summary.students, 3);
+  assert.equal(body.summary.passed_all, 1);
+});
+
 test('AC6: a past week clamps to its due date (states and listens of THAT week); the future week works too; default is the current week', async () => {
   const { env, kv } = boardWorld();
   const rec = await loadOsadRecord(kv, KID1);

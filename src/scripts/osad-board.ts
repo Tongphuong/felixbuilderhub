@@ -153,7 +153,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
   function modalHtml() {
     const mm = m();
     if (!mm.open) return '';
-    const head = `<div class="mhead"><h1 class="d">Giao bài tuần · ${esc(st.className || 'Lớp')}</h1>${levelPill(mm.slots[0].key) ? `<span class="pill pill-ink big">${esc(levelPill(mm.slots[0].key))}</span>` : ''}</div>`;
+    const head = `<div class="mhead"><h1 class="d">Giao bài tuần · ${esc(st.className ? 'Lớp ' + st.className.replace(/^Lớp\s+/i, '') : 'Lớp')}</h1>${levelPill(mm.slots[0].key) ? `<span class="pill pill-ink big">${esc(levelPill(mm.slots[0].key))}</span>` : ''}</div>`;
     if (mm.loadState === 'loading') return `<div class="overlay"><div class="card modal" role="dialog" aria-modal="true">${head}<p class="status">Đang tải…</p></div></div>`;
     if (mm.loadState === 'error') return `<div class="overlay"><div class="card modal" role="dialog" aria-modal="true">${head}<p class="note-err" role="alert">${esc(mm.error)}</p><div class="actions"><button class="btn btn-sm" data-act="close">Đóng</button><button class="btn btn-sm btn-sun" data-act="assign">Thử lại</button></div></div></div>`;
     const choices = assignWeekChoices(today(), mm.week);

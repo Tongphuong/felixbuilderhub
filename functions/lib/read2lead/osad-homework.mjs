@@ -125,7 +125,7 @@ export async function saveOsadRecord(kv, code, record) {
 }
 
 // ---------------------------------------------------------------------------
-// Account view + homeworkTodayFor
+// Account view (the kid's week is built by homeworkWeekFor, below)
 // ---------------------------------------------------------------------------
 
 /** The class id a code belongs to, or null. */

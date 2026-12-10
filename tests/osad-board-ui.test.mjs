@@ -194,7 +194,7 @@ test('assign modal: loads week + catalogue + games; slot 2 only for L1; pill; ga
   const b = createBoard({ fetch: s.fetch, classId: 'c1', now: NOW });
   await b.init(); await b.openAssign();
   let h = b.render();
-  assert.match(h, /Giao bài tuần · Sao Mai/);
+  assert.match(h, /Giao bài tuần · Lớp Sao Mai/);
   assert.match(h, /Level 1 · 2 truyện mỗi tuần/);
   assert.match(h, /Thứ Hai 14\/12 → Chủ nhật 20\/12/);
   assert.match(h, /✓ Game đã duyệt/); assert.match(h, /Game chưa duyệt/);
@@ -266,4 +266,50 @@ test('the page is full-screen, Vietnamese, loads the script; classes.astro has t
   assert.match(cls, /osad-open-mark/);   // the marking screen opener is untouched
   const css = read('src/styles/osad-board.css');
   assert.match(css, /min-height:50px/);
+});
+
+// ---------- hostile input: nothing a teacher/kid/story title can type becomes live markup ----------
+const HOSTILE = '<img src=x onerror=alert(1)>';
+const noLive = (h, what) => {
+  assert.ok(!/<img[^>]*\bsrc=x/i.test(h), what + ': no raw <img src=x');
+  assert.ok(!/<[^>]*\bonerror=/i.test(h), what + ': no onerror= attribute inside any tag');
+  assert.ok(h.includes('&lt;img src=x onerror=alert(1)&gt;'), what + ': the text is shown, escaped');
+};
+
+test('hostile input: the board escapes class name, story titles, kid names, missed text and answers', async () => {
+  const board = boardReply({
+    stories: [{ task_id: 't1', story_key: 'L1_Jan_02', title: HOSTILE, mode: 'retell', game_ready: true }],
+    rows: [{ code: 'A', student_name: HOSTILE, stories: { t1: { stations: { pic: st('passed'), boss: st('tried'), fix_mem: st('open'), say: st('locked') }, video: { status: 'todo' } } }, listens: 3, owed: [{ task_id: 'o1', title: HOSTILE, week_start: '2026-12-07' }] }],
+    missed: [{ task_id: 't1', story_key: 'L1_Jan_02', item: 'quiz.0', text: HOSTILE, answer: HOSTILE, kids: 1, of: 1 }],
+  });
+  const s = stub({ board });
+  s.fetch0 = s.fetch;
+  const f = async (url, init) => (url === '/api/admin/classes' ? json({ ok: true, classes: [{ id: 'c1', name: HOSTILE }] }) : s.fetch0(url, init));
+  const b = createBoard({ fetch: f, classId: 'c1', now: NOW });
+  await b.init();
+  noLive(b.render(), 'board');
+});
+
+test('hostile input: the assign modal escapes the class name, catalogue titles, game labels, errors and the owed box', async () => {
+  const s = stub({ week: { ok: true, week_start: '2026-12-14', due_date: '2026-12-20', stories: [{ task_id: 't1', story_key: 'L1_Jan_02', mode: 'retell' }] } });
+  const f = async (url, init) => {
+    if (url === '/api/admin/classes') return json({ ok: true, classes: [{ id: 'c1', name: HOSTILE }] });
+    if (url === '/api/admin/osad-catalogue') return json({ ok: true, stories: [{ key: 'L1_Jan_02', level: 1, month: 'Jan', num: 2, title: HOSTILE }] });
+    if (/\/osad-board/.test(url)) return json(boardReply({ rows: [{ code: 'A', student_name: HOSTILE, stories: {}, owed: [{ task_id: 'o1', title: HOSTILE, week_start: '2026-12-07' }] }] }));
+    return s.fetch(url, init);
+  };
+  const b = createBoard({ fetch: f, classId: 'c1', now: NOW });
+  await b.init(); await b.openAssign();
+  const h = b.render();
+  assert.match(h, /role="dialog"/);
+  noLive(h, 'modal');
+  // the modal title drops a leading "Lớp", like the back link: "Lớp Sao Mai" is not shown as "Lớp Lớp Sao Mai"
+  const s2 = stub();
+  const g = async (url, init) => (url === '/api/admin/classes' ? json({ ok: true, classes: [{ id: 'c1', name: 'Lớp Sao Mai' }] }) : s2.fetch(url, init));
+  const b2 = createBoard({ fetch: g, classId: 'c1', now: NOW });
+  await b2.init(); await b2.openAssign();
+  const h2 = b2.render();
+  assert.match(h2, /Giao bài tuần · Lớp Sao Mai</);
+  assert.doesNotMatch(h2, /Lớp Lớp|· Sao Mai</);
+  assert.match(h2, /← Lớp Sao Mai/);
 });
