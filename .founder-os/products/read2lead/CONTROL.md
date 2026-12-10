@@ -26,6 +26,10 @@
 - Task ID: R2L-OSAD-HOMEWORK-PATH (One Story a Day Homework mode: the kid's weekly story path at home. Its 5 stations are Which picture?, Boss Battle, Fix the Story from memory, Say it like the book, and the R1 video. It adds bonus games, Bài nợ, the listen meter, 💎 once per game per story, a class board and a weekly assign window. Step 2 of the 2026-12-09 plan; it absorbs the paused R1)
 - Status: active
 - Status notes:
+  - **2026-12-10: BUILT, REVIEWED, MERGED into local main ea70111 (not pushed).**
+    - Lanes: S c4348e6, UA 0f0c4d4, UB (merge cf248f6), and polish UA-2 ea70111. All are Buffet-approved and all lanes are closed via `company done`.
+    - Full `npm test` 4538/4534/0 fail.
+    - Waiting on Phương's "Deploy to production" (handoff page `_ops/outbox/osad-homework/review.html`).
   - Pictures APPROVED 2026-12-09 ("all OK, go ahead"): `_ops/outbox/osad-homework/` (8 screens).
   - Spec: `_ops/specs/SPEC_R2L_OSAD_HOMEWORK_PATH.md`. §4 holds the contracts, §6 the lanes, §7 AC1–AC12, §9 the tradeoff watch.
   - Phương's answers (2026-12-09):
@@ -118,8 +122,35 @@
   - Each future homework story needs a prep run (an LLM draft, his OK for upload) and his approval, or kids get the video and listening only.
   - The release is Pages + Worker from the same commit, on his "Deploy to production" (base ~/work/r2l-candidates/osad-games-rc1). It also switches on R1's video flow.
   - Rollback: Worker 4244f9ec + Pages f9aa62a.
-- Design self-verification: pending. Rendered builds vs `_ops/outbox/osad-homework/shots/` at 390 / 768 / 1024 (kid) and 1280 (admin), in `_ops/outbox/osad-homework/built/`.
-- Founder handoff: pending.
+- Design self-verification:
+  - **What was rendered:** Steve rendered the built dist in real Chrome (`scripts/osad/homework-e2e.mjs --shots`, APIs route-intercepted, the real NP=5 pack read at run time) against `_ops/outbox/osad-homework/shots/`. The PNGs are in `_ops/outbox/osad-homework/built/`:
+    - kid home 390 (+ December night);
+    - week 390 / 768 / 1024;
+    - path 390 / 768 / 1024, plus the game-not-ready state;
+    - every game's start card and in-play screen at 390;
+    - win 390;
+    - say 390, plus microphone denied;
+    - admin board 1280 / 1024 / empty, assign 1280, classes 1280.
+  - **What Elon checked by eye:**
+    - home, path, game, win, board and assign against the pictures;
+    - fix, ghost-start and boss at 390 after the UA-2 clipping fix.
+  - **What Buffet spot-checked:** path, say-micdenied, path-notready, board and assign.
+  - **Verdict:** match, with these accepted differences (Addendum UA-1/UA-2):
+    - the path shows the week's listen count, not a per-story count;
+    - a timer bar in timed games;
+    - "Đã lưu điểm" on the 💎 popup;
+    - "Câu tiếp" disabled before the first try;
+    - the boss and fix counters sit on a second HUD row at 390;
+    - native week selects;
+    - the mock annotations are not built.
+  - **Still pending:** a re-check on the deployed release (rule 20; Phương drives it, because Elon has no admin password).
+- Founder handoff:
+  - **Review page:** `_ops/outbox/osad-homework/review.html` (approved vs built side by side, every game at 390, the no-dead-end states).
+  - **The asks:**
+    1. "Deploy to production".
+    2. Has any class been given an old-style "Truyện video" homework since 09/12? Those kids would see it as Bài nợ.
+    3. Which stories go in the first homework week (for pack prep)?
+  - **What only he can check after the release:** assign a real week, the QA code plays and films, and the iPad + Android test.
 - Verified commit: pending.
 - Founder-operated surface check: pending. Phương assigns a real week on /admin/osad-board, and the QA kid code plays and films (spec §8.3).
 
@@ -339,7 +370,25 @@
 
 ## Acceptance criteria reconciliation
 
-- R2L-OSAD-HOMEWORK-PATH: pending (AC1–AC12 in spec §7; filled in at completion).
+- R2L-OSAD-HOMEWORK-PATH (all lanes merged into local main ea70111 on 2026-12-10; release pending Phương's "Deploy to production"):
+  - AC1: PASS. The week model has pure tests, including the Sunday 23:59 / Monday 00:00 VN boundary, legacy entries and next week hidden. Buffet's probes confirmed it on progress, week and log.
+  - AC2: PASS. The kid sees at most 2 owed; `owed_total` counts all; submit and video are accepted for hidden owed and past tasks; another kid's or another class's task → 403.
+  - AC3: PASS. Pay once (+10 / +5), replay 0, say/bonus 0, a closed week 0, a re-assign 0. Cross-product tested on the real progress state, and the concurrency test bites (Buffet removed the serialization and saw it fail).
+  - AC4: PASS. data.json only (draft never served, even when data is invalid); assets by list; traversal names → 400.
+  - AC5: PASS. osad-week validation, range, upsert keeping task ids, and kept for submitted stories.
+  - AC6: PASS. The board states share the kid view's function; `missed` text comes from data.json only; `passed_all` is pinned (UA-2).
+  - AC7: PASS. homework_week on progress; log statuses across several stories; the celebration on latest_mark; the parent log renders. Contract tests feed real lane S output into the UI renderers (UA-1).
+  - AC8: PASS. The e2e runs with the preconditions DENIED (no SpeechRecognition, mic denied, pack 404, asset failure, play failure, reload) and the kid always has a way forward.
+  - AC9: PASS. The star rules match story_games.html line by line; no Math.random; Buffet's seed probe shows uniform answer slots; e2e 44/44 on the real NP=5 pack and the NP=4 fixture.
+  - AC10: PASS on the local render (see Design self-verification). The deployed re-check is pending (rule 20).
+  - AC11: PASS. No protected or functions/** edits by the UI lanes; Live engine/audio changes are additive only, and the Live tests are green; 0 book-sentence hits (book titles are replaced by made-up stubs); full `npm test` on the merged code 4538 / 4534 / 0 fail / 4 skip (UA-2 tip; 4532/0 fail on cf248f6).
+  - AC12: PASS. List-based existence checks; `mediaReadBinding` exported and behaviour-tested; prep `--apply` refuses an existing data.json unless `--replace-approved` (it fails closed when wrangler is absent; the real lookup is not run, because it needs credentials).
+  - Review history:
+    - S: approve (42/44 mutants killed; the survivor was pinned in UA-2).
+    - UA: approve.
+    - UB: approve.
+    - UB-1, UA-1 and UA-2 follow-ups: approve.
+  - Release note: an osad-week POST drops history entries that lack a usable week or a codes list (Buffet S-N3).
 
 ## Previous acceptance reconciliation — R2L-OSAD-GAMES
 
