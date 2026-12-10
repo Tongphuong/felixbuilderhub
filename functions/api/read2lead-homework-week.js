@@ -10,6 +10,7 @@ import {
   homeworkWeekFor,
   listGamePackFiles,
   loadHomeworkAccount,
+  loadWakeStories,
   storyViewFor,
 } from '../lib/read2lead/osad-homework.mjs';
 
@@ -22,12 +23,14 @@ export async function onRequestGet(context) {
   try {
     const account = await loadHomeworkAccount(env, auth.code, auth.codeRecord);
     const today = vietnamToday(resolveNow(context.now));
+    const wake = await loadWakeStories(env, account.class_id);
     const week = homeworkWeekFor({
       assignments: account.assignments,
       record: account.record,
       code: auth.code,
       catalogue: account.catalogue,
       today,
+      wake,
     });
 
     const wanted = String(url.searchParams.get('task') || '').trim();
@@ -48,7 +51,7 @@ export async function onRequestGet(context) {
     for (const row of week.owed) owed.push({ ...row, pack: await packOf(row.story_key) });
     const focus = entry
       ? {
-          ...storyViewFor({ entry, record: account.record, submissions: account.submissions, catalogue: account.catalogue, today }),
+          ...storyViewFor({ entry, record: account.record, submissions: account.submissions, catalogue: account.catalogue, today, wake }),
           pack: await packOf(entry.story_key),
         }
       : undefined;
