@@ -111,3 +111,87 @@ test('AC11 Live mode and protected files: the engine/audio edits are additive on
   const files = [...walk(new URL('../src', import.meta.url).pathname), ...walk(new URL('../tests', import.meta.url).pathname)].filter(f => /\.(astro|ts|mjs|json|css)$/.test(f));
   for (const f of files.filter(x => !x.endsWith('osad-homework-ui.test.mjs'))) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), new RegExp(['My grandpa', ' likes birds|Birds eat', ' many things'].join('')), 'no book text in ' + f);
 });
+
+// ---- Contract test against the REAL lane S code (rule 31, Addendum UA-1): real data -> the UA view helpers ----
+import { DatabaseSync } from 'node:sqlite';
+import * as S from '../src/lib/osad-games/solo.mjs';
+import { onRequestGet as weekGet } from '../functions/api/read2lead-homework-week.js';
+import { onRequestPost as playPost } from '../functions/api/read2lead-homework-play.js';
+import { OSAD_CATALOGUE_KEY, addDays, homeworkWeekFor, loadHomeworkAccount } from '../functions/lib/read2lead/osad-homework.mjs';
+
+void DatabaseSync;
+const KID = 'R2L-KIDAA-0001', W1 = '2026-12-07', W0 = '2026-11-30', WED = Date.parse('2026-12-09T03:00:00Z');
+const CATALOGUE = { schema_version: 1, stories: [
+  { key: 'L1_Apr_01', level: 1, month: 'Apr', num: 1, title: 'Zorp Visits The Moon', text: 'x', beats: [] },
+  { key: 'L1_Apr_02', level: 1, month: 'Apr', num: 2, title: 'The Purple Teapot', text: 'x', beats: [] },
+  { key: 'L1_Apr_03', level: 1, month: 'Apr', num: 3, title: 'How We Travel', text: 'x', beats: [] },
+] };
+const mkKv = initial => { const values = new Map(Object.entries(initial).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return { values, async get(key, o) { const raw = values.get(key); if (raw == null) return null; return (typeof o === 'string' ? o : o?.type) === 'json' ? JSON.parse(raw) : raw; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } }; };
+const mkR2 = objs => { const m = new Map(Object.entries(objs)); return { async get(k) { const d = m.get(k); return d == null ? null : { async json() { return JSON.parse(d); }, size: d.length, httpEtag: '"e"', writeHttpMetadata() {}, body: d }; }, async list({ prefix = '' } = {}) { return { objects: [...m.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })), truncated: false }; } }; };
+const ent = (task_id, story_key, week_start) => ({ task_id, story_key, mode: 'retell', assigned_at: `${week_start}T03:00:00.000Z`, week_start, due_date: addDays(week_start, 6), codes: [KID] });
+const world = () => ({ env: {
+  READ2LEAD_CODES: mkKv({ 'admin:classes:v1': { classes: [{ id: 'class-a', name: 'A', student_codes: [KID] }] }, 'osad_assign:class-a': { schema_version: 1, assignments: [ent('a', 'L1_Apr_01', W1), ent('b', 'L1_Apr_02', W1), ent('o', 'L1_Apr_03', W0)] }, [KID]: { student_profile: { student_name: 'Kid A' } } }),
+  R2L_MEDIA: mkR2({ [OSAD_CATALOGUE_KEY]: JSON.stringify(CATALOGUE), 'osad/games/L1_Apr_01/data.json': '{}', 'osad/games/L1_Apr_01/a100.mp3': 'x', 'osad/games/L1_Apr_02/a100.mp3': 'x' }),
+} });
+const play = async (env, body) => { const res = await playPost({ request: { json: async () => ({ code: KID, ...body }), headers: new Headers() }, env, now: WED }); return res.json(); };
+const BAD = /undefined|NaN|\[object Object\]|null/;
+const clean = (what, value) => assert.doesNotMatch(typeof value === 'string' ? value : JSON.stringify(value), BAD, what + ' has no undefined/NaN/[object Object]/null');
+
+test('contract (real lane S data): homeworkWeekFor -> home card and week list', async () => {
+  const { env } = world();
+  await play(env, { task_id: 'a', event: 'game', game: 'pic', stars: 3 });
+  await play(env, { task_id: 'a', event: 'listen' });
+  const account = await loadHomeworkAccount(env, KID, await env.READ2LEAD_CODES.get(KID, { type: 'json' }));
+  const week = homeworkWeekFor({ assignments: account.assignments, record: account.record, code: KID, catalogue: account.catalogue, today: '2026-12-09' });
+  const card = {
+    due: 'Hạn: ' + S.weekdayDmy(week.due_date), owed: week.owed.map(o => o.title).join(' · '), range: S.weekRangeText(week.week_start, week.due_date),
+    listen: S.listenText(week.listens) + ' lần nghe', pct: S.listenPct(week.listens),
+    stories: week.stories.map(s => ({ title: s.title, tag: s.mode === 'dub' ? 'Lồng tiếng' : 'Kể lại', dots: S.miniDots(s).map(d => d.kind + d.n), done: S.doneCount(s) + '/5', stars: S.starSummary(s) })),
+  };
+  clean('home card / week list', card);
+  assert.equal(card.due, 'Hạn: Chủ nhật 13/12'); assert.equal(card.range, 'Tuần 7/12 – 13/12 · hạn Chủ nhật');
+  assert.equal(card.owed, 'How We Travel'); assert.deepEqual(card.stories.map(s => s.title), ['Zorp Visits The Moon', 'The Purple Teapot']);
+  assert.equal(card.listen, '1/20 lần nghe'); assert.equal(card.pct, 5);
+  assert.deepEqual(card.stories[0].dots, ['ok1', 'now2', 'idle3', 'idle4', 'vid5']); assert.equal(card.stories[0].done, '1/5');
+  assert.equal(card.stories[0].stars[0].best, 3);
+  assert.equal(week.owed.length, 1); assert.match(week.owed[0].week_start, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('contract (real read2lead-homework-week handler): focus -> the path rows, bonus tiles, video row, game-not-ready', async () => {
+  const { env } = world();
+  const call = async path => { const res = await weekGet({ request: { url: 'https://x.test' + path, headers: new Headers() }, env, now: WED }); return { res, body: await res.json() }; };
+  const ok = await call(`/api/read2lead-homework-week?code=${KID}&task=a`);
+  assert.equal(ok.res.status, 200); const f = ok.body.focus;
+  assert.equal(f.pack.ready, true); assert.equal(f.pack.audio, true);
+  const rows = S.STATION_IDS.map(id => S.stationRow(f, id, f.pack.ready));
+  assert.deepEqual(rows.map(r => r.kind), ['now', 'lock', 'lock', 'lock']);
+  assert.equal(rows[1].note, 'mở sau trạm 1'); assert.equal(S.videoRow(f).label, 'Quay');
+  const bonus = S.BONUS_IDS.map(id => ({ title: S.GAME_INFO[id].title, ...S.bonusRow(f, id) }));
+  clean('path', { rows, bonus, video: S.videoRow(f), done: S.doneCount(f) });
+  assert.deepEqual(bonus.map(b => b.title), ['Word Rain', 'Story Train', 'Ghost Words', 'Story order', 'Boss Hard']);
+  assert.equal(S.doneCount(f) + '/5 trạm', '0/5 trạm');
+  const notReady = await call(`/api/read2lead-homework-week?code=${KID}&task=b`);
+  assert.equal(notReady.body.focus.pack.ready, false);
+  assert.ok(S.STATION_IDS.every(id => S.stationRow(notReady.body.focus, id, false).note === 'Game chưa sẵn sàng'));
+  const past = await call(`/api/read2lead-homework-week?code=${KID}&task=o`);
+  assert.equal(past.res.status, 200); assert.equal(past.body.focus.open, false);
+  assert.equal((await call(`/api/read2lead-homework-week?code=${KID}&task=nope`)).res.status, 403);
+});
+
+test('contract (real read2lead-homework-play handler): the win popup shows the server value only', async () => {
+  const { env } = world();
+  const view = (game, stars, resp, open = true) => S.winView({ game, stars, hearts: 2, resp, weekOpen: open });
+  let r = await play(env, { task_id: 'a', event: 'game', game: 'boss', stars: 2, wrong: ['quiz.3'] });
+  let v = view('boss', 2, r); clean('win 1', v);
+  assert.equal(r.diamonds_awarded, 10); assert.equal(v.gemBox, true); assert.equal(v.awarded, 10); assert.match(v.hint, /3★ lần sau/); assert.equal(v.title, 'Great listening!'); assert.equal(v.next, 'fix_mem');
+  r = await play(env, { task_id: 'a', event: 'game', game: 'boss', stars: 3 }); v = view('boss', 3, r);
+  assert.equal(v.awarded, 5); assert.equal(v.gemBox, true);
+  r = await play(env, { task_id: 'a', event: 'game', game: 'boss', stars: 3 }); v = view('boss', 3, r);
+  assert.equal(r.diamonds_awarded, 0); assert.equal(v.gemBox, false, '0 awarded: stars only'); assert.equal(v.hint, '');
+  r = await play(env, { task_id: 'a', event: 'game', game: 'rain', stars: 3 }); v = view('rain', 3, r);
+  assert.equal(v.gemBox, false); assert.equal(S.playBody({ code: KID, taskId: 'a', game: 'say', stars: 2, tap: 3 }).tap, 3);
+  clean('win responses', r);
+  const bad = await play(env, { task_id: 'a', event: 'game', game: 'boss', stars: 9 });
+  assert.equal(bad.ok, false); assert.equal(view('boss', 0, null).saved, false);
+});

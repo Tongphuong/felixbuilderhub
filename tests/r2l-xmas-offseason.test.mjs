@@ -20,9 +20,13 @@ const withoutXmasOnly = html => {
 };
 const CHRISTMAS_WORDS = /cửa lịch|mở cửa|lịch giáng sinh/i;
 
-test('the calendar/door wording on the home homework card is season-gated (nothing leaks out of season)', () => {
-  assert.match(home, /<span class="r2l-xmas-only"> · nộp bài mở <b>1 cửa lịch<\/b><\/span>/);
-  assert.match(home, /Thầy Felix chấm bài và tặng kim cương<span class="r2l-xmas-only">/);   // Homework v2: no automatic +20
+test('the calendar/door wording is not on the Homework mode home card, and the calendar stays hidden until the server says christmas.active', () => {
+  // R2L-OSAD-HOMEWORK-PATH (picture 1) replaced the R1 card: it carries no calendar-door wording at all, in or out of season.
+  const card = /<section id="home-hw"[\s\S]*?<\/section>/.exec(home)[0];
+  assert.doesNotMatch(card, CHRISTMAS_WORDS);
+  assert.doesNotMatch(withoutXmasOnly(card), CHRISTMAS_WORDS);
+  assert.match(card, /Bài về nhà tuần này/);
+  assert.doesNotMatch(card, /r2l-xmas-only|rh__garland/, 'no season-only decoration inside the new card');
   // the calendar section itself is hidden by script unless the server says christmas.active
   assert.match(home, /id="home-cal"[^>]*\bhidden\b/);
 });
@@ -43,18 +47,21 @@ test('homework page: the door card and its text only render for a server-sent ch
   assert.doesNotMatch(hwPage.replace(/<div id="hw-door"[\s\S]*?<\/div>\s*<\/div>/, ''), CHRISTMAS_WORDS);
 });
 
-test('home homework thumbnail: day picture all year, the night-and-tree picture only in season', () => {
-  assert.match(home, /<svg class="rh__hw-cover-day"/);
-  assert.match(home, /<svg class="rh__hw-cover-xmas r2l-xmas-only"/);
+test('home season gate: day look all year, the night look only in season (the new card keeps its own day colours either way)', () => {
+  const card = /<section id="home-hw"[\s\S]*?<\/section>/.exec(home)[0];
+  assert.doesNotMatch(card, /#1B3358/, 'the card is cream/white in both looks');
+  // the night scene is switched on by the season attribute only; the day scene is the default
+  assert.match(home, /<svg class="rh__scene rh__scene--phone"/);
+  assert.match(home, /<svg class="rh__scene rh__scene--xmas rh__scene--xmas-phone"/);
+  assert.match(seasonCss, /^\.rh__scene--xmas \{ display: none; \}/m, 'the night scene is off by default');
+  assert.match(seasonCss, /\[data-season="christmas"\] \.rh__scene--phone,/);
+  assert.match(seasonCss, /\[data-season="christmas"\] \.rh__scene--xmas-phone \{ display: block;/);
   assert.match(read('src/styles/read2lead-home-island.css'), /^\.rh \.r2l-xmas-only \{ display: none; \}/m);
-  assert.match(seasonCss, /\[data-season="christmas"\] \.rh__hw-cover-day \{ display: none; \}/);
-  assert.match(seasonCss, /html\[data-season="christmas"\] svg\.r2l-xmas-only[^{]*\{ display: block; \}/);
-  // the day picture is the island story cover (sun, cloud, hill)
-  const day = /<svg class="rh__hw-cover-day"[\s\S]*?<\/svg>/.exec(home)[0];
-  assert.match(day, /fill="#FFD95A"/); assert.match(day, /fill="#4FB868"/);
-  assert.doesNotMatch(day, /#1B3358/);
-  // the garland was already season-only
-  assert.match(read('src/styles/read2lead-home-island.css'), /\.rh__garland \{ display: none; \}/);
+  // the homework pages follow the same switch: day ground, night ground only in season
+  const hw = read('src/styles/osad-homework.css');
+  assert.match(hw, /\.hw\[data-state="list"\], \.hw\[data-state="path"\] \{ background: var\(--r2l-sky\); \}/);
+  assert.match(hw, /html\[data-season="christmas"\] \.hw\[data-state="list"\], html\[data-season="christmas"\] \.hw\[data-state="path"\] \{ background: #1B3358; \}/);
+  assert.match(read('src/scripts/read2lead-child-home.ts'), /import\('\.\/r2l-season'\)/);
 });
 
 test('one sun control: the watch-state video play button is white, like the review one', () => {
