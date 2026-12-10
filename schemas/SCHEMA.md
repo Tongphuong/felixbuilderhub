@@ -140,6 +140,10 @@ listen_last: { [story_key]: ISO }               // 20-second guard
 day:    { date: 'YYYY-MM-DD', n }               // daily event counter (VN date), cap 400
 ```
 
+**Wake the Story (R2L-OSAD-WAKE)**: `games[story_key].wake = { awake:[panel], voiced:[panel], np, plays, paid, secs, first_at, last_at }`. `awake`/`voiced` are sorted unique picture indexes (`si` values of the approved pack), `voiced` is a subset of `awake`; `np` = the number of distinct pictures when last saved; `paid` = diamonds applied (10 once per story, never more, even when the story is assigned again); `secs` = total seconds reported (each event capped at 1800). Written by `POST /api/read2lead-homework-play` `{event:'wake', panel, voiced, secs?}`; kept by every save path (`saveOsadRecord` keeps `games`).
+
+**Wake switch**: private R2 object `osad/config/wake.json` = `{"stories":[story_key...], "classes":[class_id...] | "all"}`. On for a kid only when the story is listed AND the kid's class id is listed (or `classes` is `"all"`). Missing, unreadable, malformed, `classes` absent or not a list, or a kid with no class = OFF (every endpoint byte-identical to before). Read by `loadWakeStories(env, classId)` in `osad-homework.mjs`. When on, the story view gains `wake:{enabled:true, awake, voiced, np, paid, done}` and `stations.say` is derived from the wake record (best 3 voiced all / 1 awake all / else 0, never locked).
+
 - Game ids: stations `pic`, `boss`, `fix_mem`, `say`; bonus `rain`, `train`, `ghost`, `order`, `boss_hard`.
 - Item ids match `^(quiz\.\d{1,2}|fix\.[01]\.\d{1,2})$`.
 - Diamonds are paid only for `pic`, `boss`, `fix_mem`, only while the task's week is open, to `[0,0,10,15][best]`, keyed by `story_key` (a story assigned again never pays twice). `say` and the bonus games give stars only.
