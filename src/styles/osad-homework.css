@@ -4,7 +4,7 @@
 .hp *, .hp-win *, .hpc * { box-sizing: border-box; }
 .hp [hidden], .hp-win [hidden], .hpc [hidden] { display: none !important; }
 .hp-d { font-family: var(--r2l-font-display); font-weight: 800; line-height: 1.05; }
-.hp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 0 18px; border-radius: 18px; border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink); background: #fff; color: var(--ink); font: 800 20px/1.05 var(--r2l-font-display); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.hp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 0 18px; border-radius: 18px; border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink); background: #fff; color: var(--ink); font: 800 20px/1.05 var(--r2l-font-display); text-decoration: none; cursor: pointer; white-space: normal; text-align: center; padding-top: 8px; padding-bottom: 8px; }
 .hp-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .hp-btn:disabled, .hp-btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 .hp-btn--sun { background: var(--sun); }
@@ -107,11 +107,12 @@ html[data-season="christmas"] .hw[data-state="list"] .hw__night, html[data-seaso
 
 /* game screens (pictures 4, 5, 6) */
 .hp-game { max-width: 720px; margin: 0 auto; padding: 0 16px 28px; min-height: 100svh; position: relative; }
-.hp-hud { display: flex; align-items: center; gap: 8px; padding-top: 14px; }
+.hp-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; }
 .hp-icb { width: 56px; height: 56px; border-radius: 18px; border: 3px solid var(--ink); background: #fff; box-shadow: 0 4px 0 var(--ink); display: flex; align-items: center; justify-content: center; color: var(--ink); text-decoration: none; flex: none; }
 .hp-hearts { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; height: 40px; padding: 0 8px; background: #fff; border: 3px solid var(--ink); border-radius: 999px; }
 .hp-mid { margin-left: auto; font: 800 18px var(--r2l-font-display); }
 .hp-hearts + .hp-mid { margin-left: 8px; }
+.hp-mid { white-space: nowrap; } .hp-mid:empty { display: none; }
 .hp-gtitle { margin: 16px 0 0; font-size: 36px; }
 .hp-ask { margin: 2px 0 0; font-weight: 800; font-size: 16px; }
 .hp-ctl { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

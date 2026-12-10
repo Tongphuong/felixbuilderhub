@@ -545,10 +545,14 @@ async function shots(browser, base, dir) {
     let s = await st(h.page); await tap(h.page, `.hp-panel[data-p="${s.answer}"]`); await sleep(400);
     await save(h.page, `game-${w}`, { fullPage: w === 390 }); await h.context.close();
   }
-  // fix the story + ghost words 390: the 44px word taps stay readable (Addendum UA-2)
-  { const h = await newPage(browser, base, richSv(), { size: { width: 390, height: 844 } });
-    await openGame(h.page, base, T, 'fix_mem'); await sleep(600); await save(h.page, 'fix-390', { fullPage: true });
-    await openGame(h.page, base, T, 'ghost'); await sleep(900); await save(h.page, 'ghost-390', { fullPage: true }); await h.context.close(); }
+  // every game at 390 (Addendum UA-2): the start card and the in-play screen, no clipped text
+  for (const g of ['pic', 'order', 'boss', 'boss_hard', 'fix_mem', 'rain', 'train', 'ghost']) {
+    const h = await newPage(browser, base, richSv(), { size: { width: 390, height: 844 } });
+    await h.page.goto(url(base, T, '&play=' + g)); await poll(h.page, () => window.__state && window.__state().stage === 'intro', null, 60000);
+    await save(h.page, `${g}-start-390`, { fullPage: true });
+    await h.page.click('[data-start="0"]'); await poll(h.page, () => window.__state().stage === 'play', null, 20000); await sleep(2500);
+    await save(h.page, `${g}-390`, { fullPage: true }); await h.context.close();
+  }
   // win 390: boss with one wrong answer, picture-5 style (2 stars, +10)
   { const sv = richSv(); sv.tasks[T].games.boss = { best: 0, plays: 0, paid: 0 }; sv.tasks[T].games.pic = { best: 3, plays: 1, paid: 15 };
     const h = await newPage(browser, base, sv, { size: { width: 390, height: 720 } });
@@ -557,6 +561,7 @@ async function shots(browser, base, dir) {
   { const h = await newPage(browser, base, richSv(), { size: { width: 390, height: 880 }, init: [SR_STUB] });
     await h.page.goto(url(base, T, '&play=say')); await poll(h.page, () => window.__state && window.__state().stage === 'play', null, 40000);
     for (let i = 0; i < 9; i++) { const s = await st(h.page); if (/worms/i.test(s.text) || i >= 3) break; await h.page.click('#hp-say-skip').catch(async () => { await h.page.evaluate(t => { window.__SAY = t; }, s.text); await h.page.click('#hp-say-mic'); await poll(h.page, () => window.__state().tries >= 1, null, 30000); await h.page.click('#hp-say-next'); }); await sleep(300); }
+    await save(h.page, 'say-start-390', { fullPage: true });
     const s = await st(h.page);
     await h.page.evaluate(t => { window.__SAY = t.replace(/(\w+)([.!?]?)$/, 'wolms$2'); }, s.text);
     await h.page.click('#hp-say-mic'); await poll(h.page, () => window.__state().tries >= 1, null, 30000); await sleep(300);
