@@ -1,6 +1,6 @@
 // POST /api/read2lead-homework-submit  (multipart/form-data)
 //   code     the child's access code
-//   task_id  the assignment id (homework_today.task_id)
+//   task_id  the assignment id (homework_week story / owed task_id)
 //   video    the recording: mp4 / webm / mov, at most 80 MB
 //   replace  optional "1": re-record an UNMARKED submission (R2L-HOMEWORK-V2)
 //
@@ -25,7 +25,7 @@ import { classKv } from './admin/_classes.js';
 import { christmasView, openChristmasDoor, resolveNow } from '../lib/read2lead/osad-listen.mjs';
 import { loadProgressState } from './_read2lead-v2-state.js';
 import {
-  assignedOsadTasks,
+  findKidAssignment,
   findSubmission,
   loadHomeworkAccount,
   loadOsadRecord,
@@ -107,7 +107,7 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
   }
 
   const account = await loadHomeworkAccount(env, code, auth.codeRecord, { catalogue: null });
-  const task = assignedOsadTasks(account).find((t) => t.id === taskId);
+  const task = findKidAssignment(account, taskId); // ANY of the kid's assignments: current, owed (even hidden) or past
   if (!task) {
     return json({ ok: false, error: 'task_not_assigned', message: 'Bài này chưa được giao cho lớp của con.' }, 403);
   }
@@ -175,10 +175,11 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
       }
       oldKey = target.video_key;
       await saveOsadRecord(kv, code, {
+        ...record,
         submissions: record.submissions.map((s) => (s.task_id === taskId ? submission : s)),
       });
     } else {
-      await saveOsadRecord(kv, code, { submissions: [submission, ...record.submissions] });
+      await saveOsadRecord(kv, code, { ...record, submissions: [submission, ...record.submissions] });
     }
     const state = await loadProgressState(env, code, auth.codeRecord);
     diamonds = Number(state.diamonds) || 0;

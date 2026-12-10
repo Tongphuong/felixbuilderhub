@@ -1,17 +1,17 @@
 // GET /api/read2lead-homework-log?code=<CODE>   (R2L-HOMEWORK-V2, spec 3.5)
 //
 // The weekly homework log for one child, for the kid page and the parent page:
-//   200 {ok, weeks:[{task_id, story_key, title, mode, assigned_at, due_date?,
+//   200 {ok, weeks:[{task_id, story_key, title, mode, assigned_at, week_start, due_date,
 //        status:'todo'|'submitted'|'marked'|'missed', sub_id?, submitted_at?,
 //        mark?:{diamonds, note, marked_at}}], totals:{weeks, submitted, marked, diamonds}}
-// Newest week first. A child sees only assignments that included their code.
+// Newest week first, one row per story. A child sees only assignments that included their code, and not a
+// week that has not started yet. todo while today <= due_date, otherwise missed (R2L-OSAD-HOMEWORK-PATH).
 // Video playback reuses GET /api/read2lead-homework-video?code=&task=.
 import { authorizeParentCode, json } from './parent/portfolio.js';
-import { classKv } from './admin/_classes.js';
+import { resolveNow, vietnamToday } from '../lib/read2lead/osad-listen.mjs';
 import {
   homeworkLogFor,
   loadHomeworkAccount,
-  loadOsadAssignments,
 } from '../lib/read2lead/osad-homework.mjs';
 
 export async function onRequestGet(context) {
@@ -22,9 +22,9 @@ export async function onRequestGet(context) {
 
   try {
     const account = await loadHomeworkAccount(env, auth.code, auth.codeRecord);
-    const assignments = account.class_id ? await loadOsadAssignments(classKv(env), account.class_id) : [];
     const log = homeworkLogFor({
-      assignments,
+      assignments: account.assignments,
+      today: vietnamToday(resolveNow(context.now)),
       submissions: account.submissions,
       code: auth.code,
       catalogue: account.catalogue,

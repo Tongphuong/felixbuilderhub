@@ -10,11 +10,13 @@
 //   node scripts/osad/prep-osad-games.mjs (--keys L1_Feb_04,L1_Jan_28 | --month L1:Feb)
 //     --pack <stories_L1_L2.json> --workspace <pack/workspace> --media <USB copy dir>
 //     --out <dir outside the repo> [--content <games/content dir>]
-//     [--no-llm] [--model <openrouter id>] [--upload [--apply --bucket <name>]]
+//     [--no-llm] [--model <openrouter id>] [--upload [--apply --bucket <name> [--replace-approved]]]
 //
 // --upload PRINTS the exact R2 puts and writes nothing. Only --apply with
 // --bucket runs them (`wrangler r2 object put ... --remote`). data.json is
 // NEVER put: only the approve endpoint writes it. Workers never pass --apply.
+// --apply also refuses a story whose approved data.json already exists in the bucket,
+// unless --replace-approved is passed (S-2 follow-up 3).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -310,7 +312,7 @@ export function isInsideRepo(path, repoRoot = DEFAULT_REPO_ROOT) {
 }
 
 export function parseArgs(argv) {
-  const f = { keys: [], month: null, pack: null, workspace: null, media: null, content: null, out: null, noLlm: false, model: DEFAULT_MODEL, upload: false, apply: false, bucket: null };
+  const f = { keys: [], month: null, pack: null, workspace: null, media: null, content: null, out: null, noLlm: false, model: DEFAULT_MODEL, upload: false, apply: false, replaceApproved: false, bucket: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--keys') f.keys = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -324,6 +326,7 @@ export function parseArgs(argv) {
     else if (a === '--model') f.model = argv[++i];
     else if (a === '--upload') f.upload = true;
     else if (a === '--apply') f.apply = true;
+    else if (a === '--replace-approved') f.replaceApproved = true;
     else if (a === '--bucket') f.bucket = argv[++i];
     else throw new Error(`unknown flag ${a}`);
   }
@@ -340,7 +343,22 @@ export function selectKeys(flags, packRows) {
   return packRows.filter((r) => String(r.level) === m[1] && r.month === m[2]).map((r) => r.key);
 }
 
-export async function main(argv, { log = console.log, repoRoot = DEFAULT_REPO_ROOT, run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' }), llmFor = null, env = process.env } = {}) {
+/**
+ * Does the approved data.json of a story exist in the bucket? (S-2 follow-up 3.) Fails CLOSED: only wrangler's
+ * "not found" answer means no; any other failure (network, auth) throws, so --apply never runs on a guess.
+ */
+export function r2DataExists(bucket, key) {
+  try {
+    execFileSync('npx', ['wrangler', 'r2', 'object', 'get', `${bucket}/${gamePackKey(key, 'data.json')}`, '--pipe', '--remote'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    return true;
+  } catch (error) {
+    const text = `${error?.stderr ?? ''} ${error?.message ?? ''}`;
+    if (/does not exist|not found|10007/i.test(text)) return false;
+    throw new Error(`could not check whether ${gamePackKey(key, 'data.json')} exists (${String(error?.message || error).split('\n')[0]}); not applying`);
+  }
+}
+
+export async function main(argv, { log = console.log, repoRoot = DEFAULT_REPO_ROOT, run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' }), dataExists = r2DataExists, llmFor = null, env = process.env } = {}) {
   const flags = parseArgs(argv);
   if (flags.apply && !flags.upload) throw new Error('--apply requires --upload');
   if (flags.apply && !flags.bucket) throw new Error('--apply requires --bucket <name>');
@@ -410,6 +428,14 @@ export async function main(argv, { log = console.log, repoRoot = DEFAULT_REPO_RO
   if (!flags.upload) return { summary, plans: null };
   log(formatPuts(plans, { apply: flags.apply }));
   if (!flags.apply) { log('Dry run. Nothing was written to R2. Re-run with --apply --bucket <name> (Elon only, after Phương OK).'); return { summary, plans }; }
+  // An approved pack (data.json) is Phương's work: --apply refuses to put a new draft over a story that has one,
+  // unless --replace-approved says it is meant. data.json itself is never written by this tool.
+  if (!flags.replaceApproved) {
+    const approved = [...new Set(plans.map((p) => p.r2_key.split('/')[2]))].filter((key) => dataExists(flags.bucket, key));
+    if (approved.length) {
+      throw new Error(`refusing --apply: ${approved.join(', ')} already ${approved.length === 1 ? 'has' : 'have'} an approved data.json in the bucket. Re-run with --replace-approved only if replacing the draft and audio is intended.`);
+    }
+  }
   for (const item of plans) run('npx', wranglerArgs(flags.bucket, item));
   return { summary, plans };
 }

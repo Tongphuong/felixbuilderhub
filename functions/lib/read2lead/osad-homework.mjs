@@ -14,8 +14,10 @@
 // binding handed to a handler by the unified account gateway is the Durable
 // Object SQL shim), keyed `osad_hw:{CODE}` like `portfolio:{CODE}`.
 
-import { normalizeHomeworkRecord, OSAD_STORY_KEY_PATTERN } from '../../api/_homework.js';
+import { OSAD_STORY_KEY_PATTERN } from '../../api/_homework.js';
 import { classKv, loadClassStore } from '../../api/admin/_classes.js';
+import { BONUS_GAMES, STATION_GAMES } from './osad-homework-play.mjs';
+import { GAMES_PREFIX } from './osad-games.mjs';
 
 export const OSAD_CATALOGUE_KEY = 'osad/catalogue/stories.json';
 export const OSAD_RECORD_PREFIX = 'osad_hw:';
@@ -32,6 +34,16 @@ export const isOsadStoryKey = (value) => OSAD_STORY_KEY_PATTERN.test(String(valu
 export function vnDateFromMs(ms) {
   return new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 10);
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const isDateString = (value) =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+/** `date` (YYYY-MM-DD) plus n days. */
+export const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+/** The Monday on or before `date` (a Vietnam calendar date). */
+export const weekStartOf = (date) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+/** The Sunday of the week that starts on `weekStart`. */
+export const weekDueDate = (weekStart) => addDays(weekStart, 6);
 
 // ---------------------------------------------------------------------------
 // Catalogue (private R2 object)
@@ -80,15 +92,36 @@ export function publicOsadStory(story) {
 // Submission records (account store)
 // ---------------------------------------------------------------------------
 
+const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const RECORD_EXTRAS = ['games', 'missed', 'listens', 'listen_last', 'day'];
+
+/** The `osad_hw:{CODE}` record: submissions plus the homework-path game state (R2L-OSAD-HOMEWORK-PATH, spec 4.3). */
 export async function loadOsadRecord(kv, code) {
   const raw = await kv.get(osadRecordKey(code), { type: 'json' });
   const submissions = Array.isArray(raw?.submissions) ? raw.submissions.filter((s) => s && typeof s.task_id === 'string') : [];
-  return { schema_version: 1, submissions };
+  const day = plain(raw?.day);
+  return {
+    schema_version: 1,
+    submissions,
+    games: plain(raw?.games),
+    missed: plain(raw?.missed),
+    listens: plain(raw?.listens),
+    listen_last: plain(raw?.listen_last),
+    day: { date: typeof day.date === 'string' ? day.date : null, n: Number.isInteger(day.n) ? day.n : 0 },
+  };
 }
 
+/**
+ * Saves the record. A caller that passes only `{submissions}` (osad-grade) must not wipe the game state:
+ * every extra field it leaves `undefined` is kept from what is stored.
+ */
 export async function saveOsadRecord(kv, code, record) {
   const submissions = (record.submissions || []).slice(0, OSAD_MAX_SUBMISSIONS);
-  await kv.put(osadRecordKey(code), JSON.stringify({ schema_version: 1, submissions, updated_at: new Date().toISOString() }));
+  const out = { schema_version: 1, submissions };
+  const missing = RECORD_EXTRAS.filter((field) => record[field] === undefined);
+  const stored = missing.length ? await loadOsadRecord(kv, code) : null;
+  for (const field of RECORD_EXTRAS) out[field] = record[field] === undefined ? stored[field] : record[field];
+  await kv.put(osadRecordKey(code), JSON.stringify({ ...out, updated_at: new Date().toISOString() }));
 }
 
 // ---------------------------------------------------------------------------
@@ -104,30 +137,31 @@ export async function findClassIdForCode(env, code) {
 }
 
 /**
- * Loads everything homeworkTodayFor needs for one child:
- * { code, codeData, class_id, submissions[], catalogue }.
- * `catalogue` may be passed in to avoid a second R2 read.
+ * Loads everything the homework views need for one child:
+ * { code, codeData, class_id, record, submissions[], assignments[] (the kid's, newest week first), catalogue }.
+ * `catalogue` may be passed in to avoid a second R2 read. The class assignment history is the ONLY source of
+ * a kid's stories (spec 4.1): the general homework record is not read.
  */
 export async function loadHomeworkAccount(env, code, codeData, { catalogue } = {}) {
   const kv = classKv(env);
-  const record = await loadOsadRecord(kv, code);
+  const clean = String(code || '').trim().toUpperCase();
+  const record = await loadOsadRecord(kv, clean);
+  const classId = await findClassIdForCode(env, clean);
+  const history = classId ? await loadOsadAssignments(kv, classId) : [];
   return {
-    code: String(code || '').trim().toUpperCase(),
+    code: clean,
     codeData,
-    class_id: await findClassIdForCode(env, code),
+    class_id: classId,
+    record,
     submissions: record.submissions,
+    assignments: kidAssignments(history, clean),
     catalogue: catalogue === undefined ? await loadOsadCatalogue(env) : catalogue,
   };
 }
 
-/** osad_video tasks in the child's CURRENT homework, in order. [] when none, or no class. */
-export function assignedOsadTasks(account) {
-  if (!account || !account.class_id) return [];
-  const homework = normalizeHomeworkRecord(account.codeData?.homework);
-  if (!homework) return [];
-  return (homework.tasks || []).filter(
-    (task) => task && task.type === 'osad_video' && typeof task.id === 'string' && isOsadStoryKey(task.story_key),
-  );
+/** A kid's assignment (any week, past or current) by task id, or undefined. */
+export function findKidAssignment(account, taskId) {
+  return (account?.assignments || []).find((a) => a.task_id === taskId);
 }
 
 /** The submission for an assignment (task id), or undefined. */
@@ -135,35 +169,168 @@ export function findSubmission(account, taskId) {
   return (account?.submissions || []).find((s) => s.task_id === taskId);
 }
 
+// ---------------------------------------------------------------------------
+// Weeks (R2L-OSAD-HOMEWORK-PATH, spec 4.1-4.2)
+// ---------------------------------------------------------------------------
+
 /**
- * The child's homework card for home:
- *   { task_id, story_key, title, mode, status: 'todo'|'submitted'|'marked', due_date?, submitted_at?,
- *     sub_id?, mark?: {diamonds, note, marked_at} }
- * or null (no class, no osad_video task, or the story is not in the catalogue).
- * First task still to do wins; if everything is submitted, the first task is
- * returned as 'submitted'.
- * @param {{code?:string, codeData?:object, class_id:string|null, submissions:object[], catalogue:{stories:Map}|null}} account
+ * The entries of `assignments` whose `codes` include `code`, with `week_start`/`due_date` filled in, newest week
+ * first (ties keep stored order). A legacy entry (no week_start) takes the Vietnam Monday of `assigned_at` and
+ * due = +6; its old stored due_date is ignored. An entry with no usable week is dropped. Pure.
  */
-export function homeworkTodayFor(account) {
-  const stories = account?.catalogue?.stories;
-  if (!stories) return null;
-  const cards = [];
-  for (const task of assignedOsadTasks(account)) {
-    const story = stories.get(task.story_key);
-    if (!story) continue;
-    const sub = findSubmission(account, task.id);
-    cards.push({
-      task_id: task.id,
-      story_key: task.story_key,
-      title: story.title,
-      mode: task.mode,
-      status: sub ? (publicMark(sub.mark) ? 'marked' : 'submitted') : 'todo',
-      ...(task.due_date ? { due_date: task.due_date } : {}),
-      ...(sub ? { submitted_at: sub.submitted_at, sub_id: sub.id } : {}),
-      ...(sub && publicMark(sub.mark) ? { mark: publicMark(sub.mark) } : {}),
-    });
+export function kidAssignments(assignments, code) {
+  const clean = String(code || '').trim().toUpperCase();
+  const rows = classWeekEntries(assignments)
+    .map((a, index) => ({ a, index }))
+    .filter(({ a }) => a.codes.includes(clean));
+  rows.sort((x, y) => y.a.week_start.localeCompare(x.a.week_start) || x.index - y.index);
+  return rows.map(({ a }) => a);
+}
+
+/**
+ * Every usable entry of a class history in stored order, with `week_start`/`due_date` filled in (legacy entries
+ * derive them, spec 4.1). An entry with no usable week is dropped. Pure; used by kidAssignments and the admin
+ * week/board endpoints.
+ */
+export function classWeekEntries(assignments) {
+  const rows = [];
+  for (const a of Array.isArray(assignments) ? assignments : []) {
+    if (!a || typeof a.task_id !== 'string' || !Array.isArray(a.codes)) continue;
+    if (isDateString(a.week_start)) {
+      rows.push({ ...a, week_start: a.week_start, due_date: isDateString(a.due_date) ? a.due_date : weekDueDate(a.week_start) });
+      continue;
+    }
+    const ms = Date.parse(a.assigned_at);
+    if (!Number.isFinite(ms)) continue;
+    const week_start = weekStartOf(vnDateFromMs(ms));
+    rows.push({ ...a, week_start, due_date: weekDueDate(week_start) });
   }
-  return cards.find((c) => c.status === 'todo') || cards[0] || null;
+  return rows;
+}
+
+/**
+ * The station state rule (spec 4.2). ONE function, used by the kid's week view and the admin board.
+ * `pic` is never locked; station n+1 is locked unless station n has best >= 2 or plays >= 2;
+ * an unlocked station is passed (best >= 2), tried (plays >= 1) or open.
+ * @param {object} storyGames  record.games[story_key]
+ * @returns {{pic:object, boss:object, fix_mem:object, say:object}} each {best, plays, paid, state}
+ */
+export function stationStates(storyGames) {
+  const games = plain(storyGames);
+  const out = {};
+  let prev = null;
+  for (const name of STATION_GAMES) {
+    const g = plain(games[name]);
+    const best = Number.isInteger(g.best) ? g.best : 0;
+    const plays = Number.isInteger(g.plays) ? g.plays : 0;
+    const paid = Number.isInteger(g.paid) ? g.paid : 0;
+    const locked = prev !== null && !(prev.best >= 2 || prev.plays >= 2);
+    const state = locked ? 'locked' : best >= 2 ? 'passed' : plays >= 1 ? 'tried' : 'open';
+    out[name] = { best, plays, paid, state };
+    prev = { best, plays };
+  }
+  return out;
+}
+
+const titleOf = (catalogue, storyKey) => catalogue?.stories?.get(storyKey)?.title || storyKey;
+
+function videoOf(sub) {
+  if (!sub) return { status: 'todo' };
+  const mark = publicMark(sub.mark);
+  return { status: mark ? 'marked' : 'submitted', sub_id: sub.id, submitted_at: sub.submitted_at, ...(mark ? { mark } : {}) };
+}
+
+/**
+ * One story card (spec 4.2 StoryView). `entry` is one of kidAssignments' rows.
+ * open = week_start <= today <= due_date.
+ */
+export function storyViewFor({ entry, record, submissions, catalogue, today }) {
+  const stations = stationStates(plain(record?.games)[entry.story_key]);
+  const sub = (submissions || []).find((s) => s.task_id === entry.task_id);
+  const video = videoOf(sub);
+  const storyGames = plain(plain(record?.games)[entry.story_key]);
+  const bonus = {};
+  for (const name of BONUS_GAMES) bonus[name] = { best: Number.isInteger(plain(storyGames[name]).best) ? storyGames[name].best : 0 };
+  return {
+    task_id: entry.task_id,
+    story_key: entry.story_key,
+    title: titleOf(catalogue, entry.story_key),
+    mode: entry.mode,
+    week_start: entry.week_start,
+    due_date: entry.due_date,
+    open: entry.week_start <= today && today <= entry.due_date,
+    stations,
+    bonus,
+    video,
+    done: STATION_GAMES.filter((name) => stations[name].state === 'passed').length + (video.status === 'todo' ? 0 : 1),
+  };
+}
+
+/** ALL of a kid's owed entries (due_date < today, no submission), newest week first. */
+export function owedFor({ assignments, record, code, catalogue, today }) {
+  const submitted = new Set((record?.submissions || []).map((s) => s.task_id));
+  return kidAssignments(assignments, code)
+    .filter((a) => a.due_date < today && !submitted.has(a.task_id))
+    .map((a) => ({ task_id: a.task_id, story_key: a.story_key, title: titleOf(catalogue, a.story_key), mode: a.mode, week_start: a.week_start }));
+}
+
+/**
+ * The kid's homework week (spec 4.2). `today` is the Vietnam date. Pure.
+ * @returns {{week_start, due_date, stories:object[], owed:object[], owed_total:number,
+ *   listens:{count:number, goal:number}, latest_mark?:object}}
+ */
+export function homeworkWeekFor({ assignments, record, code, catalogue, today }) {
+  const week_start = weekStartOf(today);
+  const due_date = weekDueDate(week_start);
+  const mine = kidAssignments(assignments, code);
+  const submissions = record?.submissions || [];
+  const stories = mine
+    .filter((a) => a.week_start === week_start)
+    .map((entry) => storyViewFor({ entry, record, submissions, catalogue, today }));
+  const owedAll = owedFor({ assignments: mine, record, code, catalogue, today });
+  const bucket = plain(plain(record?.listens)[week_start]);
+  const count = Object.values(bucket).reduce((sum, n) => sum + (Number.isInteger(n) ? n : 0), 0);
+
+  // Newest mark of the last 14 days (by the Vietnam date of marked_at).
+  const since = addDays(today, -14);
+  let latest = null;
+  for (const sub of submissions) {
+    const mark = publicMark(sub.mark);
+    if (!mark || !mark.marked_at) continue;
+    const ms = Date.parse(mark.marked_at);
+    if (!Number.isFinite(ms) || vnDateFromMs(ms) < since) continue;
+    if (!latest || ms > latest.ms) latest = { ms, sub, mark };
+  }
+  return {
+    week_start,
+    due_date,
+    stories,
+    owed: owedAll.slice(0, 2),
+    owed_total: owedAll.length,
+    listens: { count, goal: 10 * stories.length },
+    ...(latest
+      ? {
+          latest_mark: {
+            sub_id: latest.sub.id,
+            task_id: latest.sub.task_id,
+            title: titleOf(catalogue, latest.sub.story_key),
+            diamonds: latest.mark.diamonds,
+            note: latest.mark.note,
+            marked_at: latest.mark.marked_at,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * ONE list() of the story's pack folder: which files exist (spec 4.4, S-2 follow-up 1: never get() for existence).
+ * @returns {Promise<Set<string>>} the file names present, e.g. 'data.json', 'a100.mp3'. Rejects when R2 fails.
+ */
+export async function listGamePackFiles(env, storyKey) {
+  const prefix = `${GAMES_PREFIX}${storyKey}/`;
+  const listed = await env.R2L_MEDIA.list({ prefix });
+  return new Set((listed?.objects || []).map((o) => String(o.key)).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
 }
 
 /**
@@ -222,7 +389,8 @@ export async function recordOsadAssignments(kv, classId, tasks, codes, nowIso) {
       story_key: task.story_key,
       mode: task.mode,
       assigned_at: prev?.assigned_at || nowIso,
-      ...(task.due_date ? { due_date: task.due_date } : {}),
+      // A week entry (written by osad-week) keeps its week; a legacy re-save keeps the old shape.
+      ...(prev?.week_start ? { week_start: prev.week_start, due_date: prev.due_date } : task.due_date ? { due_date: task.due_date } : {}),
       codes: [...new Set([...(prev?.codes || []), ...cleanCodes])],
     });
   }
@@ -234,35 +402,33 @@ export async function recordOsadAssignments(kv, classId, tasks, codes, nowIso) {
 }
 
 /**
- * One row per week for one child (pure). The newest assignment that includes
- * the code is the current week (todo/submitted/marked); older weeks with no
- * submission are `missed`. A kid not in an assignment's `codes` never sees it.
- * @param {{assignments:object[], submissions:object[], code:string, catalogue:{stories:Map}|null}} input
+ * One row per assigned story for one child (pure), newest week first. Status: submitted / marked when a
+ * submission exists; otherwise `todo` while today <= due_date, else `missed`. A week that has not started
+ * yet (week_start > today) is not listed: it stays hidden until Monday. `today` is the Vietnam date.
+ * @param {{assignments:object[], submissions:object[], code:string, catalogue:{stories:Map}|null, today?:string}} input
  */
-export function homeworkLogFor({ assignments, submissions, code, catalogue } = {}) {
-  const clean = String(code || '').trim().toUpperCase();
-  const mine = (Array.isArray(assignments) ? assignments : [])
-    .filter((a) => a && Array.isArray(a.codes) && a.codes.includes(clean))
-    .map((a, index) => ({ a, index }))
-    .sort((x, y) => String(y.a.assigned_at).localeCompare(String(x.a.assigned_at)) || x.index - y.index)
-    .map((x) => x.a);
+export function homeworkLogFor({ assignments, submissions, code, catalogue, today } = {}) {
+  const day = isDateString(today) ? today : vnDateFromMs(Date.now());
   const subs = new Map((submissions || []).map((s) => [s.task_id, s]));
-  const weeks = mine.map((a, i) => {
-    const sub = subs.get(a.task_id);
-    const mark = sub ? publicMark(sub.mark) : null;
-    const status = sub ? (mark ? 'marked' : 'submitted') : i === 0 ? 'todo' : 'missed';
-    return {
-      task_id: a.task_id,
-      story_key: a.story_key,
-      title: catalogue?.stories?.get(a.story_key)?.title || a.story_key,
-      mode: a.mode,
-      assigned_at: a.assigned_at,
-      ...(a.due_date ? { due_date: a.due_date } : {}),
-      status,
-      ...(sub ? { sub_id: sub.id, submitted_at: sub.submitted_at } : {}),
-      ...(mark ? { mark } : {}),
-    };
-  });
+  const weeks = kidAssignments(assignments, code)
+    .filter((a) => a.week_start <= day)
+    .map((a) => {
+      const sub = subs.get(a.task_id);
+      const mark = sub ? publicMark(sub.mark) : null;
+      const status = sub ? (mark ? 'marked' : 'submitted') : day <= a.due_date ? 'todo' : 'missed';
+      return {
+        task_id: a.task_id,
+        story_key: a.story_key,
+        title: titleOf(catalogue, a.story_key),
+        mode: a.mode,
+        assigned_at: a.assigned_at,
+        week_start: a.week_start,
+        due_date: a.due_date,
+        status,
+        ...(sub ? { sub_id: sub.id, submitted_at: sub.submitted_at } : {}),
+        ...(mark ? { mark } : {}),
+      };
+    });
   return {
     weeks,
     totals: {

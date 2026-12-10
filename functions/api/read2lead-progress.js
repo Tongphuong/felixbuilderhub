@@ -7,8 +7,8 @@ import { buildSkillQuality } from './_read2lead-profile-quality.js';
 import { loadProgressState, PACKS_TO_NEXT_LEVEL, publicProgressState, spendUse } from './_read2lead-v2-state.js';
 import { isV2PackSchemaVersion, packHasV2Schema } from './_read2lead-pack-schema.js';
 import { reconcileStrandedPack } from './_read2lead-reconcile-stranded.js';
-import { christmasView, isUnfinishedOriginalPack } from '../lib/read2lead/osad-listen.mjs';
-import { homeworkTodayFor, loadHomeworkAccount } from '../lib/read2lead/osad-homework.mjs';
+import { christmasView, isUnfinishedOriginalPack, resolveNow, vietnamToday } from '../lib/read2lead/osad-listen.mjs';
+import { homeworkWeekFor, loadHomeworkAccount } from '../lib/read2lead/osad-homework.mjs';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -60,17 +60,27 @@ export async function onRequestGet(context) {
   // `context.now` is a test seam only (never a request value). `christmas` exists only 1 Dec - 1 Jan (Vietnam).
   const christmas = christmasView(codeData, { now: context.now });
 
-  // Homework card (R2L-XMAS-OSAD Lane H). Fail soft: any problem loading it must never break progress.
-  let homework_today = null;
+  // Homework week (R2L-OSAD-HOMEWORK-PATH, replaces homework_today). Null when the kid has no class.
+  // No pack lookup here (no R2 list on the home path). Fail soft: a load problem must never break progress.
+  let homework_week = null;
   try {
-    homework_today = homeworkTodayFor(await loadHomeworkAccount(env, code, codeData));
+    const account = await loadHomeworkAccount(env, code, codeData);
+    if (account.class_id) {
+      homework_week = homeworkWeekFor({
+        assignments: account.assignments,
+        record: account.record,
+        code: account.code,
+        catalogue: account.catalogue,
+        today: vietnamToday(resolveNow(context.now)),
+      });
+    }
   } catch {
-    homework_today = null;
+    homework_week = null;
   }
 
   return json({
     ok: true,
-    homework_today,
+    homework_week,
     ...(isUnfinishedOriginalPack(codeData.progress?.current_pack) ? { original_pack_retired: true } : {}),
     ...(christmas ? { christmas } : {}),
     state,

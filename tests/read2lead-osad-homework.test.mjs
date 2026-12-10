@@ -16,7 +16,7 @@ import {
 } from '../functions/api/_homework.js';
 import {
   OSAD_CATALOGUE_KEY,
-  homeworkTodayFor,
+  homeworkWeekFor,
   loadHomeworkAccount,
   loadOsadCatalogue,
   osadStoryKeysForTasks,
@@ -103,6 +103,10 @@ function osadTask(id, story_key = 'L1_Apr_01', mode = 'retell') {
   return { id, type: 'osad_video', story_key, mode };
 }
 
+// R2L-OSAD-HOMEWORK-PATH: a kid's stories come ONLY from the class assignment history. These are LEGACY entries
+// (no week_start): the week derives from assigned_at (VN Tuesday 2026-12-01 -> Monday 2026-11-30 .. Sunday 2026-12-06).
+const assignedEntry = (task, codes) => ({ task_id: task.id, story_key: task.story_key, mode: task.mode, assigned_at: '2026-12-01T03:00:00.000Z', codes });
+
 function world({ tasksA = [osadTask('ov_aaaaaa1')], tasksB = [osadTask('ov_bbbbbb2', 'L2_May_03', 'dub')], r2 } = {}) {
   const bucket = r2 || fakeR2({
     [OSAD_CATALOGUE_KEY]: JSON.stringify(CATALOGUE),
@@ -115,6 +119,8 @@ function world({ tasksA = [osadTask('ov_aaaaaa1')], tasksB = [osadTask('ov_bbbbb
       { id: 'class-a', name: 'Class A', student_codes: [CODE_A] },
       { id: 'class-b', name: 'Class B', student_codes: [CODE_B] },
     ] },
+    'osad_assign:class-a': { schema_version: 1, assignments: tasksA.map((t) => assignedEntry(t, [CODE_A])) },
+    'osad_assign:class-b': { schema_version: 1, assignments: tasksB.map((t) => assignedEntry(t, [CODE_B])) },
     [CODE_A]: { student_profile: { student_name: 'Testa' }, homework: buildHomeworkRecord({ tasks: tasksA, note_vi: '', photo: null }, null) },
     [CODE_B]: { student_profile: { student_name: 'Testb' }, homework: buildHomeworkRecord({ tasks: tasksB, note_vi: '', photo: null }, null) },
     [CODE_LONER]: { student_profile: { student_name: 'Loner' }, homework: buildHomeworkRecord({ tasks: [osadTask('ov_cccccc3')], note_vi: '', photo: null }, null) },
@@ -203,48 +209,61 @@ test('osadStoryKeysForTasks: fetches the catalogue only for osad tasks; missing 
   assert.match(empty.error_vi, /thư viện/);
 });
 
-// ---- homeworkTodayFor -----------------------------------------------------
+// ---- homeworkWeekFor (the card the child reads) -------------------------------
 
-test('homeworkTodayFor: todo, then submitted after a real submission (surface the child reads)', async () => {
+const DAY = '2026-12-02';
+const weekOf = async (env, code = CODE_A, opts) => {
+  const account = await loadHomeworkAccount(env, code, await env.READ2LEAD_CODES.get(code, { type: 'json' }), opts);
+  return homeworkWeekFor({ assignments: account.assignments, record: account.record, code, catalogue: account.catalogue, today: DAY });
+};
+
+test('homeworkWeekFor: todo, then submitted after a real submission (surface the child reads)', async () => {
   const { env } = world();
-  const before = homeworkTodayFor(await loadHomeworkAccount(env, CODE_A, await env.READ2LEAD_CODES.get(CODE_A, { type: 'json' })));
-  assert.deepEqual(before, { task_id: 'ov_aaaaaa1', story_key: 'L1_Apr_01', title: 'Zorp Visits The Moon', mode: 'retell', status: 'todo' });
+  const before = (await weekOf(env)).stories[0];
+  assert.equal(before.task_id, 'ov_aaaaaa1');
+  assert.equal(before.title, 'Zorp Visits The Moon');
+  assert.equal(before.mode, 'retell');
+  assert.deepEqual(before.video, { status: 'todo' });
 
   const { res } = await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
   assert.equal(res.status, 201);
 
-  const after = homeworkTodayFor(await loadHomeworkAccount(env, CODE_A, await env.READ2LEAD_CODES.get(CODE_A, { type: 'json' })));
-  assert.equal(after.status, 'submitted');
-  assert.equal(after.task_id, 'ov_aaaaaa1');
-  assert.equal(after.submitted_at, new Date(NOW).toISOString());
+  const after = (await weekOf(env)).stories[0];
+  assert.equal(after.video.status, 'submitted');
+  assert.equal(after.video.submitted_at, new Date(NOW).toISOString());
+  assert.equal(after.done, 1);
 });
 
-test('homeworkTodayFor: null for a child with no class, no task, no catalogue, or an uncatalogued story', async () => {
+test('homeworkWeekFor: empty for a child with no class or no story; an uncatalogued story falls back to its key', async () => {
   const { env } = world();
   const get = (c) => env.READ2LEAD_CODES.get(c, { type: 'json' });
-  assert.equal(homeworkTodayFor(await loadHomeworkAccount(env, CODE_LONER, await get(CODE_LONER))), null, 'no class');
+  assert.deepEqual((await weekOf(env, CODE_LONER)).stories, [], 'no class');
 
   env.READ2LEAD_CODES.values.set('R2L-NOHW-0004', JSON.stringify({ student_profile: {} }));
   const store = JSON.parse(env.READ2LEAD_CODES.values.get('admin:classes:v1'));
   store.classes[0].student_codes.push('R2L-NOHW-0004');
   env.READ2LEAD_CODES.values.set('admin:classes:v1', JSON.stringify(store));
-  assert.equal(homeworkTodayFor(await loadHomeworkAccount(env, 'R2L-NOHW-0004', await get('R2L-NOHW-0004'))), null, 'no task');
+  assert.deepEqual((await weekOf(env, 'R2L-NOHW-0004')).stories, [], 'in the class but not in any entry codes');
 
-  assert.equal(homeworkTodayFor(await loadHomeworkAccount(env, CODE_A, await get(CODE_A), { catalogue: null })), null, 'no catalogue');
-
-  const { env: env2 } = world({ tasksA: [osadTask('ov_aaaaaa1', 'L1_Apr_09')] });
-  assert.equal(homeworkTodayFor(await loadHomeworkAccount(env2, CODE_A, await env2.READ2LEAD_CODES.get(CODE_A, { type: 'json' }))), null, 'story not in catalogue');
+  assert.equal((await weekOf(env, CODE_A, { catalogue: null })).stories[0].title, 'L1_Apr_01', 'no catalogue: the key');
+  void get;
 });
 
-test('homeworkTodayFor: a task still to do wins over a submitted one; all submitted returns the first as submitted', async () => {
+test('homeworkWeekFor: the general homework record is NOT a source of stories any more', async () => {
+  const { env } = world({ tasksA: [] });
+  env.READ2LEAD_CODES.values.set(CODE_A, JSON.stringify({
+    student_profile: {},
+    homework: buildHomeworkRecord({ tasks: [osadTask('ov_stale001')], note_vi: '', photo: null }, null),
+  }));
+  assert.deepEqual((await weekOf(env)).stories, []);
+});
+
+test('homeworkWeekFor: two stories in one week; one submitted leaves the other todo', async () => {
   const { env } = world({ tasksA: [osadTask('ov_first01', 'L1_Apr_01'), osadTask('ov_second2', 'L1_Apr_02', 'dub')] });
   await submit(env, { code: CODE_A, task_id: 'ov_first01', video: videoFile() });
-  const get = () => env.READ2LEAD_CODES.get(CODE_A, { type: 'json' });
-  assert.equal(homeworkTodayFor(await loadHomeworkAccount(env, CODE_A, await get())).task_id, 'ov_second2');
-  await submit(env, { code: CODE_A, task_id: 'ov_second2', video: videoFile() });
-  const done = homeworkTodayFor(await loadHomeworkAccount(env, CODE_A, await get()));
-  assert.equal(done.task_id, 'ov_first01');
-  assert.equal(done.status, 'submitted');
+  const view = await weekOf(env);
+  assert.deepEqual(view.stories.map((x) => [x.task_id, x.video.status]), [['ov_first01', 'submitted'], ['ov_second2', 'todo']]);
+  assert.equal(view.listens.goal, 20);
 });
 
 // ---- video streaming ------------------------------------------------------
@@ -356,8 +375,9 @@ test('submit: re-assigning the same story is a NEW assignment (second record); n
   const start = await diamondsOf(env, CODE_A);
   await submit(env, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
   // teacher re-assigns the same story: new task id
-  const codeData = await kv.get(CODE_A, { type: 'json' });
-  kv.values.set(CODE_A, JSON.stringify({ ...codeData, homework: buildHomeworkRecord({ tasks: [osadTask('ov_again99')], note_vi: '', photo: null }, codeData.homework) }));
+  const history = JSON.parse(kv.values.get('osad_assign:class-a'));
+  history.assignments.unshift({ ...assignedEntry(osadTask('ov_again99'), [CODE_A]), assigned_at: '2026-12-08T03:00:00.000Z' });
+  kv.values.set('osad_assign:class-a', JSON.stringify(history));
   const again = await submit(env, { code: CODE_A, task_id: 'ov_again99', video: videoFile() });
   assert.equal(again.res.status, 201);
   assert.equal(await diamondsOf(env, CODE_A), start);
@@ -647,7 +667,7 @@ test('door: two different assignments open doors 1 then 2 (one per activity)', a
   assert.deepEqual([a.body.door_opened, b.body.door_opened], [1, 2]);
 });
 
-test('progress: homework_today todo -> submitted; null when the catalogue cannot load (never breaks progress)', async () => {
+test('progress: homework_week todo -> submitted; titles fall back when the catalogue cannot load (never breaks progress)', async () => {
   const { env } = world();
   const progress = async (e) => {
     const res = await progressGet({ request: { url: `https://x.test/api/read2lead-progress?code=${CODE_A}`, headers: new Headers() }, env: e, now: DEC5 });
@@ -655,20 +675,23 @@ test('progress: homework_today todo -> submitted; null when the catalogue cannot
   };
   const first = await progress(env);
   assert.equal(first.res.status, 200);
-  assert.equal(first.body.homework_today.status, 'todo');
-  assert.equal(first.body.homework_today.title, 'Zorp Visits The Moon');
+  assert.equal(first.body.homework_today, undefined, 'replaced by homework_week');
+  assert.equal(first.body.homework_week.stories[0].video.status, 'todo');
+  assert.equal(first.body.homework_week.stories[0].title, 'Zorp Visits The Moon');
   await submitAt(env, DEC5, { code: CODE_A, task_id: 'ov_aaaaaa1', video: videoFile() });
   const second = await progress(env);
-  assert.equal(second.body.homework_today.status, 'submitted');
+  assert.equal(second.body.homework_week.stories[0].video.status, 'submitted');
   assert.deepEqual(second.body.christmas.doors_open, [1]);
 
   env.R2L_MEDIA.objects.delete(OSAD_CATALOGUE_KEY);
   const broken = await progress(env);
   assert.equal(broken.res.status, 200);
-  assert.equal(broken.body.homework_today, null);
+  assert.equal(broken.body.homework_week.stories[0].title, 'L1_Apr_01');
   const throwing = await progress({ ...env, R2L_MEDIA: { get() { throw new Error('r2 down'); } } });
   assert.equal(throwing.res.status, 200);
-  assert.equal(throwing.body.homework_today, null);
+  assert.equal(throwing.body.homework_week.stories[0].title, 'L1_Apr_01');
+  const kidless = await progressGet({ request: { url: `https://x.test/api/read2lead-progress?code=${CODE_LONER}`, headers: new Headers() }, env, now: DEC5 });
+  assert.equal((await kidless.json()).homework_week, null, 'no class -> null');
 });
 
 test('admin homework save: an unknown story_key is refused at save time; a catalogued one is saved', async () => {
@@ -790,6 +813,7 @@ test('concurrency through the REAL account transaction runner: 3 simultaneous su
     // the runner creates its tables on first use; touch it with a harmless request
     await service(new Request('https://x.test/api/read2lead-osad-video?code=NONE&story=L1_Apr_01'));
     put('codes', 'admin:classes:v1', { classes: [{ id: 'class-a', name: 'A', student_codes: [CODE_A] }] });
+    put('codes', 'osad_assign:class-a', { schema_version: 1, assignments: [assignedEntry(osadTask('ov_aaaaaa1'), [CODE_A])] });
     put('codes', CODE_A, { student_profile: { student_name: 'Testa', level: 'L1' }, homework: hw, progress: { current_level: 'L1' } });
 
     const send = () => {

@@ -305,7 +305,7 @@ export const OSAD_STORY_KEY_PATTERN = /^L[12]_[A-Z][a-z]{2}_\d{2}$/;
 export const OSAD_MODES = Object.freeze(['dub', 'retell']);
 const OSAD_TASK_ID_PATTERN = /^ov_[a-z0-9]{6,20}$/;
 
-function makeOsadTaskId() {
+export function makeOsadTaskId() {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
   const bytes = new Uint8Array(10);
   crypto.getRandomValues(bytes);
