@@ -19,7 +19,7 @@ type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'week' | 'c
 const main = document.getElementById('main') as HTMLElement;
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const SECTIONS = ['hw-unavailable', 'hw-steps', 'hw-watch', 'hw-record', 'hw-cameraoff', 'hw-parenthelp', 'hw-review', 'hw-done', 'hw-week', 'hw-log',
-  'hp-sub', 'hp-listen', 'hp-owed', 'hp-stories', 'hp-foot', 'hp-hero', 'hp-line', 'hp-stations', 'hp-pathnote', 'hp-bonus', 'hp-game'];
+  'hp-sub', 'hp-listen', 'hp-owed', 'hp-stories', 'hp-foot', 'hp-hero', 'hp-line', 'hp-stations', 'hp-pathnote', 'hp-bonus', 'hp-game', 'wk'];
 const win = window as any;
 let view: 'list' | 'path' | 'game' | 'film' = 'list', taskId = '', filmMode = false, week: any = null, focus: any = null;
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -89,6 +89,9 @@ function setRecordButton(recording: boolean) {
     : '<circle cx="12" cy="12" r="9" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></circle>';
   el('hw-rec').dataset.recording = String(recording);
   el('hw-rec-hint').hidden = recording;
+  el('wk-recrow').dataset.rec = recording ? '1' : '0';
+  if (recording) filmIdx = 0;
+  if (filmMod) paintFilm();
 }
 
 function toReview(video: Blob, name: string, seconds: number) {
@@ -269,7 +272,13 @@ async function load() {
     el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code);
     el('hw-door').hidden = true;
     if (taskId) { el<HTMLAnchorElement>('hw-done-path').href = pageUrl({ task: taskId }); el<HTMLAnchorElement>('hw-week-path').href = pageUrl({ task: taskId }); }
-    if (filmMode) { view = 'film'; await startFilm(); return; }
+    if (filmMode) { view = 'film'; await startFilm(params.get('from') === 'wake'); return; }
+    if (taskId && playId === 'wake' && wakeOn()) {
+      view = 'game'; main.dataset.game = 'wake'; show('game');
+      void noticeIfInApp();
+      await startGameView('wake');
+      return;
+    }
     if (taskId && playId) {
       if (!isGameId(playId)) throw Object.assign(Error('game'), { vi: 'Trò chơi này chưa có. Con về đường truyện nhé.', title: 'Chưa mở được trò chơi', retry: false, back: pageUrl({ task: taskId }) });
       view = 'game'; main.dataset.game = playId; show('game');
@@ -284,7 +293,10 @@ async function load() {
 }
 
 // R1's film/submit flow for ONE task (owed and past tasks too).
-async function startFilm() {
+// Wake the Story (R2L-OSAD-WAKE): on only when the server says so for this story. Anything else is today's behaviour.
+const wakeOn = () => focus?.wake?.enabled === true;
+async function noticeIfInApp() { try { const m = await import('./osad-homework-wake'); m.showInAppNotice(el('wk-notice')); } catch { /* notice is optional */ } }
+async function startFilm(fromWake = false) {
   task = taskFromFocus(focus);
   el('hw-title').textContent = task.title || ''; el('hw-mode-tag').textContent = homeworkMode(task.mode).tag;
   el('hw-tip').innerHTML = task.mode === 'dub'
@@ -292,7 +304,34 @@ async function startFilm() {
     : 'Xem hết video. Sau đó con <b>kể lại câu chuyện bằng tiếng Anh</b>, theo cách của con.';
   const cardState = weekCardState(task);
   if (cardState === 'submitted' || cardState === 'marked') { paintWeek(); show('week'); void loadLog(); return; }
-  if (await prepareWatch()) void loadLog();
+  if (await prepareWatch()) {
+    void loadLog();
+    if (wakeOn() && focus?.pack?.ready === true) void setupFilmStrip(fromWake);
+    else if (fromWake) el('hw-record').scrollIntoView({ block: 'start' });
+    void noticeIfInApp();
+  }
+}
+
+// ---- Wake the Story: the picture strip on the film screen (drawing s8). No words of the story anywhere in the record card. ----
+let filmIdx = 0, filmNp = 5, filmSize = { w: 1600, h: 900 }, filmMod: any = null;
+function paintFilm() {
+  const host = document.getElementById('wk-film'); if (!host || !filmMod) return;
+  const recording = el('hw-rec').dataset.recording === 'true';
+  const width = Math.max(200, host.clientWidth || 340);
+  host.innerHTML = filmMod.stripHtml({ url: assetUrl(taskId, 'pic.jpg'), np: filmNp, size: filmSize, width, h: Math.round((recording ? 300 : 240) * filmMod.viewScale()), states: Array.from({ length: filmNp }, () => 'awake'), cur: filmIdx, ticks: true });
+  el('wk-next').hidden = !recording || filmIdx >= filmNp - 1;
+}
+async function setupFilmStrip(fromWake: boolean) {
+  try {
+    filmMod = await import('./osad-homework-wake');
+    filmNp = Math.max(1, Math.min(12, Number(focus.wake.np) || 5));
+    filmSize = await filmMod.loadPicSize(assetUrl(taskId, 'pic.jpg'));
+    if (!document.getElementById('wk-film')) { const h = document.createElement('div'); h.id = 'wk-film'; h.className = 'wk-film'; el('hw-record').querySelector('.hw__camera')!.before(h); }
+    main.dataset.filmWake = '1'; filmIdx = 0; paintFilm();
+    window.addEventListener('resize', paintFilm);
+    el('wk-next').addEventListener('click', () => { if (filmIdx < filmNp - 1) filmIdx++; paintFilm(); });
+    if (fromWake) el('hw-record').scrollIntoView({ block: 'start' });
+  } catch { /* the plain camera screen still works */ }
 }
 
 // ---- the week list (picture hp-kid-week) ----
@@ -343,6 +382,17 @@ function renderList() {
 // ---- the story path (picture hp-kid-path) ----
 let speed: 'slow' | 'fast' = 'slow', heard: HTMLAudioElement | null = null, listening = false, storyListens = 0;
 const playUrl = (game: string) => pageUrl({ task: taskId, play: game });
+// Row 4 when Wake the Story is on: never locked; "Chơi" / "n/np tranh" + "Chơi tiếp" / stars + a tick when done.
+function wakeRow(f: any, ready: boolean) {
+  const w = f.wake, np = Math.max(1, Number(w.np) || 5), n = Array.isArray(w.awake) ? w.awake.length : 0, done = w.done === true;
+  const sub = 'Đánh thức truyện bằng giọng của con · đủ tranh +10💎';
+  const best = Math.max(0, Math.min(3, Number(f.stations?.say?.best) || 0));
+  const inner = (go: string) => `<span class="hp-st__dot" aria-hidden="true">🌅</span><div style="min-width:0"><div class="hp-st__t">4 · <span lang="en">Wake the Story</span></div><div class="hp-st__s">${esc(ready ? sub : 'Game chưa sẵn sàng')}</div></div><div class="hp-st__go">${go}</div>`;
+  if (!ready) return `<div class="hp-st off" data-station="wake" data-state="off">${inner('')}</div>`;
+  const go = done ? `<div>${starsSvg(best || 1, 18)}${Number(w.paid) > 0 ? `<div class="hp-gem">+${Number(w.paid)}${gemSvg(16)} ✓</div>` : '<div class="hp-gem">✓</div>'}</div>`
+    : `${n > 0 ? `<div class="hp-gem">${n}/${np} tranh</div>` : ''}<span class="hp-btn hp-btn--sun">${n > 0 ? 'Chơi tiếp' : 'Chơi'}</span>`;
+  return `<a class="hp-st ${done ? 'done' : 'now'}" data-station="wake" data-state="${done ? 'passed' : n > 0 ? 'tried' : 'open'}" href="${esc(playUrl('wake'))}">${inner(go)}</a>`;
+}
 function renderPath() {
   const f = focus, pack = f.pack || { ready: false, audio: false }, ready = pack.ready === true;
   el<HTMLImageElement>('hp-hero-pic').src = assetUrl(f.task_id, 'pic.jpg');
@@ -354,6 +404,7 @@ function renderPath() {
   note.textContent = typeof f.listens === 'number' ? `Con đã nghe truyện này ${storyListens} lần` : weekly ? `Cả tuần con đã nghe ${listenText(weekly)} lần` : '';
   el('hp-line-n').textContent = doneCount(f) + '/5 trạm';
   const rows = STATION_IDS.map(id => {
+    if (id === 'say' && f.wake?.enabled === true) return wakeRow(f, ready);
     const r: any = stationRow(f, id, ready), info = (GAME_INFO as any)[id];
     const locked = r.kind === 'lock', off = r.kind === 'off';
     const sub = off ? r.note : locked ? `${info.short} · ${r.note}` : info.short;
@@ -426,7 +477,8 @@ function toggleListen() {
 // ---- games: the two modules load only when a game is opened ----
 async function startGameView(game: string) {
   const ctx = { code, story: focus, taskId, game, pageUrl, assetUrl, setWallet, postPlay, home, week };
-  if (game === 'say') { const m = await import('./osad-homework-say'); await m.startSay(ctx); }
+  if (game === 'wake') { const m = await import('./osad-homework-wake'); await m.startWake(ctx); }
+  else if (game === 'say') { const m = await import('./osad-homework-say'); await m.startSay(ctx); }
   else { const m = await import('./osad-homework-games'); await m.startGame(ctx); }
 }
 
