@@ -28,7 +28,8 @@
 - Status notes:
   - **2026-12-10: RELEASED on Phương's "deploy to production".** Pages @ fb10136 (origin/main f9aa62a..fb10136) + Worker 36dc714f @100% (candidate ~/work/r2l-candidates/osad-homework-rc1, manifest ded00930…) = same commit. Rollback = Worker 4244f9ec + Pages f9aa62a.
     - Phương: no homework given since 09/12, so no old-style task turns into Bài nợ.
-    - **OPEN, blocks the first real week:** R2 holds NO story videos (osad/stories/*.mp4 all missing, checked 2026-12-10). Station 5's film flow needs the story video (prepareWatch → "Chưa có video cho bài này" = dead end), and an unapproved story has no listening either. Before he assigns a story: upload its video (USB `Videos/`, ~11 MB each, R2 write needs his OK). The assign window does not warn about a missing video (follow-up).
+    - **First week's stories (Phương 2026-12-10): L1 = L1_Jan_29 Birds + L1_Jan_30 A Proud Father; L2 = L2_Jan_05 Do Fish Breathe Water?** Their 3 videos + 2 new HARD game drafts are in R2 (sha-checked). Waiting: Phương approves the 2 drafts; his OK to swap Birds' approved questions for the hard set (`~/work/onestory-data/games/content/games-hard/L1_Jan_29.json`; approved copy backed up in `~/work/onestory-data/backup-approved/`).
+    - **RULE for every other story:** R2 holds only those 3 story videos (osad/stories/*.mp4). Station 5's film flow needs the story video (prepareWatch → "Chưa có video cho bài này" = dead end), and an unapproved story has no listening either. Before he assigns a story: upload its video (USB `Videos/`, ~11 MB each, R2 write needs his OK). The assign window does not warn about a missing video (follow-up).
     - Pending: founder-operated check (test class + test kid, then iPad + Android).
   - 2026-12-10: built, reviewed, merged (local main ea70111).
     - Lanes: S c4348e6, UA 0f0c4d4, UB (merge cf248f6), and polish UA-2 ea70111. All are Buffet-approved and all lanes are closed via `company done`.
