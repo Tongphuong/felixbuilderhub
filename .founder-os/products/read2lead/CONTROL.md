@@ -19,17 +19,20 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-games-rc1** (2026-12-09, manifest 764231c2…; its wrangler.release.json holds absolute paths — do not move it); live Worker **4244f9ec** (rollback 1e7dd7d6 = v111 + Pages 89102d40; older: fb53cb18 = v110).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-homework-rc1** (2026-12-10, manifest ded00930…; its wrangler.release.json holds absolute paths — do not move it); live Worker **36dc714f** (rollback 4244f9ec + Pages f9aa62a; older: 1e7dd7d6 = v111, fb53cb18 = v110).
 
 ## Current task
 
 - Task ID: R2L-OSAD-HOMEWORK-PATH (One Story a Day Homework mode: the kid's weekly story path at home. Its 5 stations are Which picture?, Boss Battle, Fix the Story from memory, Say it like the book, and the R1 video. It adds bonus games, Bài nợ, the listen meter, 💎 once per game per story, a class board and a weekly assign window. Step 2 of the 2026-12-09 plan; it absorbs the paused R1)
 - Status: active
 - Status notes:
-  - **2026-12-10: BUILT, REVIEWED, MERGED into local main ea70111 (not pushed).**
+  - **2026-12-10: RELEASED on Phương's "deploy to production".** Pages @ fb10136 (origin/main f9aa62a..fb10136) + Worker 36dc714f @100% (candidate ~/work/r2l-candidates/osad-homework-rc1, manifest ded00930…) = same commit. Rollback = Worker 4244f9ec + Pages f9aa62a.
+    - Phương: no homework given since 09/12, so no old-style task turns into Bài nợ.
+    - **OPEN, blocks the first real week:** R2 holds NO story videos (osad/stories/*.mp4 all missing, checked 2026-12-10). Station 5's film flow needs the story video (prepareWatch → "Chưa có video cho bài này" = dead end), and an unapproved story has no listening either. Before he assigns a story: upload its video (USB `Videos/`, ~11 MB each, R2 write needs his OK). The assign window does not warn about a missing video (follow-up).
+    - Pending: founder-operated check (test class + test kid, then iPad + Android).
+  - 2026-12-10: built, reviewed, merged (local main ea70111).
     - Lanes: S c4348e6, UA 0f0c4d4, UB (merge cf248f6), and polish UA-2 ea70111. All are Buffet-approved and all lanes are closed via `company done`.
     - Full `npm test` 4538/4534/0 fail.
-    - Waiting on Phương's "Deploy to production" (handoff page `_ops/outbox/osad-homework/review.html`).
   - Pictures APPROVED 2026-12-09 ("all OK, go ahead"): `_ops/outbox/osad-homework/` (8 screens).
   - Spec: `_ops/specs/SPEC_R2L_OSAD_HOMEWORK_PATH.md`. §4 holds the contracts, §6 the lanes, §7 AC1–AC12, §9 the tradeoff watch.
   - Phương's answers (2026-12-09):
@@ -151,8 +154,8 @@
     2. Has any class been given an old-style "Truyện video" homework since 09/12? Those kids would see it as Bài nợ.
     3. Which stories go in the first homework week (for pack prep)?
   - **What only he can check after the release:** assign a real week, the QA code plays and films, and the iPad + Android test.
-- Verified commit: pending.
-- Founder-operated surface check: pending. Phương assigns a real week on /admin/osad-board, and the QA kid code plays and films (spec §8.3).
+- Verified commit: fb10136 (origin/main = Pages). Worker version 36dc714f @100% is built from the same commit. Production probes 2026-12-10: public pages 200, admin pages and APIs 401 without login, kid APIs answer code_missing JSON, every changed _astro asset 200. NOT yet checked: a logged-in kid page on production.
+- Founder-operated surface check: pending. Phương assigns a real week on /admin/osad-board, and the QA kid code plays and films (spec §8.3). Needs the story video in R2 first.
 
 ## Previous task — R2L-OSAD-GAMES (complete)
 
