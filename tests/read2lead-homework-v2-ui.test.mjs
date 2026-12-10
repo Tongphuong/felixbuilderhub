@@ -79,7 +79,7 @@ test('log failure: the retry line is Vietnamese; the page wires it (source)', ()
   const ts = fs.readFileSync('src/scripts/read2lead-homework.ts', 'utf8');
   assert.match(ts, /\/api\/read2lead-homework-log\?code=/);
   assert.match(ts, /if \(!data\) \{[^}]*box\.hidden = false/, 'a failed or malformed answer shows the retry box');
-  assert.match(ts, /form\.append\('replace', '1'\)/);
+  assert.match(ts, /homeworkUploadUrl\(\{ code, taskId: task\.task_id, replace: replacing \}\)/); // VID-1: replace rides in the query (replace=1)
   assert.match(ts, /already_marked/);
 });
 

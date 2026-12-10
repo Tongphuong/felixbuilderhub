@@ -2,6 +2,7 @@ import { ACCOUNT_ROUTES } from './account-routes.mjs';
 import { EXISTING_TEST_OBJECT, VERIFIED_ADMIN_HEADER } from './account-gateway.mjs';
 import { verifyTurnstile, turnstileRefusal, turnstileTokenProblem, signTurnstileMarker, TURNSTILE_VERIFIED_HEADER } from '../../api/signup.js';
 import { getClientIp } from '../../api/_rate-limit.js';
+import { HOMEWORK_UPLOAD_HEADER, isHomeworkVideoUpload, oversizedLegacyMultipart, streamHomeworkVideo } from './homework-upload-gateway.mjs';
 
 export const UNIFIED_MODE = 'unified-v1';
 export const FREEZE_MODE = 'freeze-v1';
@@ -20,6 +21,16 @@ function pausedResponse(request, pathname) {
     return new Response(request.method==='HEAD'?null:pausedPage,options);
   }
   return Response.json({code:'account_temporarily_paused'},options);
+}
+// One account call + the receipt checks every path shares. null = wrong/missing receipt (body cancelled).
+async function callAccount(namespace,accountRequest,pin){
+  const response=await namespace.get(namespace.idFromName(EXISTING_TEST_OBJECT)).fetch(accountRequest);
+  if (response.headers.get('X-R2L-Account-Host')!==EXISTING_TEST_OBJECT||
+      response.headers.get(ACCOUNT_MODE_HEADER)!==UNIFIED_MODE||response.headers.get(ACCOUNT_PLAN_HEADER)!==pin||
+      (response.status>=300&&response.status<400)) {
+    await response.body?.cancel();return null;
+  }
+  return response;
 }
 const patterns = ACCOUNT_ROUTES.map(route => new RegExp('^'+route.pattern.split('/').map(part => part.startsWith('[')?'[^/]+':part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('/')+'$'));
 
@@ -67,6 +78,7 @@ export async function unifiedAccountGateway(context) {
   try {
     const headers=new Headers(request.headers);
     headers.delete(VERIFIED_ADMIN_HEADER);
+    headers.delete(HOMEWORK_UPLOAD_HEADER); // trusted: only the gateway may send it
     if (url.pathname.startsWith('/api/admin/')) headers.set(VERIFIED_ADMIN_HEADER,'1');
     headers.set(ACCOUNT_MODE_HEADER,UNIFIED_MODE);
     headers.set(ACCOUNT_PLAN_HEADER,pin);
@@ -88,12 +100,21 @@ export async function unifiedAccountGateway(context) {
       if (!passed) return turnstileRefusal('turnstile_failed');
       headers.set(TURNSTILE_VERIFIED_HEADER,await signTurnstileMarker(secret));
     }
-    const response=await namespace.get(namespace.idFromName(EXISTING_TEST_OBJECT)).fetch(new Request(request,{headers}));
-    if (response.headers.get('X-R2L-Account-Host')!==EXISTING_TEST_OBJECT||
-        response.headers.get(ACCOUNT_MODE_HEADER)!==UNIFIED_MODE||response.headers.get(ACCOUNT_PLAN_HEADER)!==pin||
-        (response.status>=300&&response.status<400)) {
-      await response.body?.cancel();return unavailable();
+    // Homework videos stream to R2 here; the account object only sees two small JSON calls.
+    const tooBig=oversizedLegacyMultipart(request,url.pathname);
+    if (tooBig) return tooBig;
+    if (isHomeworkVideoUpload(request,url.pathname)) {
+      const accountUrl=url.origin+url.pathname;
+      return await streamHomeworkVideo({request,url,bucket:env.R2L_MEDIA,unavailable,
+        callAccount:(phase,payload)=>{
+          const forward=new Headers(headers);
+          for (const name of ['content-length','content-type','transfer-encoding','content-encoding','range']) forward.delete(name);
+          forward.set('content-type','application/json');forward.set(HOMEWORK_UPLOAD_HEADER,phase);
+          return callAccount(namespace,new Request(accountUrl,{method:'POST',headers:forward,body:JSON.stringify(payload)}),pin);
+        }});
     }
+    const response=await callAccount(namespace,new Request(request,{headers}),pin);
+    if (!response) return unavailable();
     // Logged-out (or expired/unknown-session) visitor opening a student PAGE, e.g. a shared
     // /read2lead/library link: send them to the public page with sign-up instead of a bare 401.
     // Not for APIs, admin, private paths, assets, non-GET/HEAD, or an explicit code (those keep 401).

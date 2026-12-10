@@ -4,7 +4,7 @@
 import './r2l-season';
 import {
   AUDIO_BITS_PER_SECOND, MAX_RECORD_SECONDS, VIDEO_BITS_PER_SECOND,
-  doorLine, extensionFor, fileProblem, formatDuration, pickRecorderMime, submitErrorVi, videoProblem,
+  doorLine, extensionFor, fileProblem, formatDuration, homeworkUploadUrl, pickRecorderMime, uploadContentType, submitErrorVi, videoProblem,
 } from '../lib/r2l-homework.mjs';
 import { homeworkMode, weekdayVi } from '../lib/r2l-xmas-home.mjs';
 import { logRows, walletText,logSummary, markedView, weekCardState } from '../lib/r2l-homework-v2-view.mjs';
@@ -168,12 +168,9 @@ function upload() {
   el('hw-upload').hidden = false; setPct(0);
   el('hw-upload-title').textContent = 'Đang gửi bài…';
   state = 'uploading'; main.dataset.state = 'uploading';
-  const form = new FormData();
-  form.append('code', code); form.append('task_id', String(task.task_id));
-  form.append('video', blob, blobName);
-  if (replacing) form.append('replace', '1');
   const xhr = new XMLHttpRequest(); uploading = xhr;
-  xhr.open('POST', '/api/read2lead-homework-submit');
+  xhr.open('POST', homeworkUploadUrl({ code, taskId: task.task_id, replace: replacing }));
+  xhr.setRequestHeader('Content-Type', uploadContentType(blob, blobName));
   xhr.upload.onprogress = event => { if (event.lengthComputable) setPct(Math.min(99, Math.round((event.loaded / event.total) * 100))); };
   const failed = (status: number, body: any) => {
     uploading = null; state = 'review'; main.dataset.state = 'review';
@@ -193,7 +190,7 @@ function upload() {
     if (xhr.status === 409 && body?.error === 'already_marked') { uploading = null; lockedByMark(body); return; }
     failed(xhr.status, body);
   };
-  xhr.send(form);
+  xhr.send(blob);
 }
 function setPct(value: number) {
   el('hw-upload-pct').textContent = value + '%'; el('hw-upload-fill').style.width = value + '%'; el('hw-upload-bar').setAttribute('aria-valuenow', String(value));

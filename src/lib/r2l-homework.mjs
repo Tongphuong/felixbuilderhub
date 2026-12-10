@@ -15,6 +15,21 @@ export function pickRecorderMime(Recorder) {
 
 export const extensionFor = (type) => (/mp4|quicktime/i.test(String(type)) ? 'mp4' : 'webm');
 
+/** VID-1: the type sent as the raw upload's Content-Type. An empty or odd blob.type (iOS) falls back to the file extension. */
+export function uploadContentType(blob, name = '') {
+  const type = String(blob?.type || '').split(';')[0].trim().toLowerCase();
+  if (/^video\/(mp4|webm|quicktime)$/.test(type)) return type;
+  const ext = /\.([a-z0-9]+)$/i.exec(String(name))?.[1]?.toLowerCase();
+  return ext === 'mov' ? 'video/quicktime' : ext === 'webm' ? 'video/webm' : 'video/mp4';
+}
+
+/** VID-1: the upload address; the raw video is the request body, the rest rides in the query. */
+export function homeworkUploadUrl({ code, taskId, replace = false }) {
+  const query = new URLSearchParams({ code: String(code), task_id: String(taskId) });
+  if (replace) query.set('replace', '1');
+  return '/api/read2lead-homework-submit?' + query.toString();
+}
+
 /** Size check BEFORE uploading a picked file. Returns a Vietnamese message, or '' when it is fine. */
 export function fileProblem(file, max = MAX_VIDEO_BYTES) {
   if (!file || !file.size) return 'Video này đang trống. Con quay lại hoặc chọn video khác nhé.';
