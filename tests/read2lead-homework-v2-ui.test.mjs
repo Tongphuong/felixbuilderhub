@@ -162,16 +162,17 @@ test('AC1 (UI half): no "+20 kim cương" anywhere in src/', () => {
   walk('src');
   assert.deepEqual(hits, []);
   assert.equal(/diamonds_awarded|hw-reward/.test(fs.readFileSync('src/scripts/read2lead-homework.ts', 'utf8')), false, 'the kid page no longer paints a reward');
-  assert.match(fs.readFileSync('src/components/Read2LeadChildHome.astro', 'utf8'), /Thầy Felix chấm bài và tặng kim cương/);
+  assert.match(fs.readFileSync('src/components/Read2LeadChildHome.astro', 'utf8'), /Bài về nhà tuần này/, 'the Homework mode card replaced the R1 card (R2L-OSAD-HOMEWORK-PATH)');
 });
 
-test('the celebration uses the homepage photo and one close button; the home reads homework_today.mark', () => {
+test('the celebration uses the homepage photo and one close button; the home reads homework_week.latest_mark', () => {
   const home = fs.readFileSync('src/components/Read2LeadChildHome.astro', 'utf8');
   assert.match(home, /src="\/images\/felix\.jpg"/);
   assert.match(home, /Thầy Felix đã chấm bài!/);
   assert.equal((home.match(/id="hwc-close"/g) || []).length, 1);
   const ts = fs.readFileSync('src/scripts/read2lead-child-home.ts', 'utf8');
-  assert.match(ts, /homework\?\.status === 'marked'/);
+  assert.match(ts, /homeworkWeek\?\.latest_mark/);
+  assert.doesNotMatch(ts, /homework_today/, 'homework_today is gone: the card reads progress.homework_week');
 });
 
 test('Addendum R1-a UI duties: notes/titles as text only, Save locked while a grade is in flight', () => {

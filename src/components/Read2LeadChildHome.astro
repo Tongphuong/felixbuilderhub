@@ -4,6 +4,7 @@ import { ZALO_URL } from '../config/contact';
 import '../styles/read2lead-child-home.css';
 import '../styles/read2lead-home-island.css';
 import '../styles/r2l-season-christmas.css';
+import '../styles/osad-homework.css';
 // Public Turnstile site key (safe to expose), set as PUBLIC_TURNSTILE_SITE_KEY at build time.
 // NO fallback: without a key the sign-up card is not rendered at all (code box and donation card stay).
 const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '').trim();
@@ -170,32 +171,13 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
       </div>
 
       <div class="rh__colwrap rh__col-b" data-design-col>
-      <section id="home-hw" class="rh__hw r2l-card" data-design="home.homework" aria-labelledby="home-hw-title" hidden>
-        <svg class="rh__garland" aria-hidden="true" viewBox="0 0 358 34" preserveAspectRatio="none"><path d="M8 12 C 70 32 130 32 179 14 C 228 32 288 32 350 12" stroke="#1F6B3A" stroke-width="5" fill="none" stroke-linecap="round"></path><g fill="#237A41" stroke="#17324D" stroke-width="1.6"><path d="M40 20 q8 -10 16 0 q-8 10 -16 0z"></path><path d="M110 26 q8 -10 16 0 q-8 10 -16 0z"></path><path d="M232 26 q8 -10 16 0 q-8 10 -16 0z"></path><path d="M302 20 q8 -10 16 0 q-8 10 -16 0z"></path></g><g fill="#D7263D" stroke="#17324D" stroke-width="1.4"><circle cx="74" cy="26" r="5"></circle><circle cx="146" cy="24" r="5"></circle><circle cx="212" cy="24" r="5"></circle><circle cx="284" cy="26" r="5"></circle></g><path d="M170 8 h18 l-2 16 h-14z" fill="#FFC83D" stroke="#17324D" stroke-width="2" stroke-linejoin="round"></path><circle cx="179" cy="27" r="3" fill="#17324D"></circle></svg>
-        <div class="rh__hw-head">
-          <h2 id="home-hw-title" class="r2l-d r2l-t-3 rh__hw-title">Bài tập về nhà</h2>
-          <span id="home-hw-tag" class="r2l-tag rh__hw-tag">Thầy Felix giao</span>
-        </div>
-        <div id="hw-todo" class="rh__hw-todo">
-          <div class="rh__hw-main">
-            <div class="rh__hw-cover" aria-hidden="true"><svg class="rh__hw-cover-day" viewBox="0 0 112 112" width="100%" height="100%"><circle cx="82" cy="30" r="16" fill="#FFD95A"></circle><ellipse cx="34" cy="38" rx="20" ry="8" fill="#fff"></ellipse><path d="M30 56 q6 -6 12 0 q6 -6 12 0" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round"></path><path d="M0 84 C30 66 60 80 112 70 L112 112 L0 112Z" fill="#4FB868"></path><path d="M20 90 l6-18 6 18z" fill="#237A41"></path></svg><svg class="rh__hw-cover-xmas r2l-xmas-only" viewBox="0 0 112 112" width="100%" height="100%"><rect width="112" height="112" fill="#1B3358"></rect><circle cx="84" cy="28" r="12" fill="#FFF3C4"></circle><g fill="#fff"><circle cx="20" cy="22" r="2.4"></circle><circle cx="50" cy="40" r="2"></circle><circle cx="66" cy="14" r="2.2"></circle></g><path d="M0 80 C30 64 60 76 112 66 L112 112 L0 112Z" fill="#EAF4FB"></path><path d="M30 44 l12 26 h-24z M30 58 l16 30 h-32z" fill="#1F6B3A"></path><path d="M74 72 h26 v20 h-26z" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></path><path d="M87 72 v20 M74 81 h26" stroke="#FFC83D" stroke-width="3"></path></svg></div>
-            <div class="rh__hw-info">
-              <span id="hw-title" class="r2l-d rh__hw-name" lang="en"></span>
-              <div class="rh__hw-tags"><span id="hw-mode-tag" class="r2l-tag"></span><span id="hw-due-tag" class="r2l-tag r2l-tag-ink" hidden></span></div>
-            </div>
-          </div>
-          <ol class="rh__hw-steps" aria-label="Các bước làm bài tập">
-            <li class="rh__hw-step"><span class="r2l-node rh__hw-node rh__hw-node--now"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#17324D"></path></svg></span><span class="rh__hw-step-text">1 · Xem video</span></li>
-            <li class="rh__hw-step"><span class="r2l-node rh__hw-node"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3" stroke="#17324D" stroke-width="2.2" fill="none"></rect><path d="M16 10l6-3v10l-6-3z" stroke="#17324D" stroke-width="2.2" fill="none" stroke-linejoin="round"></path></svg></span><span class="rh__hw-step-text">2 · Quay video</span></li>
-            <li class="rh__hw-step"><span class="r2l-node rh__hw-node"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6" stroke="#17324D" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="rh__hw-step-text">3 · Nộp bài</span></li>
-          </ol>
-          <a id="hw-go" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w r2l-m-ring rh__primary" href="/read2lead/homework">Làm bài tập<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
-          <p class="rh__hw-reward">Thầy Felix chấm bài và tặng kim cương<span class="r2l-xmas-only"> · nộp bài mở <b>1 cửa lịch</b></span></p>
-        </div>
-        <div id="hw-done" class="rh__hw-done" hidden>
-          <div class="rh__hw-ok"><span class="rh__hw-check" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"></path></svg></span><div class="rh__hw-ok-text"><span id="hw-done-title" class="r2l-d r2l-t-3" lang="en"></span><span id="hw-done-sub" class="rh__hw-ok-sub">Thầy Felix chấm bài và tặng kim cương</span></div></div>
-          <a id="hw-review" class="r2l-btn r2l-btn-w rh__hw-reviewbtn" href="/read2lead/homework">Đã nộp · Xem bài</a>
-        </div>
+      <section id="home-hw" class="rh__hw r2l-card hpc" data-design="home.homework" aria-labelledby="home-hw-title" hidden>
+        <h2 id="home-hw-title" class="r2l-d hp-d">Bài về nhà tuần này</h2>
+        <span id="hpc-due" class="hp-pill hp-pill--ink hpc__due" hidden></span>
+        <div id="hpc-owe" class="hpc__owe" hidden><span aria-hidden="true">🎬</span><span><b id="hpc-owe-n"></b> quay video <span id="hpc-owe-title" lang="en"></span></span></div>
+        <div id="hpc-stories" class="hpc__stories"></div>
+        <div id="hpc-listen" class="hpc__listen"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2" stroke="#17324D" stroke-width="2.4" fill="none"></path><rect x="3" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect><rect x="16" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect></svg><div class="hp-bar" role="progressbar" aria-label="Lần nghe tuần này" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hpc-bar"><i id="hpc-fill" style="width:0"></i></div><b id="hpc-listen-n">0/0 lần nghe</b></div>
+        <a id="hw-go" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w r2l-m-ring rh__primary" href="/read2lead/homework">Làm bài về nhà →</a>
       </section>
       <!-- Same link as #home-lib, placed after the homework card so the DOM order is homework, library; shown below 1024px only. -->
       <a id="home-lib-b" class="r2l-btn r2l-btn-sm r2l-btn-w rh__lib rh__lib--stack" data-design="home.library" href="/read2lead/library" hidden><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24"><path d="M2 5c3-1 7-1 10 1 3-2 7-2 10-1v14c-3-1-7-1-10 1-3-2-7-2-10-1z" fill="#FFF8E7" stroke="#17324D" stroke-width="1.8" stroke-linejoin="round"></path><path d="M12 6v14" stroke="#17324D" stroke-width="1.8"></path></svg><span class="rh__lib-text"><span class="rh__lib-t rh__lib-t--phone">Nghe truyện One Story a Day</span><span class="rh__lib-t rh__lib-t--wide">Nghe truyện</span><small class="rh__lib-s rh__lib-s--phone">Nghe hết 1 truyện: +10 kim cương</small><small class="rh__lib-s rh__lib-s--wide">+10 kim cương / truyện</small></span><svg class="rh__chev" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round"></path></svg></a>
@@ -203,7 +185,7 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
       <section id="home-more" class="rh__more r2l-card" data-design="home.more" aria-labelledby="home-more-title" hidden>
         <h2 id="home-more-title" class="r2l-d r2l-t-3">Con muốn nghe thêm truyện?</h2>
         <p class="rh__more-text">Nghe hết 1 truyện One Story a Day: <b>+10 kim cương</b>.</p>
-        <a id="home-more-go" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w r2l-m-ring rh__primary" href="/read2lead/library">Nghe truyện<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+        <a id="home-more-go" class="r2l-btn r2l-btn-w hpc__more" href="/read2lead/library">Nghe truyện<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
       </section>
 
       <section id="home-story-card" class="rh__story r2l-card" data-design="home.story" aria-labelledby="home-story-label">

@@ -84,9 +84,11 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   const ding = c => beep(660 + c * 40, 1320 + c * 60, 0.18, 'triangle', 0.16);
   const bonk = () => beep(220, 110, 0.22, 'square', 0.07);
   const tada = () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, f, 0.18, 'triangle', 0.14), i * 110));
+  // Story Train whistle (homework games, additive).
+  const toot = () => { beep(392, 392, 0.25, 'sawtooth', 0.06); setTimeout(() => beep(330, 330, 0.4, 'sawtooth', 0.06), 300); };
 
   return {
-    init, load, unlock, stop, playSeg, ding, bonk, tada,
+    init, load, unlock, stop, playSeg, ding, bonk, tada, toot,
     get playing() { return !!src; },
     get context() { return ctx; },
   };

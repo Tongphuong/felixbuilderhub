@@ -5,6 +5,8 @@ import { renderBoards } from '../lib/r2l-ranks';
 import { normalizeStudentCode, studentEntry } from '../lib/read2lead/student-entry.mjs';
 // Homework v2 helpers load lazily too (only a marked homework card needs them), so a load failure can never block the home.
 let v2: any = null;
+let solo: any = null;
+const loadSolo = async () => { try { solo ||= await import('../lib/osad-games/solo.mjs'); } catch { solo = null; } return solo; };
 const loadV2 = async () => { try { v2 ||= await import('../lib/r2l-homework-v2-view.mjs'); } catch { v2 = null; } return v2; };
 
 // The Christmas season switch and the Christmas helpers load lazily (dynamic import): the logged-out and plain
@@ -33,9 +35,9 @@ if (root) {
     const empty = name === 'no-story';
     const hw = name === 'hw-todo' || name === 'hw-done';
     // Homework states replace the story card and the map; the library is a second button (or the primary when there is no homework).
-    el('home-hw').hidden = !hw; el('hw-todo').hidden = name !== 'hw-todo'; el('hw-done').hidden = name !== 'hw-done';
-    el('home-more').hidden = name !== 'hw-done';
-    el('home-lib').hidden = empty || name === 'hw-done'; el('home-lib-b').hidden = el('home-lib').hidden;
+    el('home-hw').hidden = !hw;
+    el('home-more').hidden = !hw;
+    el('home-lib').hidden = empty || hw; el('home-lib-b').hidden = el('home-lib').hidden;
     el('home-story-card').hidden = hw;
     el('home-library').hidden = !empty;
     button.hidden = empty || hw || name === 'rest';
@@ -43,7 +45,6 @@ if (root) {
     for (const node of [el('home-library'), button, el('hw-go'), el('home-more-go')]) node.removeAttribute('data-design');
     if (empty) el('home-library').setAttribute('data-design', 'home.primary');
     else if (name === 'hw-todo') el('hw-go').setAttribute('data-design', 'home.primary');
-    else if (name === 'hw-done') el('home-more-go').setAttribute('data-design', 'home.primary');
     else if (name !== 'rest') button.setAttribute('data-design', 'home.primary');
     document.querySelectorAll<HTMLElement>('.rh__new').forEach(tag => { tag.hidden = name !== 'first-visit'; });
     el('home-nostory-tile').hidden = !empty;
@@ -103,18 +104,28 @@ if (root) {
     note.hidden = !note.textContent;
     cal.hidden = false;
   };
-  const paintHomework = (hw: any, lib: any) => {
-    const mode = lib.homeworkMode(hw?.mode);
-    el('hw-title').textContent = hw?.title || ''; el('hw-done-title').textContent = hw?.title || '';
-    el('hw-mode-tag').textContent = mode.tag;
-    const tag = el('home-hw-tag'); const marked = hw?.status === 'marked'; const sent = hw?.status === 'submitted' || marked;
-    tag.textContent = marked ? 'Thầy đã chấm' : sent ? 'Đã nộp' : 'Thầy Felix giao'; tag.dataset.state = sent ? 'submitted' : 'todo';
-    el('hw-done-sub').textContent = marked ? '+' + (v2 ? v2.markedView(hw).diamonds : Math.max(0, Number(hw?.mark?.diamonds) || 0)) + ' kim cương thầy Felix tặng' : 'Thầy Felix chấm bài và tặng kim cương';
-    el('hw-review').textContent = marked ? 'Xem bài thầy chấm' : 'Đã nộp · Xem bài';
-    const due = lib.weekdayVi(hw?.due_date);
-    el('hw-due-tag').textContent = due ? 'Hạn: ' + due : ''; el('hw-due-tag').hidden = !due;
+  // Homework mode card (picture hp-kid-home): built from progress.homework_week. It replaces R1's "Bài tập về nhà" card.
+  const hwEsc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+  const hwCheck = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg>';
+  const paintHomework = (week: any, solo: any) => {
+    const stories: any[] = week?.stories || [], owed: any[] = week?.owed || [];
+    const due = solo.weekdayDmy(week?.due_date);
+    el('hpc-due').textContent = due ? 'Hạn: ' + due : ''; el('hpc-due').hidden = !due || !stories.length;
+    const total = Math.max(owed.length, Number(week?.owed_total) || 0);
+    el('hpc-owe').hidden = !owed.length;
+    el('hpc-owe-n').textContent = (owed.length === 1 ? 1 : total || owed.length) + ' bài nợ:';
+    el('hpc-owe-title').textContent = owed.map(o => o.title).join(' · ');
+    const cover = (id: string) => `<div class="hp-cover" data-cover="${hwEsc(id)}" style="background-size:500% auto;background-position:0% 28%" aria-hidden="true"></div>`;
+    el('hpc-stories').innerHTML = stories.map(st => `<div class="hpc__st" data-task="${hwEsc(st.task_id)}">${cover(st.task_id)}<div style="flex:1;min-width:0"><div class="hp-d" lang="en">${hwEsc(st.title)}</div><div class="hp-mini">${solo.miniDots(st).map((d: any) => d.id === 'video' ? `<span class="${d.kind}" aria-hidden="true">${d.kind === 'okvid' ? hwCheck : '🎬'}</span>` : `<span class="${d.kind}" aria-hidden="true">${d.kind === 'ok' ? hwCheck : d.n}</span>`).join('')}<b>${solo.doneCount(st)}/5</b></div></div></div>`).join('');
+    el('hpc-stories').querySelectorAll<HTMLElement>('[data-cover]').forEach(node => {
+      const url = '/api/read2lead-homework-asset?code=' + encodeURIComponent(accessCode) + '&task=' + encodeURIComponent(node.dataset.cover || '') + '&name=pic.jpg', img = new Image();
+      img.onload = () => { node.style.backgroundImage = `url("${url}")`; }; img.onerror = () => node.setAttribute('data-fallback', ''); img.src = url;
+    });
+    el('hpc-listen').hidden = !stories.length;
+    const pct = solo.listenPct(week?.listens);
+    el('hpc-fill').style.width = pct + '%'; el('hpc-bar').setAttribute('aria-valuenow', String(pct)); el('hpc-listen-n').textContent = solo.listenText(week?.listens) + ' lần nghe';
     el<HTMLAnchorElement>('hw-go').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
-    el<HTMLAnchorElement>('hw-review').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
+    el('hw-go').textContent = stories.length ? 'Làm bài về nhà →' : 'Quay video bài nợ →';
   };
   // One-time "Thầy Felix đã chấm bài!" screen: once per sub_id + marked_at (localStorage r2l_hw_mark_seen; at most once per page load if storage throws).
   const seenThisPage = new Set<string>();
@@ -123,7 +134,7 @@ if (root) {
     const box = document.getElementById('hw-celebrate'); if (!box || !v2 || !v2.celebrationDue(hw, storage(), seenThisPage)) return;
     const { celebrationSeen, openCelebration, markedView, shortDate } = v2;
     const view = markedView(hw), stamp = shortDate(hw.assigned_at);
-    el('hwc-week').textContent = (stamp ? 'Bài tuần ' + stamp + ' · ' : 'Bài tuần này · ') + (hw.title || '');
+    el('hwc-week').textContent = (stamp ? 'Bài tuần ' + stamp + ' · ' : 'Bài về nhà · ') + (hw.title || '');
     el('hwc-gems').textContent = '+' + view.diamonds;
     el('hwc-note').textContent = view.note; el('hwc-note-row').hidden = !view.note;
     el<HTMLAnchorElement>('hwc-log').href = '/read2lead/homework?code=' + encodeURIComponent(accessCode);
@@ -232,7 +243,8 @@ if (root) {
       const streak = Number(state.streak_days ?? progress.streak_days) || 0;
       el('home-streak-text').textContent = number(streak) + ' ngày'; el('home-streak').hidden = streak < 1;
       const xmas = data.christmas?.active ? data.christmas : null;
-      const homework = progress.homework_today ?? data.homework_today ?? null;
+      const homeworkWeek = progress.homework_week ?? data.homework_week ?? null;
+      const hasWork = Boolean(homeworkWeek && (((homeworkWeek.stories || []).length) || ((homeworkWeek.owed || []).length)));
       const retired = data.original_pack_retired === true;
       el('home-kicker').textContent = xmas ? 'Giáng sinh vui vẻ!' : 'Góc đọc sách của con';
       const pack = progress.current_pack, cta = buildHeroCta(pack, data, accessCode, params.get('done') === '1');
@@ -246,17 +258,20 @@ if (root) {
       const homeState = resting ? 'rest' : waiting ? 'wait' : started ? 'mid-story' : 'first-visit';
       // Homework (this week's class video) is the main card; with none, the library is. An old unfinished book is retired:
       // home never says "Đọc tiếp" for it.
-      const hwState = homework ? (homework.status === 'submitted' || homework.status === 'marked' ? 'hw-done' : 'hw-todo') : null;
+      const hwState = hasWork ? 'hw-todo' : null;
       const noWork = !hwState && retired;
       setHomeState(hwState || (noWork ? 'no-story' : homeState));
       setLabel(started ? 'Đọc tiếp' : 'Mở truyện'); button.disabled = waiting;
-      const lib = xmas || hwState ? await loadXmas() : null;
+      const lib = xmas ? await loadXmas() : null;
       if (id !== loadId) return;
-      if (homework?.status === 'marked') await loadV2();
+      if (homeworkWeek?.latest_mark) await loadV2();
+      if (hwState) await loadSolo();
       if (id !== loadId) return;
-      if (hwState && lib) paintHomework(homework, lib);
-      if (homework?.status === 'marked') celebrateMark(homework);
-      paintCalendar(xmas, hwState === 'hw-done', lib);
+      if (hwState && solo) paintHomework(homeworkWeek, solo);
+      else if (hwState) { el('home-hw').hidden = true; }
+      // The celebration keys on homework_week.latest_mark (sub_id + marked_at, the same localStorage rule as R1).
+      if (homeworkWeek?.latest_mark) { const m = homeworkWeek.latest_mark; celebrateMark({ status: 'marked', sub_id: m.sub_id, title: m.title, mark: { diamonds: m.diamonds, note: m.note, marked_at: m.marked_at } }); }
+      paintCalendar(xmas, false, lib);
       const title = pack?.story_title || '';
       const hasTitle = cta.action === 'lesson' && Boolean(title);
       el('home-heading').textContent = resting ? 'Con đã xong hôm nay!' : hasTitle ? title : 'Hôm nay mình đọc nhé!';

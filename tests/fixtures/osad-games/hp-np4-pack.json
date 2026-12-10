@@ -1,0 +1,682 @@
+{
+ "schema_version": 1,
+ "key": "L1_Feb_04",
+ "title": "Pip the Fox",
+ "level": 1,
+ "month": "Feb",
+ "num": 4,
+ "slow": 0.85,
+ "sentences": [
+  {
+   "text": "Pip is a little red fox.",
+   "who": "narrator",
+   "si": 0,
+   "s": 0,
+   "e": 1.2,
+   "words": [
+    [
+     "Pip",
+     0,
+     0.2
+    ],
+    [
+     "is",
+     0.2,
+     0.4
+    ],
+    [
+     "a",
+     0.4,
+     0.6
+    ],
+    [
+     "little",
+     0.6,
+     0.8
+    ],
+    [
+     "red",
+     0.8,
+     1
+    ],
+    [
+     "fox.",
+     1,
+     1.2
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "Pip is a",
+     "s": 0,
+     "e": 0.6
+    },
+    {
+     "text": "little red fox.",
+     "s": 0.6,
+     "e": 1.2
+    }
+   ]
+  },
+  {
+   "text": "He lives in a green forest.",
+   "who": "narrator",
+   "si": 0,
+   "s": 1.5,
+   "e": 2.7,
+   "words": [
+    [
+     "He",
+     1.5,
+     1.7
+    ],
+    [
+     "lives",
+     1.7,
+     1.9
+    ],
+    [
+     "in",
+     1.9,
+     2.1
+    ],
+    [
+     "a",
+     2.1,
+     2.3
+    ],
+    [
+     "green",
+     2.3,
+     2.5
+    ],
+    [
+     "forest.",
+     2.5,
+     2.7
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "He lives in",
+     "s": 1.5,
+     "e": 2.1
+    },
+    {
+     "text": "a green forest.",
+     "s": 2.1,
+     "e": 2.7
+    }
+   ]
+  },
+  {
+   "text": "Every morning he runs to the blue river.",
+   "who": "narrator",
+   "si": 1,
+   "s": 3,
+   "e": 4.2,
+   "words": [
+    [
+     "Every",
+     3,
+     3.15
+    ],
+    [
+     "morning",
+     3.15,
+     3.3
+    ],
+    [
+     "he",
+     3.3,
+     3.45
+    ],
+    [
+     "runs",
+     3.45,
+     3.6
+    ],
+    [
+     "to",
+     3.6,
+     3.75
+    ],
+    [
+     "the",
+     3.75,
+     3.9
+    ],
+    [
+     "blue",
+     3.9,
+     4.05
+    ],
+    [
+     "river.",
+     4.05,
+     4.2
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "Every morning he runs",
+     "s": 3,
+     "e": 3.6
+    },
+    {
+     "text": "to the blue river.",
+     "s": 3.6,
+     "e": 4.2
+    }
+   ]
+  },
+  {
+   "text": "He drinks water and plays with a yellow frog.",
+   "who": "narrator",
+   "si": 1,
+   "s": 4.5,
+   "e": 5.7,
+   "words": [
+    [
+     "He",
+     4.5,
+     4.63
+    ],
+    [
+     "drinks",
+     4.63,
+     4.77
+    ],
+    [
+     "water",
+     4.77,
+     4.9
+    ],
+    [
+     "and",
+     4.9,
+     5.03
+    ],
+    [
+     "plays",
+     5.03,
+     5.17
+    ],
+    [
+     "with",
+     5.17,
+     5.3
+    ],
+    [
+     "a",
+     5.3,
+     5.43
+    ],
+    [
+     "yellow",
+     5.43,
+     5.57
+    ],
+    [
+     "frog.",
+     5.57,
+     5.7
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "He drinks water and plays",
+     "s": 4.5,
+     "e": 5.17
+    },
+    {
+     "text": "with a yellow frog.",
+     "s": 5.17,
+     "e": 5.7
+    }
+   ]
+  },
+  {
+   "text": "Then he finds a big orange pumpkin.",
+   "who": "narrator",
+   "si": 2,
+   "s": 6,
+   "e": 7.2,
+   "words": [
+    [
+     "Then",
+     6,
+     6.17
+    ],
+    [
+     "he",
+     6.17,
+     6.34
+    ],
+    [
+     "finds",
+     6.34,
+     6.51
+    ],
+    [
+     "a",
+     6.51,
+     6.69
+    ],
+    [
+     "big",
+     6.69,
+     6.86
+    ],
+    [
+     "orange",
+     6.86,
+     7.03
+    ],
+    [
+     "pumpkin.",
+     7.03,
+     7.2
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "Then he finds a",
+     "s": 6,
+     "e": 6.69
+    },
+    {
+     "text": "big orange pumpkin.",
+     "s": 6.69,
+     "e": 7.2
+    }
+   ]
+  },
+  {
+   "text": "The pumpkin is as round as the sun.",
+   "who": "narrator",
+   "si": 2,
+   "s": 7.5,
+   "e": 8.7,
+   "words": [
+    [
+     "The",
+     7.5,
+     7.65
+    ],
+    [
+     "pumpkin",
+     7.65,
+     7.8
+    ],
+    [
+     "is",
+     7.8,
+     7.95
+    ],
+    [
+     "as",
+     7.95,
+     8.1
+    ],
+    [
+     "round",
+     8.1,
+     8.25
+    ],
+    [
+     "as",
+     8.25,
+     8.4
+    ],
+    [
+     "the",
+     8.4,
+     8.55
+    ],
+    [
+     "sun.",
+     8.55,
+     8.7
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "The pumpkin is as",
+     "s": 7.5,
+     "e": 8.1
+    },
+    {
+     "text": "round as the sun.",
+     "s": 8.1,
+     "e": 8.7
+    }
+   ]
+  },
+  {
+   "text": "Pip rolls it home with his nose.",
+   "who": "narrator",
+   "si": 3,
+   "s": 9,
+   "e": 10.2,
+   "words": [
+    [
+     "Pip",
+     9,
+     9.17
+    ],
+    [
+     "rolls",
+     9.17,
+     9.34
+    ],
+    [
+     "it",
+     9.34,
+     9.51
+    ],
+    [
+     "home",
+     9.51,
+     9.69
+    ],
+    [
+     "with",
+     9.69,
+     9.86
+    ],
+    [
+     "his",
+     9.86,
+     10.03
+    ],
+    [
+     "nose.",
+     10.03,
+     10.2
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "Pip rolls it home",
+     "s": 9,
+     "e": 9.69
+    },
+    {
+     "text": "with his nose.",
+     "s": 9.69,
+     "e": 10.2
+    }
+   ]
+  },
+  {
+   "text": "“What a strong fox!”",
+   "who": "narrator",
+   "si": 3,
+   "s": 10.5,
+   "e": 11.7,
+   "words": [
+    [
+     "“What",
+     10.5,
+     10.8
+    ],
+    [
+     "a",
+     10.8,
+     11.1
+    ],
+    [
+     "strong",
+     11.1,
+     11.4
+    ],
+    [
+     "fox!”",
+     11.4,
+     11.7
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "“What a",
+     "s": 10.5,
+     "e": 11.1
+    },
+    {
+     "text": "strong fox!”",
+     "s": 11.1,
+     "e": 11.7
+    }
+   ]
+  },
+  {
+   "text": "says Mama Fox.",
+   "who": "narrator",
+   "si": 3,
+   "s": 12,
+   "e": 13.2,
+   "words": [
+    [
+     "says",
+     12,
+     12.4
+    ],
+    [
+     "Mama",
+     12.4,
+     12.8
+    ],
+    [
+     "Fox.",
+     12.8,
+     13.2
+    ]
+   ],
+   "chunks": [
+    {
+     "text": "says Mama",
+     "s": 12,
+     "e": 12.8
+    },
+    {
+     "text": "Fox.",
+     "s": 12.8,
+     "e": 13.2
+    }
+   ]
+  }
+ ],
+ "status": "approved",
+ "source": "made-up fixture for tests",
+ "extra": {
+  "quiz": [
+   {
+    "q": "What colour is Pip?",
+    "a": [
+     "right 0",
+     "wrong a0",
+     "wrong b0",
+     "wrong c0"
+    ],
+    "s": 0
+   },
+   {
+    "q": "Where does Pip live?",
+    "a": [
+     "right 1",
+     "wrong a1",
+     "wrong b1",
+     "wrong c1"
+    ],
+    "s": 1
+   },
+   {
+    "q": "Where does Pip run every morning?",
+    "a": [
+     "right 2",
+     "wrong a2",
+     "wrong b2",
+     "wrong c2"
+    ],
+    "s": 2
+   },
+   {
+    "q": "What does Pip play with?",
+    "a": [
+     "right 3",
+     "wrong a3",
+     "wrong b3",
+     "wrong c3"
+    ],
+    "s": 3
+   },
+   {
+    "q": "What does Pip find?",
+    "a": [
+     "right 4",
+     "wrong a4",
+     "wrong b4",
+     "wrong c4"
+    ],
+    "s": 4
+   },
+   {
+    "q": "What is the pumpkin like?",
+    "a": [
+     "right 5",
+     "wrong a5",
+     "wrong b5",
+     "wrong c5"
+    ],
+    "s": 5
+   },
+   {
+    "q": "How does Pip bring it home?",
+    "a": [
+     "right 6",
+     "wrong a6",
+     "wrong b6",
+     "wrong c6"
+    ],
+    "s": 6
+   },
+   {
+    "q": "Who says Pip is strong?",
+    "a": [
+     "right 7",
+     "wrong a7",
+     "wrong b7",
+     "wrong c7"
+    ],
+    "s": 7
+   },
+   {
+    "q": "Which animal is Pip?",
+    "a": [
+     "right 8",
+     "wrong a8",
+     "wrong b8",
+     "wrong c8"
+    ],
+    "s": 8
+   },
+   {
+    "q": "Which colour is NOT in the story?",
+    "a": [
+     "right 9",
+     "wrong a9",
+     "wrong b9",
+     "wrong c9"
+    ],
+    "s": 0
+   },
+   {
+    "q": "Why is the pumpkin like the sun?",
+    "a": [
+     "right 10",
+     "wrong a10",
+     "wrong b10",
+     "wrong c10"
+    ],
+    "s": 1
+   },
+   {
+    "q": "What is the forest like?",
+    "a": [
+     "right 11",
+     "wrong a11",
+     "wrong b11",
+     "wrong c11"
+    ],
+    "s": 2
+   }
+  ],
+  "fix": [
+   [
+    {
+     "s": 0,
+     "word": "red",
+     "fake": "blue",
+     "opts": [
+      "red",
+      "green",
+      "pink"
+     ]
+    },
+    {
+     "s": 2,
+     "word": "blue",
+     "fake": "pink",
+     "opts": [
+      "blue",
+      "red",
+      "black"
+     ]
+    },
+    {
+     "s": 5,
+     "word": "round",
+     "fake": "square",
+     "opts": [
+      "round",
+      "flat",
+      "tall"
+     ]
+    }
+   ],
+   [
+    {
+     "s": 1,
+     "word": "green",
+     "fake": "purple",
+     "opts": [
+      "green",
+      "red",
+      "grey"
+     ]
+    },
+    {
+     "s": 3,
+     "word": "yellow",
+     "fake": "brown",
+     "opts": [
+      "yellow",
+      "blue",
+      "white"
+     ]
+    },
+    {
+     "s": 6,
+     "word": "nose",
+     "fake": "tail",
+     "opts": [
+      "nose",
+      "foot",
+      "hand"
+     ]
+    }
+   ]
+  ]
+ }
+}

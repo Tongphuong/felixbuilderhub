@@ -8,12 +8,27 @@ import {
 } from '../lib/r2l-homework.mjs';
 import { homeworkMode, weekdayVi } from '../lib/r2l-xmas-home.mjs';
 import { logRows, walletText,logSummary, markedView, weekCardState } from '../lib/r2l-homework-v2-view.mjs';
+import {
+  GAME_INFO, STATION_IDS, BONUS_IDS, dmy, weekRangeText, listenPct, listenText, miniDots, doneCount, starSummary, stationRow, videoRow, bonusRow, isGameId, playBody,
+} from '../lib/osad-games/solo.mjs';
 
-type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'week' | 'camera-off' | 'unavailable';
+// Homework mode (R2L-OSAD-HOMEWORK-PATH lane UA). One page, views by query:
+//   (none) week list + "Các tuần trước" | ?task= story path | ?task=&play=<game> a game | ?task=&film=1 R1's film/submit flow.
+type State = 'loading' | 'watch' | 'review' | 'uploading' | 'done' | 'week' | 'camera-off' | 'unavailable' | 'list' | 'path' | 'game';
 
 const main = document.getElementById('main') as HTMLElement;
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SECTIONS = ['hw-unavailable', 'hw-steps', 'hw-watch', 'hw-record', 'hw-cameraoff', 'hw-parenthelp', 'hw-review', 'hw-done', 'hw-week', 'hw-log'];
+const SECTIONS = ['hw-unavailable', 'hw-steps', 'hw-watch', 'hw-record', 'hw-cameraoff', 'hw-parenthelp', 'hw-review', 'hw-done', 'hw-week', 'hw-log',
+  'hp-sub', 'hp-listen', 'hp-owed', 'hp-stories', 'hp-foot', 'hp-hero', 'hp-line', 'hp-stations', 'hp-pathnote', 'hp-bonus', 'hp-game'];
+const win = window as any;
+let view: 'list' | 'path' | 'game' | 'film' = 'list', taskId = '', filmMode = false, week: any = null, focus: any = null;
+const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+const pageUrl = (extra: Record<string, string> = {}) => {
+  const q = new URLSearchParams(); if (code) q.set('code', code);
+  for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
+  const text = q.toString(); return '/read2lead/homework' + (text ? '?' + text : '');
+};
+const assetUrl = (task: string, name: string) => '/api/read2lead-homework-asset?code=' + encodeURIComponent(code) + '&task=' + encodeURIComponent(task) + '&name=' + name;
 
 let replacing = false;   // true while a child re-records an unmarked submission (POST gets replace=1)
 let code = '', studentName = 'con', task: any = null, state: State = 'loading';
@@ -28,6 +43,9 @@ function show(next: State) {
   main.dataset.state = next; main.setAttribute('aria-busy', String(next === 'loading'));
   const visible: Record<State, string[]> = {
     loading: [],
+    list: ['hp-sub', 'hp-listen', 'hp-owed', 'hp-stories', 'hp-foot', 'hw-log'],
+    path: ['hp-hero', 'hp-line', 'hp-stations', 'hp-pathnote', 'hp-bonus'],
+    game: ['hp-game'],
     watch: ['hw-steps', 'hw-watch', 'hw-record', 'hw-log'],
     week: ['hw-week', 'hw-log'],
     review: ['hw-steps', 'hw-review'],
@@ -47,8 +65,12 @@ function show(next: State) {
   };
   if (next === 'review' || next === 'uploading') { mark(1, 'done'); mark(2, 'done'); mark(3, 'now'); } else { mark(1, 'now'); mark(2, 'next'); mark(3, 'next'); }
   const back = el<HTMLAnchorElement>('hw-back');
-  el('hw-back-text').textContent = next === 'review' ? 'Quay lại' : 'Trang nhà';
-  back.href = home();
+  if (next === 'path') { el('hw-back-text').textContent = 'Bài về nhà'; back.href = pageUrl(); }
+  else if (filmMode && taskId) { el('hw-back-text').textContent = next === 'review' ? 'Quay lại' : 'Đường truyện'; back.href = pageUrl({ task: taskId }); }
+  else { el('hw-back-text').textContent = next === 'review' ? 'Quay lại' : 'Trang nhà'; back.href = home(); }
+  el('hw-h1').textContent = next === 'list' ? 'Bài về nhà' : 'Bài tập về nhà';
+  el('hw-h1').classList.toggle('hp-h1', next === 'list');
+  main.dataset.view = view;
   window.scrollTo(0, 0);
 }
 
@@ -204,18 +226,29 @@ function showOwnVideo() {
   video.src = url;
 }
 
-function unavailable(title: string, text: string, retry = false) {
+function unavailable(title: string, text: string, retry = false, back = '') {
   el('hw-unavailable-title').textContent = title; el('hw-unavailable-text').textContent = text;
   el('hw-unavailable-retry').hidden = !retry;
-  el<HTMLAnchorElement>('hw-unavailable-home').href = home();
+  const homeLink = el<HTMLAnchorElement>('hw-unavailable-home');
+  homeLink.href = back || home(); homeLink.textContent = back ? 'Về đường truyện' : 'Về trang nhà';
   show('unavailable');
 }
+
+// ---- Homework mode: the data (progress for the name + wallet, then the week) and the router ----
+const taskFromFocus = (f: any) => ({
+  task_id: f.task_id, story_key: f.story_key, title: f.title, mode: f.mode, due_date: f.due_date, assigned_at: f.week_start,
+  status: f.video?.status || 'todo', sub_id: f.video?.sub_id, mark: f.video?.mark || null, submitted_at: f.video?.submitted_at,
+});
+const setWallet = (value: unknown) => { const balance = walletText(value); el('hw-wallet').hidden = !balance; el('hw-wallet-text').textContent = balance; };
+const goneText = 'Thầy Felix chưa giao bài này cho con. Con về trang nhà nhé.';
 
 async function load() {
   show('loading');
   try {
     const params = new URLSearchParams(location.search);
     code = params.get('code') || '';
+    taskId = params.get('task') || ''; filmMode = params.get('film') === '1' && !!taskId;
+    const playId = params.get('play') || '';
     if (params.has('t')) {
       const response = await fetch('/api/r2l-link?token=' + encodeURIComponent(params.get('t') || ''));
       const identity = await response.json();
@@ -227,23 +260,177 @@ async function load() {
     const data = await response.json();
     if (!response.ok || data.ok === false) throw Object.assign(Error('progress'), { vi: 'Chưa mở được bài tập. Con thử lại nhé.', retry: true });
     studentName = data.progress?.student_name || data.student_name || 'con';
-    // Diamond balance chip (week state only, by CSS). A missing value hides the chip: no "0", no empty space.
-    const balance = walletText(data.read2lead_state?.diamonds ?? data.progress?.diamonds);
-    el('hw-wallet').hidden = !balance; el('hw-wallet-text').textContent = balance;
-    task = data.progress?.homework_today ?? data.homework_today ?? null;
-    if (!task) { unavailable('Hôm nay chưa có bài tập', 'Con về trang nhà, nghe một truyện One Story a Day nhé.'); return; }
-    el('hw-title').textContent = task.title || ''; el('hw-mode-tag').textContent = homeworkMode(task.mode).tag;
-    el('hw-tip').innerHTML = task.mode === 'dub'
-      ? 'Xem hết video. Sau đó con <b>tắt tiếng video và nói theo câu chuyện bằng tiếng Anh</b>.'
-      : 'Xem hết video. Sau đó con <b>kể lại câu chuyện bằng tiếng Anh</b>, theo cách của con.';
+    setWallet(data.read2lead_state?.diamonds ?? data.progress?.diamonds);
+    // The week (and, with ?task=, that one story + whether its pack is ready).
+    let wr: Response, body: any = null;
+    try { wr = await fetch('/api/read2lead-homework-week?code=' + encodeURIComponent(code) + (taskId ? '&task=' + encodeURIComponent(taskId) : '')); } catch { throw Object.assign(Error('net'), { vi: 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.', retry: true }); }
+    try { body = await wr.json(); } catch { body = null; }
+    if (wr.status === 403 && body?.error === 'task_not_assigned') throw Object.assign(Error('gone'), { vi: goneText, title: 'Bài này chưa được giao', retry: false });
+    if (!wr.ok || !body || body.ok === false) throw Object.assign(Error('week'), { vi: 'Chưa mở được bài về nhà. Con thử lại nhé.', retry: true });
+    week = body; focus = taskId ? body.focus || null : null;
+    if (taskId && !focus) throw Object.assign(Error('gone'), { vi: goneText, title: 'Bài này chưa được giao', retry: false });
     el<HTMLAnchorElement>('hw-done-home').href = home(); el<HTMLAnchorElement>('hw-done-more').href = '/read2lead/library?code=' + encodeURIComponent(code);
     el('hw-door').hidden = true;
-    const cardState = weekCardState(task);
-    if (cardState === 'submitted' || cardState === 'marked') { paintWeek(); show('week'); void loadLog(); return; }
-    if (await prepareWatch()) void loadLog();
+    if (taskId) { el<HTMLAnchorElement>('hw-done-path').href = pageUrl({ task: taskId }); el<HTMLAnchorElement>('hw-week-path').href = pageUrl({ task: taskId }); }
+    if (filmMode) { view = 'film'; await startFilm(); return; }
+    if (taskId && playId) {
+      if (!isGameId(playId)) throw Object.assign(Error('game'), { vi: 'Trò chơi này chưa có. Con về đường truyện nhé.', title: 'Chưa mở được trò chơi', retry: false, back: pageUrl({ task: taskId }) });
+      view = 'game'; main.dataset.game = playId; show('game');
+      await startGameView(playId);
+      return;
+    }
+    if (taskId) { view = 'path'; renderPath(); show('path'); return; }
+    view = 'list'; renderList(); show('list'); void loadLog();
   } catch (error: any) {
-    unavailable('Chưa mở được bài tập', error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false);
+    unavailable(error?.title || 'Chưa mở được bài tập', error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false, error?.back);
   }
+}
+
+// R1's film/submit flow for ONE task (owed and past tasks too).
+async function startFilm() {
+  task = taskFromFocus(focus);
+  el('hw-title').textContent = task.title || ''; el('hw-mode-tag').textContent = homeworkMode(task.mode).tag;
+  el('hw-tip').innerHTML = task.mode === 'dub'
+    ? 'Xem hết video. Sau đó con <b>tắt tiếng video và nói theo câu chuyện bằng tiếng Anh</b>.'
+    : 'Xem hết video. Sau đó con <b>kể lại câu chuyện bằng tiếng Anh</b>, theo cách của con.';
+  const cardState = weekCardState(task);
+  if (cardState === 'submitted' || cardState === 'marked') { paintWeek(); show('week'); void loadLog(); return; }
+  if (await prepareWatch()) void loadLog();
+}
+
+// ---- the week list (picture hp-kid-week) ----
+const coverStyle = (px: number) => `width:${px}px;height:${px}px;background-size:500% auto;background-position:0% 28%`;
+const coverHtml = (taskKey: string, px: number) => `<div class="hp-cover" data-cover="${esc(taskKey)}" style="${coverStyle(px)}" aria-hidden="true"></div>`;
+function paintCovers(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('[data-cover]').forEach(node => {
+    const url = assetUrl(node.dataset.cover || '', 'pic.jpg'), img = new Image();
+    img.onload = () => { node.style.backgroundImage = `url("${url}")`; };
+    img.onerror = () => { node.setAttribute('data-fallback', ''); };
+    img.src = url;
+  });
+}
+const starsSvg = (n: number, px = 16) => `<span class="hp-stars" role="img" aria-label="${n} sao">${[1, 2, 3].map(k => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.1l1.5-7L2 9.3l7-.8z" fill="${n >= k ? '#FFC83D' : '#fff'}" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>`).join('')}</span>`;
+const gemSvg = (px = 16) => `<svg class="dia" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>`;
+const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"></path></svg>';
+const miniHtml = (story: any) => miniDots(story).map((d: any) => d.id === 'video' ? `<span class="${d.kind}" aria-hidden="true">${d.kind === 'okvid' ? CHECK : '🎬'}</span>` : `<span class="${d.kind}" aria-hidden="true">${d.kind === 'ok' ? CHECK : d.n}</span>`).join('');
+
+function setListens(l: any) {
+  const pct = listenPct(l);
+  el('hp-listen-n').textContent = listenText(l); el('hp-listen-fill').style.width = pct + '%'; el('hp-listen-bar').setAttribute('aria-valuenow', String(pct));
+}
+function renderList() {
+  el('hp-sub').textContent = weekRangeText(week.week_start, week.due_date);
+  const stories: any[] = week.stories || [], owed: any[] = week.owed || [];
+  setListens(week.listens);
+  el('hp-listen').hidden = !stories.length;
+  el('hp-owed').innerHTML = owed.map(o => `<article class="hp-card hp-card--owe" data-owed="${esc(o.task_id)}">
+    <div class="hp-owe__top"><span class="hp-pill hp-pill--red">Bài nợ</span><span class="hp-lbl">từ tuần ${esc(dmy(o.week_start))}</span></div>
+    <div class="hp-owe__main">${coverHtml(o.task_id, 72)}<div style="flex:1;min-width:0"><span class="hp-d" lang="en">${esc(o.title)}</span><p>Con chưa quay video kể lại.</p></div></div>
+    <a class="hp-btn" href="${esc(pageUrl({ task: o.task_id, film: '1' }))}">🎬 Quay video</a></article>`).join('');
+  el('hp-stories').innerHTML = stories.map(st => {
+    const started = doneCount(st) > 0 || starSummary(st).length > 0, all = doneCount(st) >= 5;
+    const sum = starSummary(st).slice(0, 4).map((x: any) => `Trạm ${x.n} ${starsSvg(x.best, 16)}`).join(' · ');
+    return `<article class="hp-card hp-story" data-task="${esc(st.task_id)}">
+      <div class="hp-story__main">${coverHtml(st.task_id, 84)}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><span class="hp-d hp-story__title" lang="en">${esc(st.title)}</span><div class="hp-story__tags"><span class="hp-pill">${esc(homeworkMode(st.mode).tag)}</span></div></div></div>
+      <div class="hp-story__prog"><div class="hp-mini">${miniHtml(st)}</div><b>${doneCount(st)}/5 trạm</b></div>
+      <p class="hp-story__sum">${sum || 'Chưa bắt đầu'}</p>
+      <a class="hp-btn hp-btn--sun" href="${esc(pageUrl({ task: st.task_id }))}">${all ? 'Xem lại →' : started ? 'Làm tiếp →' : 'Bắt đầu →'}</a></article>`;
+  }).join('');
+  const none = !stories.length && !owed.length;
+  el('hp-owed').hidden = !owed.length; el('hp-stories').hidden = !stories.length; el('hp-foot').hidden = none;
+  el('hp-empty').hidden = !none;
+  el<HTMLAnchorElement>('hp-empty-lib').href = '/read2lead/library?code=' + encodeURIComponent(code);
+  paintCovers(el('hp-owed')); paintCovers(el('hp-stories'));
+}
+
+// ---- the story path (picture hp-kid-path) ----
+let speed: 'slow' | 'fast' = 'slow', heard: HTMLAudioElement | null = null, listening = false, storyListens = 0;
+const playUrl = (game: string) => pageUrl({ task: taskId, play: game });
+function renderPath() {
+  const f = focus, pack = f.pack || { ready: false, audio: false }, ready = pack.ready === true;
+  el<HTMLImageElement>('hp-hero-pic').src = assetUrl(f.task_id, 'pic.jpg');
+  el<HTMLImageElement>('hp-hero-pic').onerror = () => { el('hp-hero-pic').style.visibility = 'hidden'; };
+  el('hp-hero-t').textContent = f.title || '';
+  const note = el('hp-listen-note');
+  storyListens = Math.max(0, Number(f.listens) || 0);
+  const weekly = week?.listens;
+  note.textContent = typeof f.listens === 'number' ? `Con đã nghe truyện này ${storyListens} lần` : weekly ? `Cả tuần con đã nghe ${listenText(weekly)} lần` : '';
+  el('hp-line-n').textContent = doneCount(f) + '/5 trạm';
+  const rows = STATION_IDS.map(id => {
+    const r: any = stationRow(f, id, ready), info = (GAME_INFO as any)[id];
+    const locked = r.kind === 'lock', off = r.kind === 'off';
+    const sub = off ? r.note : locked ? `${info.short} · ${r.note}` : info.short;
+    let go = '';
+    if (r.go === 'stars') go = `<div>${starsSvg(r.best, 18)}${r.paid ? `<div class="hp-gem">+${r.paid}${gemSvg(16)} ✓</div>` : '<div class="hp-gem">✓</div>'}</div>`;
+    else if (r.go === 'play') go = `${r.plays > 0 ? `<div>${starsSvg(r.best, 16)}</div>` : ''}<span class="hp-btn hp-btn--sun">Chơi</span>`;
+    else if (r.go === 'lock') go = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="#8A9AAB"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8A9AAB" stroke-width="2.6" fill="none"></path></svg>';
+    const inner = `<span class="hp-st__dot" aria-hidden="true">${info.icon}</span><div style="min-width:0"><div class="hp-st__t">${r.n} · <span lang="en">${esc(info.title)}</span></div><div class="hp-st__s">${esc(sub)}</div></div><div class="hp-st__go">${go}</div>`;
+    return locked || off ? `<div class="hp-st ${r.kind}" data-station="${id}" data-state="${locked ? 'locked' : 'off'}">${inner}</div>` : `<a class="hp-st ${r.kind}" data-station="${id}" data-state="${esc(r.state)}" href="${esc(playUrl(id))}">${inner}</a>`;
+  });
+  const v: any = videoRow(f);
+  const vsub = v.status === 'marked' ? `Thầy Felix đã chấm · +${v.gems} kim cương` : v.status === 'submitted' ? 'Đã nộp · thầy Felix sẽ xem và tặng 💎' : 'Luôn mở · thầy Felix xem và tặng 💎';
+  rows.push(`<a class="hp-st vid" data-station="video" href="${esc(pageUrl({ task: taskId, film: '1' }))}"><span class="hp-st__dot" aria-hidden="true">🎬</span><div style="min-width:0"><div class="hp-st__t">5 · Quay video kể lại</div><div class="hp-st__s">${esc(vsub)}</div></div><div class="hp-st__go"><span class="hp-btn">${esc(v.label)}</span></div></a>`);
+  el('hp-stations').innerHTML = rows.join('');
+  el('hp-wait').hidden = ready;
+  el('hp-line').after(el('hp-wait'));
+  el('hp-bonus-grid').innerHTML = BONUS_IDS.map(id => {
+    const info = (GAME_INFO as any)[id], b: any = bonusRow(f, id);
+    const inner = `<span aria-hidden="true">${info.icon}</span><div style="flex:1;min-width:0"><b lang="en">${esc(info.title)}</b>${ready ? starsSvg(b.best, 14) : '<small>Game chưa sẵn sàng</small>'}</div>`;
+    return ready ? `<a class="hp-bn" data-bonus="${id}" href="${esc(playUrl(id))}">${inner}</a>` : `<div class="hp-bn" data-bonus="${id}" aria-disabled="true">${inner}</div>`;
+  }).join('');
+  setSpeed(speed);
+}
+function setSpeed(v: 'slow' | 'fast') {
+  speed = v;
+  el('hp-speed').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+}
+async function postPlay(body: any): Promise<any> {
+  try {
+    const r = await fetch('/api/read2lead-homework-play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+    const j = await r.json().catch(() => null);
+    return r.ok && j && j.ok !== false ? j : null;
+  } catch { return null; }
+}
+async function countListen() {
+  const r = await postPlay({ code, task_id: taskId, event: 'listen' });
+  if (r && r.counted !== false) {
+    storyListens += 1;
+    if (week?.listens) { week.listens.count = (Number(week.listens.count) || 0) + 1; }
+    if (typeof focus?.listens === 'number') el('hp-listen-note').textContent = `Con đã nghe truyện này ${storyListens} lần`;
+    else if (week?.listens) el('hp-listen-note').textContent = `Cả tuần con đã nghe ${listenText(week.listens)} lần`;
+  } else if (!r) el('hp-listen-note').textContent = 'Chưa lưu được lần nghe này. Con nghe lại sau nhé.';
+}
+function stopListening() {
+  try { heard?.pause(); } catch { /* gone */ }
+  heard = null; listening = false;
+  const v = el<HTMLVideoElement>('hp-vplay'); try { v.pause(); } catch { /* none */ }
+  el('hp-listen-label').textContent = 'Nghe truyện';
+}
+function toggleListen() {
+  if (listening) { stopListening(); return; }
+  const pack = focus?.pack || {};
+  listening = true; el('hp-listen-label').textContent = 'Dừng';
+  const note = el('hp-listen-note');
+  const failed = () => { if (!listening) return; stopListening(); note.textContent = 'Chưa nghe được truyện. Con thử lại nhé.'; };
+  if (pack.audio) {
+    const a = new Audio(assetUrl(focus.task_id, speed === 'slow' ? 'a85.mp3' : 'a100.mp3'));
+    a.muted = !!win.MUTE; heard = a;
+    a.addEventListener('ended', () => { if (heard !== a) return; stopListening(); void countListen(); });
+    a.addEventListener('error', failed);
+    void a.play().catch(failed);
+  } else {
+    const v = el<HTMLVideoElement>('hp-vplay'); v.hidden = false; v.muted = !!win.MUTE;
+    const url = '/api/read2lead-osad-video?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(focus.story_key);
+    if (!v.getAttribute('src')) { v.src = url; v.addEventListener('ended', () => { if (!listening) return; stopListening(); void countListen(); }); v.addEventListener('error', failed); }
+    void v.play().catch(failed);
+  }
+}
+
+// ---- games: the two modules load only when a game is opened ----
+async function startGameView(game: string) {
+  const ctx = { code, story: focus, taskId, game, pageUrl, assetUrl, setWallet, postPlay, home, week };
+  if (game === 'say') { const m = await import('./osad-homework-say'); await m.startSay(ctx); }
+  else { const m = await import('./osad-homework-games'); await m.startGame(ctx); }
 }
 
 // The story video must exist for THIS assigned story; ask for one byte first so a 403/404 reads in Vietnamese.
@@ -301,20 +488,23 @@ async function loadLog() {
     if (!response.ok || !data || data.ok === false || !Array.isArray(data.weeks)) data = null;
   } catch { data = null; }
   if (!data) { el('hw-log-summary').hidden = true; el('hw-log-rows').replaceChildren(); el('hw-log-empty').hidden = true; el('hw-log-count').textContent = ''; box.hidden = false; return; }
-  const rows = logRows(data.weeks, task?.task_id);
+  const current = new Set<string>(((week && week.stories) || []).map((st: any) => String(st.task_id)));
+  const rows = logRows(data.weeks, task?.task_id).filter((row: any) => !(view === 'list' && current.has(String(row.taskId))));
   const sum = logSummary(data.weeks, data.totals);
   el('hw-log-count').textContent = rows.length ? rows.length + ' tuần' : '';
   el('hw-log-summary').hidden = !rows.length;
   el('hw-sum-sent').textContent = sum.submitted + '/' + sum.weeks; el('hw-sum-dia').textContent = String(sum.diamonds);
   el('hw-log-empty').hidden = rows.length > 0;
   el('hw-log-rows').replaceChildren(...rows.map((row: any) => {
-    const item = document.createElement('div'); item.className = 'hw__row'; item.dataset.status = row.status;
+    const link = view === 'list' && row.taskId;
+    const item = document.createElement(link ? 'a' : 'div'); item.className = 'hw__row'; item.dataset.status = row.status;
+    if (link) { (item as HTMLAnchorElement).href = pageUrl({ task: String(row.taskId) }); item.style.color = 'inherit'; item.style.textDecoration = 'none'; }
     const wk = document.createElement('div'); wk.className = 'hw__wk'; wk.append('Tuần'); const b = document.createElement('b'); b.textContent = row.date; wk.append(b);
     const body = document.createElement('div'); body.className = 'hw__rowbody';
     const head = document.createElement('div'); head.className = 'hw__rowhead';
     const title = document.createElement('span'); title.className = 'hw__rowtitle'; title.lang = 'en'; title.textContent = row.title; head.append(title);
     if (row.diamonds !== null) { const gems = document.createElement('span'); gems.className = 'hw__gems'; gems.innerHTML = GEM; gems.append(String(row.diamonds)); head.append(gems); }
-    const pill = document.createElement('span'); pill.className = 'hw__pill' + (row.status === 'missed' ? ' hw__pill--sand' : ''); pill.textContent = row.pill;
+    const pill = document.createElement('span'); pill.className = 'hw__pill' + (row.status === 'missed' ? ' hw__pill--red' : ''); pill.textContent = row.status === 'missed' ? 'Bài nợ · chưa nộp' : row.pill;
     body.append(head, pill);
     if (row.note) { const note = document.createElement('div'); note.className = 'hw__note2'; const who = document.createElement('b'); who.textContent = 'Thầy Felix:'; note.append(who, ' ' + row.note); body.append(note); }
     item.append(wk, body); return item;
@@ -347,8 +537,11 @@ el('hw-retake').addEventListener('click', retake);
 el('hw-back').addEventListener('click', event => { if (state === 'review') { event.preventDefault(); retake(); } });
 el('hw-unavailable-retry').addEventListener('click', () => void load());
 el('hw-log-retry').addEventListener('click', () => void loadLog());
+el('hp-listen-btn').addEventListener('click', toggleListen);
+el('hp-speed').addEventListener('click', event => { const b = (event.target as HTMLElement).closest('button'); if (b?.dataset.v) { const was = listening; if (was) stopListening(); setSpeed(b.dataset.v as 'slow' | 'fast'); } });
+win.__state = () => ({ view, task: taskId, state, listening, speed, listens: week?.listens || null, stories: (week?.stories || []).length, owed: (week?.owed || []).length });
 el('hw-own-play').addEventListener('click', () => { if (el('hw-own').hidden || el('hw-own-video').getAttribute('src') === null) showOwnVideo(); void el<HTMLVideoElement>('hw-own-video').play().catch(() => { /* controls are on */ }); });
 // Re-record: only while unmarked. The next submit carries replace=1; a 409 already_marked flips the page to the marked state.
 el('hw-rerecord').addEventListener('click', async () => { replacing = true; releaseReview(); say('hw-rec-status', ''); if (!(await prepareWatch())) { replacing = false; } });
-window.addEventListener('pagehide', () => { stopTimer(); stopCamera(); uploading?.abort(); });
+window.addEventListener('pagehide', () => { stopTimer(); stopCamera(); uploading?.abort(); stopListening(); });
 void load();

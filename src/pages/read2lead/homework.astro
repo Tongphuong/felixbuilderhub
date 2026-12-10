@@ -5,6 +5,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/read2lead-homework.css';
 import '../../styles/r2l-season-christmas.css';
+import '../../styles/osad-homework.css';
 const arrow = 'M15 5l-7 7 7 7';
 ---
 <BaseLayout title="Bài tập về nhà | Read2Lead" description="Xem video truyện, quay video của con và nộp bài." robots="noindex, nofollow" childHome>
@@ -18,8 +19,9 @@ const arrow = 'M15 5l-7 7 7 7';
       <div class="hw__top" data-design="hw.header">
         <a id="hw-back" class="hw__back" href="/read2lead"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d={arrow} stroke="#FFF8E7" stroke-width="3" fill="none" stroke-linecap="round"></path></svg><span id="hw-back-text">Trang nhà</span></a>
         <span id="hw-wallet" class="r2l-chip hw__wallet" hidden role="status" aria-label="Kim cương của con"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg><span id="hw-wallet-text"></span></span>
-        <h1 class="r2l-d hw__h1">Bài tập về nhà</h1>
+        <h1 id="hw-h1" class="r2l-d hw__h1">Bài tập về nhà</h1>
       </div>
+      <p id="hp-sub" class="hp-sub" hidden></p>
 
       <p id="hw-loading" class="hw__note" role="status">Đang mở bài tập của con…</p>
 
@@ -31,6 +33,34 @@ const arrow = 'M15 5l-7 7 7 7';
         <a id="hw-unavailable-home" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w" href="/read2lead">Về trang nhà</a>
         <button id="hw-unavailable-retry" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button" hidden>Thử lại</button>
       </section>
+
+
+      <!-- Homework mode (picture hp-kid-week): the week list. Painted by read2lead-homework.ts from GET /api/read2lead-homework-week. -->
+      <section id="hp-listen" class="hp hp-card hp-card--w hp-listen" aria-labelledby="hp-listen-t" hidden>
+        <div class="hp-listen__row"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2" stroke="#17324D" stroke-width="2.4" fill="none"></path><rect x="3" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect><rect x="16" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect></svg><span id="hp-listen-t" class="hp-d">Nghe truyện tuần này</span><span id="hp-listen-n" class="hp-d hp-listen__n">0/0</span></div>
+        <div class="hp-bar" role="progressbar" aria-labelledby="hp-listen-t" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hp-listen-bar"><i id="hp-listen-fill" style="width:0"></i></div>
+        <p>Nghe hết 1 truyện = 1 lần. Nghe càng nhiều, nhớ càng lâu!</p>
+      </section>
+      <div id="hp-owed" class="hp hp-owedlist" hidden></div>
+      <div id="hp-stories" class="hp hp-storylist" hidden></div>
+      <p id="hp-foot" class="hp hp-foot" hidden>Level 1: 2 truyện mỗi tuần · Level 2: 1 truyện</p>
+      <section id="hp-empty" class="hp hp-card hp-empty" hidden><h2 class="hp-d" style="margin:0;font-size:26px">Tuần này chưa có truyện</h2><p>Thầy Felix sẽ giao truyện mới. Con nghe thêm truyện trong thư viện nhé.</p><a class="hp-btn hp-btn--sun hp-btn--xl" style="margin-top:14px" id="hp-empty-lib" href="/read2lead/library">Nghe truyện</a></section>
+
+      <!-- Homework mode (picture hp-kid-path): one story, five stations + bonus games. -->
+      <section id="hp-hero" class="hp hp-card hp-card--w hp-hero" aria-labelledby="hp-hero-t" hidden>
+        <img id="hp-hero-pic" alt="" width="640" height="360">
+        <h1 id="hp-hero-t" class="hp-d" lang="en"></h1>
+        <div class="hp-hero__row"><button id="hp-listen-btn" class="hp-btn" type="button"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2" stroke="#17324D" stroke-width="2.4" fill="none"></path><rect x="3" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect><rect x="16" y="13" width="5" height="8" rx="2" fill="#FF7A3D" stroke="#17324D" stroke-width="1.6"></rect></svg><span id="hp-listen-label">Nghe truyện</span></button>
+          <div id="hp-speed" class="hp-seg" role="group" aria-label="Tốc độ nghe"><button type="button" data-v="slow" aria-pressed="true">Chậm</button><button type="button" data-v="fast" aria-pressed="false">Thường</button></div></div>
+        <video id="hp-vplay" class="hp-vplay" playsinline controls preload="none" hidden></video>
+        <p id="hp-listen-note" role="status"></p>
+      </section>
+      <div id="hp-line" class="hp hp-line" hidden><span class="hp-d">Đường truyện</span><b id="hp-line-n">0/5 trạm</b></div>
+      <div id="hp-wait" class="hp hp-card hp-card--w" hidden><p class="hp-wait">Thầy Felix đang chuẩn bị trò chơi cho truyện này. Con nghe truyện và quay video trước nhé!</p></div>
+      <div id="hp-stations" class="hp hp-stlist" hidden></div>
+      <p id="hp-pathnote" class="hp hp-note" hidden>Thử 2 lần chưa qua thì trạm sau vẫn mở. Kim cương chỉ tặng lần đầu đạt sao.</p>
+      <section id="hp-bonus" class="hp hp-card hp-bonus" aria-labelledby="hp-bonus-t" hidden><h2 id="hp-bonus-t" class="hp-d">Trò chơi thêm</h2><div class="hp-lbl">Không bắt buộc · chỉ có sao, không có kim cương</div><div id="hp-bonus-grid" class="hp-bonus__grid"></div></section>
+      <a id="hp-path-lib" class="hp hp-btn" href="/read2lead/library" hidden>Nghe thêm truyện</a>
 
       <ol id="hw-steps" class="hw__steps" data-design="hw.steps" aria-label="Các bước làm bài tập" hidden>
         <li class="hw__step" data-step="1"><span class="r2l-node hw__stepnode">1</span><span class="hw__steptext">Xem</span></li>
@@ -117,6 +147,7 @@ const arrow = 'M15 5l-7 7 7 7';
         <div class="hw__weekactions">
           <button id="hw-own-play" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#17324D"></path></svg>Xem lại video của con</button>
           <button id="hw-rerecord" class="r2l-btn r2l-btn-sm r2l-btn-w" type="button"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5" stroke="#17324D" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>Quay lại bài khác</button>
+          <a id="hw-week-path" class="r2l-btn r2l-btn-sm r2l-btn-w" href="/read2lead/homework">← Đường truyện</a>
           <p id="hw-week-hint" class="hw__weekhint">Con quay lại được đến khi thầy chấm bài.</p>
         </div>
         <section id="hw-own" class="hw__ownbox" aria-label="Video của con" hidden>
@@ -147,9 +178,55 @@ const arrow = 'M15 5l-7 7 7 7';
         </div>
         <div class="hw__doneactions">
           <a id="hw-done-home" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w" data-design="hw.primary" href="/read2lead">Về trang nhà</a>
+          <a id="hw-done-path" class="r2l-btn r2l-btn-sm r2l-btn-w" href="/read2lead/homework">← Đường truyện</a>
           <a id="hw-done-more" class="r2l-btn r2l-btn-sm r2l-btn-w" data-design="hw.more" href="/read2lead/library">Nghe thêm truyện</a>
         </div>
       </section>
+    </div>
+
+    <!-- Homework mode games (pictures hp-kid-game / hp-kid-say). Rendered by osad-homework-games.ts / osad-homework-say.ts. -->
+    <section id="hp-game" class="hp hp-game" aria-label="Trò chơi" hidden>
+      <div id="hp-gload" class="hp-gload" role="status">
+        <p id="hp-gload-text">Đang tải truyện…</p>
+        <div id="hp-gload-bar" class="hp-bar"><i id="hp-gload-fill" style="width:0"></i></div>
+        <button id="hp-gretry" class="hp-btn hp-btn--sun" type="button" hidden>Thử lại</button>
+        <a id="hp-gback" class="hp-btn" href="/read2lead/homework" hidden>Về đường truyện</a>
+      </div>
+      <div id="hp-gmain" hidden>
+        <div class="hp-hud"><a id="hp-exit" class="hp-icb" href="/read2lead/homework" aria-label="Về đường truyện"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="#17324D"></path></svg></a><span id="hp-step" class="hp-pill hp-pill--hud"></span><span id="hp-hearts" class="hp-hearts" role="img" hidden></span><span id="hp-mid" class="hp-mid"></span></div>
+        <h1 id="hp-gtitle" class="hp-d hp-gtitle" lang="en"></h1>
+        <p id="hp-ask" class="hp-ask"></p>
+        <div id="hp-ctl" class="hp-ctl"></div>
+        <div id="hp-tbox" class="hp-tbox" hidden><i id="hp-tbar"></i></div>
+        <div id="hp-board" class="hp-board"></div>
+        <div id="hp-banner" class="hp-banner" role="status"></div>
+      </div>
+      <div id="hp-gsay" hidden>
+        <div class="hp-saytop"><a id="hp-say-back" class="hp-back" href="/read2lead/homework"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round"></path></svg>Đường truyện</a><span id="hp-say-step" class="hp-pill hp-pill--hud"></span></div>
+        <h1 class="hp-d hp-gtitle" lang="en" style="font-size:34px;margin-top:8px">Say it like the book</h1>
+        <p class="hp-ask" style="margin-top:4px">Nghe giọng sách, rồi nói lại giống hệt nhé.</p>
+        <div class="hp-card hp-saycard"><div class="hp-saycard__row"><button id="hp-say-model" class="hp-btn" type="button"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z" fill="#17324D"></path><path d="M16 8a5 5 0 0 1 0 8" stroke="#17324D" stroke-width="2.4" fill="none" stroke-linecap="round"></path></svg>Nghe mẫu</button><div id="hp-say-speed" class="hp-seg" role="group" aria-label="Tốc độ nghe"><button type="button" data-v="slow" aria-pressed="true">Chậm</button><button type="button" data-v="fast" aria-pressed="false">Thường</button></div></div>
+          <p id="hp-say-words" class="hp-saywords" lang="en"></p><small>Xanh = con nói rõ · Vàng = gần đúng</small></div>
+        <div id="hp-say-fb" class="hp-card hp-sayfb" hidden role="status"><span id="hp-say-fbstars" class="hp-stars"></span><div><span id="hp-say-fbhead" class="hp-d"></span><br><span id="hp-say-fbhint" class="h"></span></div></div>
+        <p id="hp-say-micmsg" class="hp-micmsg" role="status" hidden></p>
+        <div class="hp-micwrap"><button id="hp-say-mic" class="hp-mic" type="button" aria-label="Bấm để nói"><svg aria-hidden="true" width="46" height="46" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3" fill="#fff"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"></path></svg></button><div class="hp-tries"><span>Lần thử</span><span id="hp-say-tries"></span></div></div>
+        <div class="hp-saybtns"><button id="hp-say-next" class="hp-btn hp-btn--sun hp-btn--xl" type="button" disabled>Câu tiếp →</button><button id="hp-say-skip" class="hp-btn hp-btn--dash" type="button" hidden>Micro không chạy? Bấm để đi tiếp</button></div>
+        <p class="hp-saynote">Trạm này chỉ có sao, không có kim cương.</p>
+      </div>
+    </section>
+    <div id="hp-win" class="hp-win" role="dialog" aria-modal="true" aria-labelledby="hp-wtitle" hidden>
+      <div id="hp-conf" class="hp-win__conf" aria-hidden="true"></div>
+      <div class="hp-card hp-win__card">
+        <img id="hp-wpic" alt="">
+        <h2 id="hp-wtitle" class="hp-d" tabindex="-1" lang="en"></h2>
+        <div id="hp-wstars" class="hp-win__stars"></div>
+        <p id="hp-wline" class="hp-win__line"></p>
+        <div id="hp-wgem" class="hp-win__gem" hidden><div class="row hp-d"><svg aria-hidden="true" width="46" height="46" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg><span id="hp-wgem-n"></span></div><div id="hp-wgem-t" class="t hp-d"></div></div>
+        <p id="hp-whint" class="hp-win__hint" hidden></p>
+        <p id="hp-wsave" class="hp-win__save" role="status"></p>
+        <div class="hp-win__btns"><button id="hp-wagain" class="hp-btn" type="button">Chơi lại</button><a id="hp-wnext" class="hp-btn hp-btn--sun" href="/read2lead/homework">Đường truyện</a></div>
+        <button id="hp-wretry" class="hp-btn hp-btn--dash" type="button" style="margin-top:12px" hidden>Lưu lại</button>
+      </div>
     </div>
   </main>
 </BaseLayout>

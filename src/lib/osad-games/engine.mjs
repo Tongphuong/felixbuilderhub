@@ -56,7 +56,8 @@ export function mixSeed(base, purpose = '', index = 0) {
 }
 
 // mulberry32, started from a hashed seed so even raw consecutive seeds are unrelated.
-function rngFrom(seed) {
+// (Exported for the homework games, lane UA, 2026-12: additive; Live behaves identically.)
+export function rngFrom(seed) {
   let s = mix32(Math.trunc(Number(seed) || 1));
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
