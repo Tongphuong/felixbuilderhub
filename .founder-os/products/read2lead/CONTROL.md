@@ -27,7 +27,8 @@
 - Task ID: R2L-OSAD-WAKE ("Wake the Story", the mimic game: 5 grey pictures wake up as the child copies, says with missing words, then tells each one; it replaces station 4 where switched on; a one-week trial on Birds)
 - Status: active
 - Status notes:
-  - 2026-12-11: Phương approved the 9 drawings and 10💎 once per story ("all OK, yes to 10💎, go ahead"). Trial class: he has not named it yet.
+  - 2026-12-11: Phương approved the 9 drawings and 10💎 once per story ("all OK, yes to 10💎, go ahead").
+  - 2026-12-11, Phương: "log this, i'll do it tomorrow". His list: the trial class's and the test-kid class's board addresses; a 10-minute try on one iPhone/iPad and one Android before any class; wake one picture together in Live class; a Zalo message to parents (Elon writes it); the board's 4th dot on day 2; decide on day 7.
   - Other work is PAUSED on his order (2026-12-11 "before we do anything further"): opening more stories.
 - Owner: Elon (spec, pictures, integration, release). Builders: Mark (lane S, server) and Steve (lane U, kid screens). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_OSAD_WAKE.md`; drawings `_ops/outbox/osad-mimic/` (shots/s1..s9.png, mocks/screens.html).
