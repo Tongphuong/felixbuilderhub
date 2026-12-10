@@ -46,6 +46,7 @@ import '../../styles/r2l-fonts.css';
             </div>
             <button id="save-class-name" type="button" class="rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">Lưu tên lớp</button>
             <button id="assign-class-homework" type="button" class="rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">📚 Giao bài tập</button>
+            <a id="osad-board-link" href="/admin/osad-board" class="inline-flex min-h-[44px] items-center rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">📊 Bài về nhà tuần</a>
           </div>
 
           <form id="add-student-form" class="mt-4 flex flex-wrap items-end gap-3">
@@ -495,6 +496,7 @@ import '../../styles/r2l-fonts.css';
       classEmpty.classList.add('hidden');
       classDetail.classList.remove('hidden');
       classNameInput.value = klass.name || 'Felix coaching group';
+      (document.getElementById('osad-board-link') as HTMLAnchorElement).href = '/admin/osad-board?class=' + encodeURIComponent(klass.id);
       renderPresetEditor(klass);
       if (!klass.students?.length) {
         classBoard.innerHTML = '<div class="rounded-lg border border-dashed border-cream-dim/30 p-8 text-center text-cream-muted xl:col-span-2">Lớp này chưa có học sinh. Thêm mã Read2Lead ở trên.</div>';
@@ -689,7 +691,6 @@ import '../../styles/r2l-fonts.css';
         hwTasksState = Array.isArray(hw?.tasks) ? hw.tasks.map(hwCloneTask) : [];
         renderTaskList();
         hwPhotoPrefill(hw?.photo || null, klass.id);
-        void osadInitPicker();
         modal.showModal();
         return;
       }
@@ -823,7 +824,6 @@ import '../../styles/r2l-fonts.css';
     // --- One Story a Day video homework (R2L-XMAS-OSAD) -------------------
     // Titles come from the private catalogue (/api/admin/osad-catalogue); this
     // page never holds story text. Loaded once, on first need.
-    const OSAD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     let osadStories: OsadStory[] | null = null;
     let osadStoriesPromise: Promise<OsadStory[]> | null = null;
 
@@ -842,59 +842,6 @@ import '../../styles/r2l-fonts.css';
       return osadStoriesPromise;
     }
 
-    function osadStatus(text: string) {
-      const el = document.getElementById('homework-osad-status');
-      if (!el) return;
-      el.textContent = text;
-      el.classList.toggle('hidden', !text);
-    }
-
-    function osadFillSelect(select: HTMLSelectElement, options: { value: string; label: string }[], placeholder: string) {
-      select.replaceChildren();
-      const first = document.createElement('option');
-      first.value = '';
-      first.textContent = placeholder;
-      select.appendChild(first);
-      for (const opt of options) {
-        const o = document.createElement('option');
-        o.value = opt.value;
-        o.textContent = opt.label;
-        select.appendChild(o);
-      }
-    }
-
-    // level -> month -> story, each step narrowing the next.
-    function osadRefreshPicker(from: 'level' | 'month' | 'init') {
-      const stories = osadStories || [];
-      const levelSel = document.getElementById('homework-osad-level') as HTMLSelectElement;
-      const monthSel = document.getElementById('homework-osad-month') as HTMLSelectElement;
-      const storySel = document.getElementById('homework-osad-story') as HTMLSelectElement;
-      if (from === 'init') {
-        const levels = [...new Set(stories.map((s) => s.level))].sort((a, b) => a - b);
-        osadFillSelect(levelSel, levels.map((l) => ({ value: String(l), label: `Cấp ${l}` })), 'Cấp độ');
-      }
-      if (from === 'init' || from === 'level') {
-        const level = Number(levelSel.value);
-        const months = [...new Set(stories.filter((s) => s.level === level).map((s) => s.month))]
-          .sort((a, b) => OSAD_MONTHS.indexOf(a) - OSAD_MONTHS.indexOf(b));
-        osadFillSelect(monthSel, months.map((m) => ({ value: m, label: m })), 'Tháng');
-      }
-      const level = Number(levelSel.value);
-      const month = monthSel.value;
-      const list = stories.filter((s) => s.level === level && s.month === month).sort((a, b) => a.num - b.num);
-      osadFillSelect(storySel, list.map((s) => ({ value: s.key, label: `${s.num}. ${s.title}` })), 'Truyện');
-    }
-
-    async function osadInitPicker() {
-      try {
-        osadStatus('Đang tải thư viện truyện...');
-        await loadOsadStories();
-        osadRefreshPicker('init');
-        osadStatus('');
-      } catch (err) {
-        osadStatus('⚠ ' + (err as Error).message);
-      }
-    }
     // Per-class list of the children's submitted recordings, with playback.
     // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
     // Marking screen (Homework v2). Data: GET osad-submissions (rows + mark, assignments, students); save: POST osad-grade.
@@ -1063,24 +1010,6 @@ import '../../styles/r2l-fonts.css';
     $hwm('hwm-save').addEventListener('click', () => void saveMark());
     $hwm('hwm-chips').replaceChildren(...QUICK_NOTES.map((text) => { const b = mkEl('button', 'hwm__chip', text) as HTMLButtonElement; b.type = 'button'; b.onclick = () => { $hwm<HTMLTextAreaElement>('hwm-note').value = text; }; return b; }));
     window.addEventListener('resize', () => { if (!$hwm('hwm').hidden) renderHwm(); });
-    document.getElementById('homework-osad-level')?.addEventListener('change', () => osadRefreshPicker('level'));
-    document.getElementById('homework-osad-month')?.addEventListener('change', () => osadRefreshPicker('month'));
-    document.getElementById('homework-osad-add-btn')?.addEventListener('click', () => {
-      const key = (document.getElementById('homework-osad-story') as HTMLSelectElement).value;
-      if (!key) { osadStatus('Thầy chọn cấp độ, tháng và truyện trước nhé.'); return; }
-      const mode = (document.querySelector('input[name="homework-osad-mode"]:checked') as HTMLInputElement | null)?.value || 'retell';
-      const due = (document.getElementById('homework-osad-due') as HTMLInputElement).value;
-      hwTasksState.push({
-        id: 'ov_' + Math.random().toString(36).slice(2, 12).padEnd(10, '0'),
-        type: 'osad_video',
-        story_key: key,
-        mode,
-        ...(due ? { due_date: due } : {}),
-      });
-      osadStatus('');
-      renderTaskList();
-    });
-
     function hwTaskId() {
       return 't' + Math.random().toString(36).slice(2, 9);
     }
@@ -1424,7 +1353,6 @@ import '../../styles/r2l-fonts.css';
       hwTasksState = [];
       renderTaskList();
       hwPhotoClear();
-      void osadInitPicker();
       modal.showModal();
     });
 
@@ -1491,6 +1419,12 @@ import '../../styles/r2l-fonts.css';
       }
     });
 
-    loadClasses();
+    // Deep link from the weekly board: /admin/classes?class=<id>&mark=1 selects that class and opens the marking screen.
+    const deepLink = new URLSearchParams(location.search);
+    const deepClass = deepLink.get('class') || '';
+    if (deepClass) classState.selectedId = deepClass;
+    loadClasses().then(() => {
+      if (deepClass && deepLink.get('mark') === '1' && currentClass()?.id === deepClass) void loadOsadSubmissions();
+    });
   </script>
 </AdminLayout>

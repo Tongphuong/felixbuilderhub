@@ -7,6 +7,18 @@ export const MIN_QUIZ = 8;
 const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const clone = (x: any) => JSON.parse(JSON.stringify(x));
 
+/** ?story=L1_Feb_05 -> 1 (the level tab to load first); 0 when absent or not an L1_/L2_ key. */
+export function storyLevelFromSearch(search: string) {
+  const m = /^L([12])_/.exec(new URLSearchParams(search).get('story') || '');
+  return m ? Number(m[1]) : 0;
+}
+/** The key from ?story= when it is in the loaded pack list and has a game (a "none" row cannot be opened); '' otherwise. */
+export function storyToOpen(search: string, stories: any[]) {
+  const key = new URLSearchParams(search).get('story') || '';
+  const row = key ? (stories || []).find((x: any) => x.key === key) : null;
+  return row && row.status !== 'none' ? key : '';
+}
+
 export function createAdmin(deps: { fetch: (u: string, i?: any) => Promise<any>; play?: (url: string, s: number, e: number) => void }) {
   const st: any = {
     level: 1, month: '', stories: [], listState: 'loading', sel: '', loadState: 'idle', base: null, draft: null, status: 'none',
@@ -204,5 +216,12 @@ if (typeof document !== 'undefined' && document.getElementById('og-root')) {
   });
   root.addEventListener('change', async e => { const t = e.target as HTMLSelectElement; if (t.id === 'og-month') { await admin.setMonth(t.value); draw(); } });
   draw();
-  void admin.loadList().then(draw);
+  // /admin/osad-games?story=<KEY> (from the class board's "Duyệt câu hỏi →"): open that story as if clicked; unknown or missing key = the normal page.
+  const wantedLvl = storyLevelFromSearch(location.search);
+  if (wantedLvl) admin.st.level = wantedLvl;
+  void admin.loadList().then(async () => {
+    const wanted = storyToOpen(location.search, admin.st.stories);
+    if (wanted) { draw(); await admin.select(wanted); }
+    draw();
+  });
 }
