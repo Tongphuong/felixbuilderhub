@@ -69,6 +69,28 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
     return (e - s) / k;
   }
 
+  // Wake the Story (additive): play a recorded Blob (the child's take, a WAV) through THIS same unlocked context, never a fresh
+  // <audio> element (iOS keeps those locked). Resolves with the seconds it lasts; `done` runs when it ends or cannot play.
+  async function playBlob(blob, done) {
+    stop();
+    try {
+      init();
+      const buffer = await decode(await blob.arrayBuffer());
+      const node = ctx.createBufferSource();
+      node.buffer = buffer;
+      applyMute();
+      node.connect(out);
+      src = node;
+      node.onended = () => { if (src === node) { src = null; if (done) done(); } };
+      node.start(ctx.currentTime + 0.03);
+      return buffer.duration;
+    } catch (e) {
+      src = null;
+      if (done) done();
+      return 0;
+    }
+  }
+
   function beep(f1, f2, dur, type, gain) {
     if (!ctx) return;
     const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
@@ -88,7 +110,7 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   const toot = () => { beep(392, 392, 0.25, 'sawtooth', 0.06); setTimeout(() => beep(330, 330, 0.4, 'sawtooth', 0.06), 300); };
 
   return {
-    init, load, unlock, stop, playSeg, ding, bonk, tada, toot,
+    init, load, unlock, stop, playSeg, playBlob, ding, bonk, tada, toot,
     get playing() { return !!src; },
     get context() { return ctx; },
   };
