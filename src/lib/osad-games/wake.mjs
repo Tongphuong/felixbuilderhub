@@ -1,4 +1,4 @@
-// R2L-OSAD-WAKE lane U: the pure rules of "Wake the Story" (the mimic game). No DOM, no audio, no storage, no Math.random.
+// R2L-OSAD-WAKE lane U: the pure rules of "Wake the Story" (the mimic game). No DOM, no audio, no storage, nothing random.
 // Pictures from the story's sentences, the "words vanish" round, take limits, the "did the child speak" check and the
 // step machine (picture -> round 1 per unit -> round 2 per unit -> round 3 all units -> awake).
 import { buildUnits } from './engine.mjs';
@@ -92,7 +92,7 @@ export function panelCrop({ p, np = 5, w, h, bw = 3, fy = 0, imgW = 1600, imgH =
   const pw = imgW / np, mx = pw * (9 / 320), my = imgH * (12 / 900);
   const iw = w - 2 * bw, ih = h - 2 * bw;
   const s = Math.max(iw / (pw - 2 * mx), ih / (imgH - 2 * my));
-  const cx = pw * p + pw / 2, cy = imgH / 2 + fy * imgH * (880 / 900);
+  const cx = pw * p + pw * (161 / 320), cy = imgH / 2 + fy * imgH * (880 / 900);
   let y = cy * s - ih / 2; y = Math.max(my * s, Math.min(y, (imgH - my) * s - ih));
   return { width: w, height: h, size: `${imgW * s}px ${imgH * s}px`, pos: `${-(cx * s - iw / 2)}px ${-y}px` };
 }
