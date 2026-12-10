@@ -345,6 +345,9 @@ test('V5: a definite finish refusal (or already_submitted) deletes the new objec
     assert.deepEqual(bucket.deletes, [GRANT.upload.video_key]);
   }
   const ambiguous = [
+    accountJson({ code: 'account_host_unavailable' }, 503), // post-commit failure with good receipts
+    accountJson({ ok: false, error: 'account_transaction_unavailable' }, 503),
+    new Response('upstream exploded', { status: 500, headers: receipt() }),
     new Error('network'),
     Response.json(CREATED, { status: 201, headers: receipt({ [ACCOUNT_PLAN_HEADER]: 'd'.repeat(64) }) }),
     Response.json(CREATED, { status: 201 }), // no receipt at all
@@ -354,7 +357,7 @@ test('V5: a definite finish refusal (or already_submitted) deletes the new objec
     const bucket = fakeBucket();
     const { stream } = syntheticBody(MB);
     const response = await run(videoRequest({ body: stream, length: MB }), gatewayEnv(account.namespace, bucket));
-    assert.equal(response.status, 503);
+    assert.ok(response.status >= 500);
     assert.deepEqual(bucket.deletes, [], 'the record may have been committed: keep the object');
     assert.ok(bucket.objects.has(GRANT.upload.video_key));
   }

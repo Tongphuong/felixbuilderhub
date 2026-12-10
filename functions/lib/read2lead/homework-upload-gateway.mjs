@@ -96,7 +96,13 @@ export async function streamHomeworkVideo({ request, url, bucket, callAccount, u
     break;
   }
   const data = await peek(final);
-  if (final.status >= 400 || data?.already_submitted === true) await discard(); // definite refusal: nothing references the object
+  // Delete only when the record is certainly NOT committed. Any other 5xx (e.g. 503 after the handler committed,
+  // from the account host's post-commit work) keeps the object: an orphan is free, a dangling record is lost homework.
+  // 502 storage_error is the handler's own answer from inside the transaction, which never commits a 5xx.
+  const status = final.status;
+  const notCommitted = (status >= 200 && status < 300 && data?.already_submitted === true) ||
+    (status >= 400 && status < 500) || (status === 502 && data?.error === 'storage_error');
+  if (notCommitted) await discard();
   return final;
 }
 
