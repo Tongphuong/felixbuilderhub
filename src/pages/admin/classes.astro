@@ -197,7 +197,7 @@ import '../../styles/r2l-fonts.css';
   <script>
     import { escapeHtml, signed, presetText, bigDiamondConfirmMessage } from '../../lib/admin-shared.mjs';
     import { renderMonster } from '../../lib/monster-avatar';
-    import { getStudentLink, copyText, LINK_TEXT } from '../../lib/student-link.mjs';
+    import { copyStudentLink, LINK_TEXT } from '../../lib/student-link.mjs';
     import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
     import {
       fireRewardCannon,
@@ -675,12 +675,16 @@ import '../../styles/r2l-fonts.css';
         const box = btn.parentElement?.querySelector<HTMLElement>('[data-link-box]');
         const status = box?.querySelector<HTMLElement>('[data-link-status]');
         if (!box || !status || !code) return;
-        box.querySelector('[data-link-manual]')?.remove();
+        // Started inside the tap. null = another copy is running: ignore this tap completely.
+        const copying = copyStudentLink({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob });
+        if (!copying) return;
+        // Only the kid copied last ever shows a message.
+        classBoard.querySelectorAll('[data-link-status]').forEach((el) => { el.textContent = ''; });
+        classBoard.querySelectorAll('[data-link-manual]').forEach((el) => el.remove());
         btn.disabled = true;
         status.textContent = LINK_TEXT.busy();
         try {
-          const linkPromise = getStudentLink({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin });
-          const out = await copyText({ linkPromise, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob });
+          const out = await copying;
           if (out.copied) {
             status.textContent = LINK_TEXT.done(name);
           } else {

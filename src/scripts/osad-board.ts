@@ -6,14 +6,14 @@ import {
   levelOf, slotCount, levelPill, saveLabel, gameStatus, owedBoxLines, OWED_BOX_TAIL, missedRows, missedStories, summaryTiles, markLabel,
   boardState, EMPTY_WEEK_VI, LEGEND, LISTEN_LEGEND, errorVi, keptMessage, MAX_SLOTS,
 } from '../lib/osad-board-view.mjs';
-import { getStudentLink, copyText, LINK_TEXT } from '../lib/student-link.mjs';
+import { copyStudentLink, LINK_TEXT } from '../lib/student-link.mjs';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const GENERIC_ERR = 'Chưa làm được, thầy bấm lại giúp em nhé.';
 const LOST_ERR = 'Mất kết nối, thầy thử lại nhé.';
 
-export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> }) {
+export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> | null }) {
   const api = `/api/admin/classes/${encodeURIComponent(deps.classId)}`;
   const today = () => vnDate(deps.now ? deps.now() : new Date());
   const st: any = {
@@ -115,10 +115,12 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
   async function copyLink(i: number) {
     const row = st.board && st.board.rows && st.board.rows[i];
     if (!row || !deps.copyLink || (st.link && st.link.state === 'busy')) return;
+    const p = deps.copyLink(row.code);   // still inside the tap; null = another copy is running, so this tap changes nothing
+    if (!p) return;
     const mine: any = { i, state: 'busy', name: row.student_name || '', link: '' };
     st.link = mine;
     try {
-      const out = await deps.copyLink(row.code);
+      const out = await p;
       if (st.link !== mine) return;
       mine.state = out.copied ? 'done' : 'manual'; mine.link = out.copied ? '' : out.link;
     } catch { if (st.link === mine) mine.state = 'error'; }
@@ -227,7 +229,7 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
     root.innerHTML = '<p class="status">Thiếu mã lớp. <a href="/admin/classes">← Về trang lớp</a></p>';
   } else {
     const app = createBoard({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), classId,
-      copyLink: (code) => copyText({ linkPromise: getStudentLink({ fetch: (u: string, i?: any) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin }), clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob }) });
+      copyLink: (code) => copyStudentLink({ fetch: (u: string, i?: any) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob }) });
     const draw = () => { const y = window.scrollY; root.innerHTML = app.render(); window.scrollTo(0, y); };
     root.addEventListener('click', async (e) => {
       const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;

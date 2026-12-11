@@ -365,3 +365,18 @@ test('class link: wiring starts the copy before the first redraw; css has the 44
   assert.match(src, /a === 'link'\) \{ const p = app\.copyLink\([^)]*\)[^;]*; draw\(\); await p; \}/);
   assert.match(read('src/styles/osad-board.css'), /\.btn-link\{[^}]*min-height:44px[^}]*white-space:nowrap/);
 });
+
+test('class link: kid A pending, week change, kid B tap is ignored and shows nothing', async () => {
+  let a; const calls = [];
+  let busy = false;
+  const copyLink = (code) => { if (busy) return null; busy = true; calls.push(code); return new Promise((r) => { a = () => { busy = false; r({ copied: true, link: '' }); }; }); };
+  const b = createBoard({ fetch: stub().fetch, classId: 'c1', now: NOW, copyLink });
+  await b.init();
+  const pa = b.copyLink(0);
+  await b.loadBoard('2026-12-07');   // week change clears st.link, losing the page's own busy flag
+  assert.equal(b.st.link, null);
+  await b.copyLink(1);
+  assert.equal(b.st.link, null, 'the ignored tap changed nothing');
+  assert.deepEqual(calls, ['A']);
+  a(); await pa;
+});

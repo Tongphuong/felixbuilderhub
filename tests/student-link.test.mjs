@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newestLinkToken, getStudentLink, copyText, LINK_TEXT } from '../src/lib/student-link.mjs';
+import { newestLinkToken, getStudentLink, copyText, copyStudentLink, LINK_TEXT } from '../src/lib/student-link.mjs';
 
 const T1 = 'a'.repeat(32), T2 = 'b'.repeat(32), T3 = 'c'.repeat(32);
 const res = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -89,4 +89,68 @@ test('Vietnamese strings; empty name reads "học sinh này"', () => {
 
 test('the library has no DOM access', () => {
   assert.ok(!/\b(document|window|navigator|location)\b/.test(readFileSync('src/lib/student-link.mjs', 'utf8').replace(/\/\/.*$/gm, '')));
+});
+
+// ---------- one copy at a time (copyStudentLink) ----------
+const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+function lab() {
+  const gate = {}, calls = [], written = [];
+  const fetch = async (url, init) => {
+    calls.push((init?.method || 'GET') + ' ' + url);
+    const code = decodeURIComponent(url.split('/')[4]);
+    if (gate[code]) await gate[code].promise;
+    if (init?.method === 'POST') return gate[code + ':post'] ? gate[code + ':post']() : res({ ok: true, link: `https://x.test/r2l/start?t=new-${code}` });
+    return res({ ok: true, items: gate[code + ':list'] || [{ token: code === 'A' ? T1 : T2 }] }, gate[code + ':status'] || 200);
+  };
+  const clipboard = { write: async (items) => { const b = await items[0].o['text/plain']; written.push(b.p[0]); }, writeText: async (x) => { written.push(x); } };
+  const go = (code) => copyStudentLink({ fetch, code, origin: 'https://x.test', clipboard, ClipboardItem: CI, Blob: BL });
+  return { gate, calls, written, go, clipboard, fetch };
+}
+
+test('one copy at a time: kid B is ignored while kid A is pending; clipboard holds only A; then B works', async () => {
+  const L = lab(); L.gate.A = defer();
+  const a = L.go('A');
+  await tick();
+  const callsBefore = L.calls.length, writesBefore = L.written.length;
+  assert.equal(L.go('B'), null);
+  await tick();
+  assert.equal(L.calls.length, callsBefore, 'B made no request'); assert.equal(L.written.length, writesBefore);
+  assert.ok(!L.calls.some((c) => /\/B\//.test(c)));
+  L.gate.A.resolve();
+  assert.deepEqual(await a, { copied: true, link: `https://x.test/r2l/start?t=${T1}` });
+  assert.deepEqual(L.written, [`https://x.test/r2l/start?t=${T1}`]);
+  const b = L.go('B');
+  assert.notEqual(b, null);
+  assert.equal((await b).link, `https://x.test/r2l/start?t=${T2}`);
+});
+
+test('one copy at a time: the lock is released after a failed list, a failed POST and a refused copy', async () => {
+  const L = lab();
+  L.gate['F1:status'] = 500;
+  await assert.rejects(L.go('F1'));
+  L.gate['F2:list'] = []; L.gate['F2:post'] = () => res({ ok: false }, 500);
+  await assert.rejects(L.go('F2'));
+  const refuse = { write: async () => { throw new Error('d'); }, writeText: async () => { throw new Error('d'); } };
+  const r = copyStudentLink({ fetch: L.fetch, code: 'A', origin: 'https://x.test', clipboard: refuse, ClipboardItem: CI, Blob: BL });
+  assert.equal((await r).copied, false);
+  const ok = L.go('B');
+  assert.notEqual(ok, null, 'lock is free again');
+  assert.equal((await ok).copied, true);
+});
+
+test('one copy at a time: a double tap on the same kid makes one request and one clipboard write', async () => {
+  const L = lab(); L.gate.A = defer();
+  const a = L.go('A');
+  assert.equal(L.go('A'), null);
+  L.gate.A.resolve(); await a;
+  assert.equal(L.calls.length, 1); assert.equal(L.written.length, 1);
+});
+
+test('both pages call only copyStudentLink, never getStudentLink/copyText directly', () => {
+  for (const f of ['src/pages/admin/classes.astro', 'src/scripts/osad-board.ts']) {
+    const s = readFileSync(f, 'utf8');
+    assert.match(s, /copyStudentLink/);
+    assert.ok(!/\bgetStudentLink\b|\bcopyText\b/.test(s), f);
+  }
 });

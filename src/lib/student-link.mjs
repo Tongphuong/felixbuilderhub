@@ -64,3 +64,17 @@ export async function copyText({ linkPromise, clipboard, ClipboardItem, Blob }) 
     return { copied: false, link };
   }
 }
+
+// One copy at a time, for any kid: a slow copy for kid A must never land after kid B's and leave A on the clipboard.
+let copying = false;
+export function copyStudentLink({ fetch, code, origin, clipboard, ClipboardItem, Blob }) {
+  if (copying) return null;   // ignored tap: no request, no clipboard call
+  copying = true;
+  let p;
+  try {
+    p = copyText({ linkPromise: getStudentLink({ fetch, code, origin }), clipboard, ClipboardItem, Blob });
+  } catch (e) { copying = false; throw e; }
+  const release = () => { copying = false; };
+  p.then(release, release);
+  return p;
+}
