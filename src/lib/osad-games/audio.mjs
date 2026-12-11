@@ -3,7 +3,7 @@
 // Times are seconds on the 100% recording. A player at speed k plays [s/k, e/k] of the matching file.
 
 export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
-  let ctx = null, out = null, buf = { slow: null, fast: null }, src = null, frame = 0, rate = slow;
+  let ctx = null, out = null, buf = { slow: null, fast: null }, src = null, frame = 0, blobTok = 0, rate = slow;
   const requestFrame = raf || (f => (win.requestAnimationFrame ? win.requestAnimationFrame(f) : setTimeout(f, 16)));
   const cancelFrame = caf || (h => (win.cancelAnimationFrame ? win.cancelAnimationFrame(h) : clearTimeout(h)));
 
@@ -44,6 +44,7 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   }
 
   function stop() {
+    blobTok++;
     if (src) { src.onended = null; try { src.stop(); } catch (e) { /* already stopped */ } src = null; }
     cancelFrame(frame);
   }
@@ -69,6 +70,30 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
     return (e - s) / k;
   }
 
+  // Wake the Story (additive): play a recorded Blob (the child's take, a WAV) through THIS same unlocked context, never a fresh
+  // <audio> element (iOS keeps those locked). Resolves with the seconds it lasts; `done` runs when it ends or cannot play.
+  async function playBlob(blob, done) {
+    stop();
+    const tok = blobTok;
+    try {
+      init();
+      const buffer = await decode(await blob.arrayBuffer());
+      if (tok !== blobTok) return 0; // stop() or another play came while this was decoding: it must not start now
+      const node = ctx.createBufferSource();
+      node.buffer = buffer;
+      applyMute();
+      node.connect(out);
+      src = node;
+      node.onended = () => { if (src === node) { src = null; if (done) done(); } };
+      node.start(ctx.currentTime + 0.03);
+      return buffer.duration;
+    } catch (e) {
+      src = null;
+      if (done) done();
+      return 0;
+    }
+  }
+
   function beep(f1, f2, dur, type, gain) {
     if (!ctx) return;
     const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
@@ -88,7 +113,7 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   const toot = () => { beep(392, 392, 0.25, 'sawtooth', 0.06); setTimeout(() => beep(330, 330, 0.4, 'sawtooth', 0.06), 300); };
 
   return {
-    init, load, unlock, stop, playSeg, ding, bonk, tada, toot,
+    init, load, unlock, stop, playSeg, playBlob, ding, bonk, tada, toot,
     get playing() { return !!src; },
     get context() { return ctx; },
   };

@@ -6,7 +6,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/read2lead-homework.css';
 import '../../styles/r2l-season-christmas.css';
 import '../../styles/osad-homework.css';
+import '../../styles/osad-wake.css';
+import { r2lRecorderScriptSrc } from '../../scripts/r2l-recorder-script.mjs';
 const arrow = 'M15 5l-7 7 7 7';
+const recorderSrc = r2lRecorderScriptSrc();
 ---
 <BaseLayout title="Bài tập về nhà | Read2Lead" description="Xem video truyện, quay video của con và nộp bài." robots="noindex, nofollow" childHome>
   <main id="main" class="hw r2l" data-state="loading" aria-busy="true">
@@ -15,6 +18,7 @@ const arrow = 'M15 5l-7 7 7 7';
     <svg class="hw__daysky" aria-hidden="true" viewBox="0 0 390 900" preserveAspectRatio="xMidYMin slice"><rect width="390" height="900" fill="#6CC7F5"></rect><circle cx="320" cy="90" r="34" fill="#FFD95A"></circle><ellipse cx="80" cy="120" rx="46" ry="15" fill="#fff"></ellipse><ellipse cx="310" cy="400" rx="38" ry="12" fill="#fff"></ellipse><path d="M0 700 C 100 660 240 690 390 670 L390 900 L0 900Z" fill="#4FB868"></path></svg>
     <svg class="hw__sky" aria-hidden="true" viewBox="0 0 390 900" preserveAspectRatio="xMidYMin slice"><rect width="390" height="900" fill="#1B3358"></rect><g fill="#FFF8E7"><circle cx="40" cy="60" r="2"></circle><circle cx="120" cy="30" r="1.6"></circle><circle cx="300" cy="50" r="2"></circle><circle cx="360" cy="120" r="1.6"></circle><circle cx="24" cy="200" r="1.8"></circle></g><g fill="#FFFFFF" opacity=".85"><circle cx="70" cy="140" r="3"></circle><circle cx="330" cy="200" r="2.6"></circle><circle cx="200" cy="96" r="2.4"></circle><circle cx="50" cy="320" r="2.8"></circle><circle cx="350" cy="340" r="3"></circle></g><g fill="#FFC83D"><path d="M60 250 l3 7 7 1 -5 5 1.5 7 -6.5 -3.6 -6.5 3.6 1.5 -7 -5 -5 7 -1z"></path><path d="M330 280 l2.4 5.6 5.6.8 -4 4 1.2 5.6 -5.2 -2.9 -5.2 2.9 1.2 -5.6 -4 -4 5.6 -.8z"></path></g><path d="M0 700 C 100 660 240 690 390 670 L390 900 L0 900Z" fill="#EAF4FB"></path></svg>
 
+    <div id="wk-notice" class="wk-noticehost"></div>
     <div class="hw__wrap">
       <div class="hw__top" data-design="hw.header">
         <a id="hw-back" class="hw__back" href="/read2lead"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d={arrow} stroke="#FFF8E7" stroke-width="3" fill="none" stroke-linecap="round"></path></svg><span id="hw-back-text">Trang nhà</span></a>
@@ -97,7 +101,7 @@ const arrow = 'M15 5l-7 7 7 7';
           <div id="hw-camera-empty" class="hw__camempty"><svg aria-hidden="true" width="84" height="84" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="#C9DDEE" stroke="#4F6478" stroke-width="1.4"></circle><path d="M4 21c1-5 4-7 8-7s7 2 8 7" fill="#C9DDEE" stroke="#4F6478" stroke-width="1.4"></path></svg><span>Camera hiện ở đây. Con đứng chỗ sáng, nhìn vào máy nhé.</span></div>
           <span id="hw-rec-badge" class="hw__recbadge" hidden role="status"><i aria-hidden="true"></i><span id="hw-rec-time">0:00</span></span>
         </div>
-        <button id="hw-rec" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w" data-design="hw.primary" type="button"><svg id="hw-rec-icon" aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></circle></svg><span id="hw-rec-label">Bắt đầu quay</span></button>
+<div id="wk-recrow" class="wk-recrow">        <button id="hw-rec" class="r2l-btn r2l-btn-sun r2l-btn-xl r2l-btn-w" data-design="hw.primary" type="button"><svg id="hw-rec-icon" aria-hidden="true" width="30" height="30" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></circle></svg><span id="hw-rec-label">Bắt đầu quay</span></button><button id="wk-next" class="wk-next" type="button" hidden>Tranh tiếp →</button></div>
         <p id="hw-rec-hint" class="hw__hint">Quay khoảng 1 phút là đủ.</p>
         <p id="hw-rec-status" class="hw__alert" role="alert" hidden></p>
         <label id="hw-pick" class="r2l-btn r2l-btn-sm r2l-btn-w hw__pick" data-design="hw.filepick" tabindex="0" role="button"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" stroke="#17324D" stroke-width="2.2" fill="none"></rect><path d="M7 15l3-3 3 3 2-2 3 3" stroke="#17324D" stroke-width="2.2" fill="none" stroke-linejoin="round"></path></svg>Chọn video có sẵn<input id="hw-file" class="hw__file" type="file" accept="video/*" /></label>
@@ -214,6 +218,7 @@ const arrow = 'M15 5l-7 7 7 7';
         <p class="hp-saynote">Trạm này chỉ có sao, không có kim cương.</p>
       </div>
     </section>
+    <section id="wk" class="wk hp" data-recorder-src={recorderSrc} aria-label="Wake the Story" hidden></section>
     <div id="hp-win" class="hp-win" role="dialog" aria-modal="true" aria-labelledby="hp-wtitle" hidden>
       <div id="hp-conf" class="hp-win__conf" aria-hidden="true"></div>
       <div class="hp-card hp-win__card">
