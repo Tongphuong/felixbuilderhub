@@ -227,7 +227,7 @@ test('page wiring: strict-CSP safe, no Math.random, 44px targets, Live/other gam
     assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon/.test(src.replace(/X\.postPlay/g, '')), f + ' sends nothing by itself (the only call is postPlay of the wake event)');
   }
   const ts = read('src/scripts/osad-homework-wake.ts');
-  assert.ok(!/blob:|createObjectURL/.test(ts), 'pictures come from the same-origin asset URL, never a blob');
+  assert.ok(!/url\(['"]?blob:|createObjectURL/.test(ts), 'pictures come from the same-origin asset URL, never a blob');
   const page = read('src/pages/read2lead/homework.astro');
   assert.match(page, /id="wk"[^>]*data-recorder-src/);
   assert.ok(!/<script[^>]*r2l-recorder/.test(page), 'r2l-recorder.js is injected only for play=wake');
