@@ -197,6 +197,7 @@ import '../../styles/r2l-fonts.css';
   <script>
     import { escapeHtml, signed, presetText, bigDiamondConfirmMessage } from '../../lib/admin-shared.mjs';
     import { renderMonster } from '../../lib/monster-avatar';
+    import { getStudentLink, copyText, LINK_TEXT } from '../../lib/student-link.mjs';
     import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
     import {
       fireRewardCannon,
@@ -424,6 +425,8 @@ import '../../styles/r2l-fonts.css';
                 <div>
                   <h3 class="truncate font-display text-3xl font-extrabold text-cream">${escapeHtml(student.student_name || student.code)}</h3>
                   <p class="mt-1 text-sm text-cream-muted">${student.age ? `${escapeHtml(student.age)} tuổi · ` : ''}<span class="font-mono">${escapeHtml(student.code)}</span>${homeworkTag}</p>
+                  <button type="button" data-class-action="copy-link" data-code="${escapeHtml(student.code)}" data-student-name="${String(student.student_name || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" class="mt-2 min-h-[44px] rounded-lg border border-accent/40 px-3 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10 disabled:opacity-60">🔗 Chép link</button>
+                  <div data-link-box class="mt-1 text-xs text-cream-muted"><p role="status" data-link-status></p></div>
                 </div>
                 <button type="button" data-class-action="remove-student" data-code="${escapeHtml(student.code)}" class="rounded border border-red-500/30 px-2 py-1 text-xs text-red-200 transition hover:bg-red-500/10">Gỡ</button>
                 <button type="button" data-class-action="assign-homework" data-code="${escapeHtml(student.code)}" data-student-name="${escapeHtml(student.student_name || student.code)}" class="rounded border border-accent/30 px-2 py-1 text-xs text-accent transition hover:bg-accent/10">📚</button>
@@ -663,6 +666,46 @@ import '../../styles/r2l-fonts.css';
           kind: btn.dataset.kind || 'positive',
           sourceEl: btn,
         });
+        return;
+      }
+      if (action === 'copy-link') {
+        const name = btn.dataset.studentName || '';
+        const box = btn.parentElement?.querySelector<HTMLElement>('[data-link-box]');
+        const status = box?.querySelector<HTMLElement>('[data-link-status]');
+        if (!box || !status || !code) return;
+        box.querySelector('[data-link-manual]')?.remove();
+        btn.disabled = true;
+        status.textContent = LINK_TEXT.busy();
+        try {
+          const linkPromise = getStudentLink({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin });
+          const out = await copyText({ linkPromise, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob });
+          if (out.copied) {
+            status.textContent = LINK_TEXT.done(name);
+          } else {
+            status.textContent = LINK_TEXT.manual(name);
+            const wrap = document.createElement('div');
+            wrap.setAttribute('data-link-manual', '');
+            wrap.className = 'mt-1 flex gap-2';
+            const input = document.createElement('input');
+            input.readOnly = true;
+            input.value = out.link;
+            input.setAttribute('aria-label', 'Link của học sinh');
+            input.className = 'min-h-[44px] min-w-0 flex-1 rounded border border-cream-dim/30 bg-navy-950 px-2 text-cream';
+            input.addEventListener('focus', () => input.select());
+            const hide = document.createElement('button');
+            hide.type = 'button';
+            hide.textContent = LINK_TEXT.hide();
+            hide.className = 'min-h-[44px] rounded border border-cream-dim/30 px-3 text-cream';
+            hide.addEventListener('click', () => { wrap.remove(); status.textContent = ''; });
+            wrap.append(input, hide);
+            box.append(wrap);
+            input.focus();
+          }
+        } catch {
+          status.textContent = LINK_TEXT.error(name);
+        } finally {
+          btn.disabled = false;
+        }
         return;
       }
       if (action === 'assign-homework') {

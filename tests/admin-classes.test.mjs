@@ -181,3 +181,17 @@ test('class APIs manage membership, attendance, and shared Read2Lead rewards', a
   assert.equal(big.body.read2lead_state.diamonds, 100000);
   assert.equal(big.body.applied.diamond_delta, 100000);
 });
+
+test('class link: every normal kid card has a 44px "Chép link" button; the link never sits in the page; messages use textContent', () => {
+  assert.match(adminClassesPage, /data-class-action="copy-link"[^>]*data-student-name=[^>]*min-h-\[44px\][^>]*>🔗 Chép link</);
+  assert.match(adminClassesPage, /<p role="status" data-link-status><\/p>/);
+  assert.match(adminClassesPage, /data-student-name="\$\{String\(student\.student_name \|\| ''\)\.replace\(\/&\/g, '&amp;'\)\.replace\(\/"\/g, '&quot;'\)/);   // escapeHtml is a no-op here: a quote in a name must not break the attribute
+  const handler = adminClassesPage.slice(adminClassesPage.indexOf("action === 'copy-link'"), adminClassesPage.indexOf("action === 'assign-homework'"));
+  assert.ok(handler.length > 200);
+  assert.ok(!/innerHTML/.test(handler), 'no innerHTML in the copy-link branch (escapeHtml on this page is a no-op)');
+  assert.match(handler, /input\.readOnly = true/); assert.match(handler, /input\.value = out\.link/);
+  assert.match(handler, /btn\.disabled = true/); assert.match(handler, /finally \{\s*btn\.disabled = false/);
+  assert.match(adminClassesPage, /from '\.\.\/\.\.\/lib\/student-link\.mjs'/);
+  const missing = adminClassesPage.slice(adminClassesPage.indexOf('if (student.missing)'), adminClassesPage.indexOf('const rewardButtons'));
+  assert.ok(!/copy-link/.test(missing));
+});

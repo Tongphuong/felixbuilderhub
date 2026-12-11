@@ -6,11 +6,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as V from '../src/lib/osad-board-view.mjs';
+import * as SL from '../src/lib/student-link.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const code = ts.transpileModule(read('src/scripts/osad-board.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const mod = { exports: {} };
-vm.runInNewContext(code, { exports: mod.exports, module: mod, require: () => V, String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, Date, Map, encodeURIComponent });
+vm.runInNewContext(code, { exports: mod.exports, module: mod, require: (p) => (/student-link/.test(p) ? SL : V), String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, Date, Map, encodeURIComponent });
 const { createBoard } = mod.exports;
 
 // ---------- pure helpers ----------
@@ -312,4 +313,55 @@ test('hostile input: the assign modal escapes the class name, catalogue titles, 
   assert.match(h2, /Giao bài tuần · Lớp Sao Mai</);
   assert.doesNotMatch(h2, /Lớp Lớp|· Sao Mai</);
   assert.match(h2, /← Lớp Sao Mai/);
+});
+
+// ---------- R2L-CLASS-LINK: "🔗 Chép link" under each kid's name ----------
+test('class link: every row has the button (no access code in the HTML); tap shows busy, then "Đã chép link"', async () => {
+  const b = createBoard({ fetch: stub().fetch, classId: 'c1', now: NOW, copyLink: async () => ({ copied: true, link: 'https://x.test/r2l/start?t=SECRET' }) });
+  await b.init();
+  const h = b.render();
+  assert.equal((h.match(/class="btn-link" data-act="link" data-i="\d"/g) || []).length, 2);
+  assert.match(h, /🔗 Chép link/);
+  assert.ok(!/data-code/.test(h) && !/data-i="\d"[^>]*data-/.test(h), 'the access code is not in the HTML');
+  const p = b.copyLink(1);
+  assert.match(b.render(), /Đang lấy link…/);
+  assert.match(b.render(), /data-i="1" disabled/);
+  await p;
+  const done = b.render();
+  assert.match(done, /Đã chép link của Bo/);
+  assert.ok(!/SECRET/.test(done), 'the link is never on the page when copying worked');
+  b.hideLink(); assert.ok(!/Đã chép link/.test(b.render()));
+});
+
+test('class link: refused copy shows the link in a readonly box with "Ẩn"; failure says so; week change / reload / assign clear it', async () => {
+  let mode = 'manual';
+  const mk = () => createBoard({ fetch: stub().fetch, classId: 'c1', now: NOW, copyLink: async (c) => { if (mode === 'fail') throw new Error('x'); return { copied: false, link: `https://x.test/r2l/start?t=${c}` }; } });
+  const b = mk(); await b.init();
+  await b.copyLink(0);
+  let h = b.render();
+  assert.match(h, /Máy không tự chép được\. Thầy chép tay link của Na nhé:/);
+  assert.match(h, /<input class="linkin" readonly value="https:\/\/x\.test\/r2l\/start\?t=A"/);
+  assert.match(h, /data-act="linkhide">Ẩn</);
+  await b.loadBoard('2026-12-07'); assert.ok(!/linkin/.test(b.render()));
+  await b.copyLink(0); await b.openAssign(); assert.equal(b.st.link, null);
+  mode = 'fail';
+  await b.copyLink(0);
+  h = b.render();
+  assert.match(h, /Chưa lấy được link của Na\. Thầy thử lại nhé\./);
+  assert.ok(!/data-i="0" disabled/.test(h), 'the button works again');
+});
+
+test('class link: a hostile kid name is plain text in the message', async () => {
+  const board = boardReply({ rows: [{ code: 'A', student_name: HOSTILE, stories: {}, listens: 1, owed: [] }] });
+  const b = createBoard({ fetch: stub({ board }).fetch, classId: 'c1', now: NOW, copyLink: async () => ({ copied: true, link: '' }) });
+  await b.init(); await b.copyLink(0);
+  const h = b.render();
+  noLive(h, 'link message');
+  assert.match(h, /Đã chép link của &lt;img/);
+});
+
+test('class link: wiring starts the copy before the first redraw; css has the 44px button', () => {
+  const src = read('src/scripts/osad-board.ts');
+  assert.match(src, /a === 'link'\) \{ const p = app\.copyLink\([^)]*\)[^;]*; draw\(\); await p; \}/);
+  assert.match(read('src/styles/osad-board.css'), /\.btn-link\{[^}]*min-height:44px[^}]*white-space:nowrap/);
 });

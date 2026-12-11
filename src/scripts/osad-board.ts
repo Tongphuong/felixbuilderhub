@@ -6,17 +6,19 @@ import {
   levelOf, slotCount, levelPill, saveLabel, gameStatus, owedBoxLines, OWED_BOX_TAIL, missedRows, missedStories, summaryTiles, markLabel,
   boardState, EMPTY_WEEK_VI, LEGEND, LISTEN_LEGEND, errorVi, keptMessage, MAX_SLOTS,
 } from '../lib/osad-board-view.mjs';
+import { getStudentLink, copyText, LINK_TEXT } from '../lib/student-link.mjs';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const GENERIC_ERR = 'Chưa làm được, thầy bấm lại giúp em nhé.';
 const LOST_ERR = 'Mất kết nối, thầy thử lại nhé.';
 
-export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date }) {
+export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> }) {
   const api = `/api/admin/classes/${encodeURIComponent(deps.classId)}`;
   const today = () => vnDate(deps.now ? deps.now() : new Date());
   const st: any = {
     className: '', loadState: 'loading', board: null, week: '', error: '',
+    link: null as any,
     m: { open: false, loadState: 'idle', week: '', slots: [{ key: '', mode: 'retell' }, { key: '', mode: 'retell' }], catalogue: [], games: [], saving: false, error: '', notice: '' },
   };
 
@@ -33,7 +35,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
     } catch { /* the header falls back to "Lớp" */ }
   }
   async function loadBoard(week?: string) {
-    st.loadState = 'loading'; st.error = '';
+    st.loadState = 'loading'; st.error = ''; st.link = null;
     try {
       const { r, d } = await getJson(`${api}/osad-board${week ? `?week=${encodeURIComponent(week)}` : ''}`);
       if (!r.ok || !d.ok) { st.loadState = 'error'; st.error = errorVi(d, r.status); return; }
@@ -53,6 +55,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
   }
   async function openAssign() {
     const mm = m();
+    st.link = null;
     Object.assign(mm, { open: true, loadState: 'loading', error: '', notice: '', saving: false });
     try {
       const [wk, cat, games] = await Promise.all([
@@ -107,7 +110,28 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
     } catch { mm.saving = false; mm.error = LOST_ERR; return false; }
   }
 
+  // ---------- copy a kid's link ----------
+  // The caller starts this from inside the tap: deps.copyLink is called before the first await (Safari only copies there).
+  async function copyLink(i: number) {
+    const row = st.board && st.board.rows && st.board.rows[i];
+    if (!row || !deps.copyLink || (st.link && st.link.state === 'busy')) return;
+    const mine: any = { i, state: 'busy', name: row.student_name || '', link: '' };
+    st.link = mine;
+    try {
+      const out = await deps.copyLink(row.code);
+      if (st.link !== mine) return;
+      mine.state = out.copied ? 'done' : 'manual'; mine.link = out.copied ? '' : out.link;
+    } catch { if (st.link === mine) mine.state = 'error'; }
+  }
+  const hideLink = () => { st.link = null; };
+
   // ---------- rendering ----------
+  function linkHtml(i: number) {
+    const l = st.link && st.link.i === i ? st.link : null;
+    const msg = !l ? '' : l.state === 'busy' ? LINK_TEXT.busy() : l.state === 'done' ? LINK_TEXT.done(l.name) : l.state === 'error' ? LINK_TEXT.error(l.name) : LINK_TEXT.manual(l.name);
+    const box = l && l.state === 'manual' ? `<div class="linkbox"><input class="linkin" readonly value="${esc(l.link)}" aria-label="Link của học sinh"><button class="btn-link" data-act="linkhide">${LINK_TEXT.hide()}</button></div>` : '';
+    return `<div><button class="btn-link" data-act="link" data-i="${i}"${l && l.state === 'busy' ? ' disabled' : ''}>${LINK_TEXT.button()}</button></div><p class="linkmsg" role="status">${esc(msg)}</p>${box}`;
+  }
   const dots = (cell: any) => stationDots(cell).map((d) => `<span class="dt ${d.cls}" title="${esc(d.label)}" role="img" aria-label="${esc(d.label)}"></span>`).join('');
   function videoHtml(v: any) {
     const c = videoCell(v);
@@ -119,13 +143,13 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
     const stories = b.stories;
     const head1 = stories.map((s: any, i: number) => `<th class="st2${i ? ' sep' : ''}" colspan="2" lang="en">${esc(s.title)}</th>`).join('');
     const head2 = stories.map((_: any, i: number) => `<th class="nums${i ? ' sep' : ''}"><span>1</span><span>2</span><span>3</span><span>4</span></th><th>🎬 Video</th>`).join('');
-    const rows = b.rows.map((r: any) => {
+    const rows = b.rows.map((r: any, ri: number) => {
       const cells = stories.map((s: any, i: number) => {
         const c = (r.stories || {})[s.task_id] || {};
         return `<td class="gs${i ? ' sep' : ''}">${dots(c)}</td><td>${videoHtml(c.video)}</td>`;
       }).join('');
       const owed = (r.owed || []).map((o: any) => `<span class="pill pill-red" lang="en">${esc(o.title || o.story_key)}</span>`).join(' ');
-      return `<tr><td class="nm">${esc(r.student_name)}</td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
+      return `<tr><td class="nm">${esc(r.student_name)}${linkHtml(ri)}</td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
     }).join('');
     const legend = LEGEND.map((l) => `<span><span class="dt ${l.cls}"></span> ${esc(l.text)}</span>`).join('') + `<span>${esc(LISTEN_LEGEND)}</span>`;
     return `<div class="card card-w tablecard"><div class="scrollx"><table><tr><th></th>${head1}<th class="sep"></th><th></th></tr>
@@ -192,7 +216,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
       ${boardHtml()}</div>${modalHtml()}`;
   }
 
-  return { st, init, loadBoard, openAssign, closeAssign, pickWeek, setStory, setMode, save, chosen, render, weekEnd, mondayOf, weekInRange, today };
+  return { st, init, loadBoard, openAssign, closeAssign, pickWeek, setStory, setMode, save, chosen, render, copyLink, hideLink, weekEnd, mondayOf, weekInRange, today };
 }
 
 // ---------- browser bootstrap (skipped under node tests) ----------
@@ -202,13 +226,16 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
   if (!classId) {
     root.innerHTML = '<p class="status">Thiếu mã lớp. <a href="/admin/classes">← Về trang lớp</a></p>';
   } else {
-    const app = createBoard({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), classId });
+    const app = createBoard({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), classId,
+      copyLink: (code) => copyText({ linkPromise: getStudentLink({ fetch: (u: string, i?: any) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin }), clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob }) });
     const draw = () => { const y = window.scrollY; root.innerHTML = app.render(); window.scrollTo(0, y); };
     root.addEventListener('click', async (e) => {
       const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!t) return;
       const a = t.dataset.act;
       if (a === 'assign') { const p = app.openAssign(); draw(); await p; }
+      else if (a === 'link') { const p = app.copyLink(+(t.dataset.i as string)); draw(); await p; }
+      else if (a === 'linkhide') app.hideLink();
       else if (a === 'close') app.closeAssign();
       else if (a === 'mode') app.setMode(+(t.dataset.i as string), t.dataset.v as string);
       else if (a === 'save') { const p = app.save(); draw(); await p; }
@@ -216,6 +243,7 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
       else return;
       draw();
     });
+    root.addEventListener('focusin', (e) => { const t = e.target as HTMLInputElement; if (t && t.classList && t.classList.contains('linkin')) t.select(); });
     root.addEventListener('change', async (e) => {
       const t = e.target as HTMLSelectElement;
       if (t.id === 'ob-board-week') { const p = app.loadBoard(t.value); draw(); await p; }
