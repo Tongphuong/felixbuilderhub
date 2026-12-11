@@ -425,11 +425,13 @@ import '../../styles/r2l-fonts.css';
                 <div>
                   <h3 class="truncate font-display text-3xl font-extrabold text-cream">${escapeHtml(student.student_name || student.code)}</h3>
                   <p class="mt-1 text-sm text-cream-muted">${student.age ? `${escapeHtml(student.age)} tuổi · ` : ''}<span class="font-mono">${escapeHtml(student.code)}</span>${homeworkTag}</p>
-                  <button type="button" data-class-action="copy-link" data-code="${escapeHtml(student.code)}" data-student-name="${String(student.student_name || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" class="mt-2 min-h-[44px] rounded-lg border border-accent/40 px-3 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10 disabled:opacity-60">🔗 Chép link</button>
-                  <div data-link-box class="mt-1 text-xs text-cream-muted"><p role="status" data-link-status></p></div>
                 </div>
                 <button type="button" data-class-action="remove-student" data-code="${escapeHtml(student.code)}" class="rounded border border-red-500/30 px-2 py-1 text-xs text-red-200 transition hover:bg-red-500/10">Gỡ</button>
                 <button type="button" data-class-action="assign-homework" data-code="${escapeHtml(student.code)}" data-student-name="${escapeHtml(student.student_name || student.code)}" class="rounded border border-accent/30 px-2 py-1 text-xs text-accent transition hover:bg-accent/10">📚</button>
+              </div>
+              <div class="mt-2">
+                <button type="button" data-class-action="copy-link" data-code="${escapeHtml(student.code)}" data-student-name="${String(student.student_name || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" class="min-h-[44px] rounded-lg border border-accent/40 px-3 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10 disabled:opacity-60">🔗 Chép link</button>
+                <div data-link-box class="mt-1 text-xs text-cream-muted"><p role="status" data-link-status></p></div>
               </div>
               <div class="mt-4 grid grid-cols-2 gap-2 text-sm">
                 <div class="rounded-lg border border-gold/25 bg-gold/10 p-3 text-gold-light"><span class="block text-xs text-gold-light/70">🪙 Xu</span><strong class="text-xl">${Number(state.coins || 0)}</strong></div>
