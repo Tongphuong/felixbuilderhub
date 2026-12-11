@@ -28,6 +28,8 @@
 - Status: active
 - Status notes:
   - 2026-12-11, Phương: "i'm tired of finding names and generate link everytime i need to send the link, can we add the link to the class monitor as well?" Plan given in chat (both pages, reuse the newest working link, link hidden on screen, build → check → live site); he answered "go ahead". That covers the live release of this button only.
+  - **2026-12-11: LIVE.** Pages = main 139a2d9 (no Worker release; Worker stays 593a3415). Rollback = Pages 8199533. Buffet round 1 caught a wrong-kid copy (fast taps on two kids); fixed with one shared lock on both pages; round 2 approve. npm test 4620/4616/0 fail.
+  - Small follow-ups: `escapeHtml` in `src/lib/admin-shared.mjs` does nothing (sign-up names are letters and spaces only, so kids can't reach it); a request that never answers keeps the copy lock until a reload.
 - Owner: Elon (plan, integration, release). Builder: Steve. Reviewer: Buffet.
 - Source: his message and the plan in chat, 2026-12-11. No new design: existing button styles of each page.
 - Lane: Steve, worktree `.claude/worktrees/steve-class-link`, branch claude-bg/steve-class-link.
@@ -53,9 +55,9 @@
 - Runtime bindings/secrets: none new (existing admin password; existing links endpoint).
 - State inventory: {has a working link / only expired / none} × {copy allowed / refused} × {list loads / fails} × {tap / double tap} × {normal name / special characters / no name} × class page and homework board × 390, 1280.
 - Operational reality: admin pages are served by Pages, so the release is a push to main (no Worker release). Rollback = Pages 8199533.
-- Design self-verification: pending.
-- Founder handoff: pending.
-- Verified commit: pending.
+- Design self-verification: built pages in real Chrome with made-up kids at 390 and 1280 (class page, homework board, refused-copy box): buttons 44px, "Gỡ"/"📚" don't move, the board no longer overflows sideways on a phone. Live: the 4 changed files answer 200 and both admin pages still ask for the password.
+- Founder handoff: told in chat 2026-12-11 that it is live, where the button is, and to try it once.
+- Verified commit: 139a2d9 (live Pages).
 - Founder-operated surface check: pending (Phương copies one kid's link and opens it).
 
 ## Previous task — R2L-OSAD-WAKE (released 2026-12-11, switch on for one test class; founder phone test still open)
