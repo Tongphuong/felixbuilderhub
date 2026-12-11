@@ -24,6 +24,42 @@
 
 ## Current task
 
+- Task ID: R2L-CLASS-LINK (a "🔗 Chép link" button beside each kid's name on the class page and the homework board: it copies the kid's personal link, so Phương stops searching for names and generating links)
+- Status: active
+- Status notes:
+  - 2026-12-11, Phương: "i'm tired of finding names and generate link everytime i need to send the link, can we add the link to the class monitor as well?" Plan given in chat (both pages, reuse the newest working link, link hidden on screen, build → check → live site); he answered "go ahead". That covers the live release of this button only.
+- Owner: Elon (plan, integration, release). Builder: Steve. Reviewer: Buffet.
+- Source: his message and the plan in chat, 2026-12-11. No new design: existing button styles of each page.
+- Lane: Steve, worktree `.claude/worktrees/steve-class-link`, branch claude-bg/steve-class-link.
+- Starting commit: local main (c6bec76 + this CONTROL commit); live Pages = 8199533.
+- Files owned: `src/lib/student-link.mjs` (new), `src/pages/admin/classes.astro`, `src/scripts/osad-board.ts`, `src/styles/osad-board.css`, `tests/student-link.test.mjs` (new), `tests/osad-board-ui.test.mjs`, `tests/admin-classes.test.mjs`. No server file.
+- Acceptance criteria:
+  - C1: every kid card on /admin/classes shows "🔗 Chép link" by the name, at least 44px tall; the link itself is not on the page.
+  - C2: every kid row on /admin/osad-board shows the same button.
+  - C3: a tap reuses the kid's newest unexpired link; a new one is made only when the list loaded fine and has none. A failed list never makes a link. A double tap never makes two.
+  - C4: the copied text is exactly the kid's link, and the page says "Đã chép link của {name}".
+  - C5: if the browser refuses to copy, the link shows in a box to copy by hand, with "Ẩn" to hide it.
+  - C6: a load failure says so in Vietnamese and the button works again.
+  - C7: a kid's name with special characters shows as plain text.
+  - C8: nothing else on the two pages changes; both look right at 390 and 1280.
+- Stop condition: committed branch + targeted tests green + screenshots, then a report. No push, merge or deploy by the worker. Stop and ask if a server file would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: USD 0 new.
+- Reuse survey:
+  - clipboard.js (open-source copy library): rejected. The browser's own clipboard does the same with no new package.
+  - Dub / Bitly (short-link services): rejected. A kid's sign-in link would go through a third party.
+  - Verdict: reuse our existing links endpoint and the browser clipboard.
+- Tradeoff watch:
+  - SIGNAL: the button copies a dead link, or makes a new link on every tap. QUERY: after release, Phương pastes one kid's link and opens it; tap twice and compare the two links. THRESHOLD: any dead link or two different links in a row → fix before he uses it with parents.
+- Runtime bindings/secrets: none new (existing admin password; existing links endpoint).
+- State inventory: {has a working link / only expired / none} × {copy allowed / refused} × {list loads / fails} × {tap / double tap} × {normal name / special characters / no name} × class page and homework board × 390, 1280.
+- Operational reality: admin pages are served by Pages, so the release is a push to main (no Worker release). Rollback = Pages 8199533.
+- Design self-verification: pending.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending (Phương copies one kid's link and opens it).
+
+## Previous task — R2L-OSAD-WAKE (released 2026-12-11, switch on for one test class; founder phone test still open)
+
 - Task ID: R2L-OSAD-WAKE ("Wake the Story", the mimic game: 5 grey pictures wake up as the child copies, says with missing words, then tells each one; it replaces station 4 where switched on; a one-week trial on Birds)
 - Status: active
 - Status notes:
