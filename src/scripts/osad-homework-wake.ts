@@ -49,7 +49,7 @@ export const viewScale = () => Math.max(0.45, Math.min(1, window.innerHeight / R
 
 // ---------- state ----------
 
-let W: any = null, wired = false, capture: any = null, size: PicSize = { w: 1600, h: 900 }, ringTimer = 0, tickTimer = 0;
+let W: any = null, wired = false, capture: any = null, size: PicSize = { w: 1600, h: 900 }, ringTimer = 0, tickTimer = 0, watchTimer = 0;
 const root = () => $('wk');
 const reduced = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pathUrl = () => X.pageUrl({ task: X.taskId });
@@ -84,7 +84,13 @@ function wire() {
     const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
     if (b && !(b as HTMLButtonElement).disabled) void act(b.dataset.act || '', b);
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.stop(); W && (W.playing = null); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { audio.stop(); if (W) { W.playing = null; if (W.screen === 'compare' && !root().hidden) render(); } return; }
+    // back on the page while the book was talking (round 1): the callback is gone, so that step starts again
+    if (W && !root().hidden && W.screen === 'listen' && !W.take && !W.starting) {
+      void audio.unlock().catch(() => {}).then(() => { if (!document.hidden && W && W.screen === 'listen' && !W.take && !W.starting) step(); });
+    }
+  });
   window.addEventListener('resize', () => { if (W && !root().hidden && W.screen !== 'rec') render(); });
 }
 
@@ -190,7 +196,7 @@ function render() {
       <div class="wk-center"><div class="wk-pn wk-pn--big" role="img" aria-label="Tranh ${p + 1} đã thức dậy" style="width:${c.width}px;height:${c.height}px;background-image:url('${X.assetUrl(X.taskId, 'pic.jpg')}');background-size:${c.size};background-position:${c.pos}"></div></div>
       <h1 class="wk-d wk-h1 wk-c" lang="en" style="margin-top:26px;font-size:40px">Wide awake!</h1>
       <p class="wk-p0 wk-c" style="font-size:19px;margin-top:2px">Tranh ${p + 1} đã thức dậy nhờ giọng của con!</p>
-      <div style="margin-top:16px">${strip(104, { even: true })}</div><div class="wk-grow"></div>
+      <div style="margin-top:16px">${strip(104, { even: true, ticks: true })}</div><div class="wk-grow"></div>
       <button class="wk-btn wk-btn--sun wk-btn--w" type="button" data-act="${nextP < 0 ? 'toall' : 'nextpic'}">${nextP < 0 ? 'Xem cả truyện →' : `Đánh thức tranh ${nextP + 1} →`}</button>`, 'wk-sky');
     return;
   }
@@ -198,27 +204,38 @@ function render() {
     const gem = W.awarded > 0 ? `<div class="wk-gem" role="status">${GEM}<span class="wk-d">+${W.awarded} kim cương!</span></div>` : '';
     const again = sayAgainLine(W.pics, v.awake, v.voiced), unv = W.m.unvoiced();
     const save = W.pending.length ? `<div class="wk-save" role="status"><span>${W.saving ? 'Đang lưu…' : 'Chưa lưu được. Con bấm “Lưu lại” nhé.'}</span>${W.saving ? '' : '<button class="wk-btn wk-btn--sm" type="button" data-act="save">Lưu lại</button>'}</div>` : '';
-    set(`${reduced() ? '' : confetti(3)}<div style="height:${Math.round(70 * viewScale())}px"></div>
-      <h1 class="wk-d wk-h1 wk-c" lang="en" style="font-size:38px;margin:0 0 14px">The story is awake!</h1>${strip(250, { even: true })}${gem}
+    set(`${reduced() ? '' : confetti(3, [[7, 4], [51, 2], [86, 6]])}<div style="height:${Math.round(70 * viewScale())}px"></div>
+      <h1 class="wk-d wk-h1 wk-c" lang="en" style="font-size:38px;margin:0 0 14px">The story is awake!</h1>${strip(250, { even: true, ticks: true })}${gem}
       <div class="wk-card wk-done"><p class="wk-d" style="margin:0;font-size:25px">Con thuộc truyện rồi đó!</p><p class="wk-p0" style="margin-top:6px;font-size:17px">Con đã nói mỗi câu 3 lần. Giờ con kể cả truyện cho thầy Felix nghe nhé. Vẫn có tranh giúp con!</p>${again ? `<p class="wk-p0 wk-again" role="status">${esc(again)}</p><button class="wk-btn wk-btn--sm wk-btn--w" type="button" data-act="redo" data-p="${unv[0]}">Nói lại tranh ${unv[0] + 1}</button>` : ''}</div>${save}
       <div class="wk-grow"></div><a class="wk-btn wk-btn--sun wk-btn--xl wk-btn--w" href="${esc(X.pageUrl({ task: X.taskId, film: '1', from: 'wake' }))}" data-act="film">🎬 Quay video</a>
       <a class="wk-btn wk-btn--sm wk-btn--w" style="margin-top:14px;min-height:52px" href="${esc(pathUrl())}">Để lát nữa</a>`, 'wk-sky');
     return;
   }
 }
-const confetti = (n: number) => ['#FFC83D', '#FF7A3D', '#237A41', '#FF4D6D', '#3CC8F0', '#FF4D6D'].slice(0, n).map((c, i) => `<span class="wk-conf" aria-hidden="true" style="left:${[8, 84, 13, 85, 76, 7][i]}%;top:${[10, 14, 38, 42, 7, 25][i]}%;background:${c}"></span>`).join('');
+// spots = [left%, top%] pairs; s7 keeps all of them above the title so nothing sits on text
+const confetti = (n: number, spots?: number[][]) => ['#FFC83D', '#FF7A3D', '#237A41', '#FF4D6D', '#3CC8F0', '#FF4D6D'].slice(0, n).map((c, i) => {
+  const [l, t] = spots ? spots[i] : [[8, 84, 13, 85, 76, 7][i], [10, 14, 38, 42, 7, 25][i]];
+  return `<span class="wk-conf" aria-hidden="true" style="left:${l}%;top:${t}%;background:${c}"></span>`;
+}).join('');
 
-function show(screen: string) { W.screen = screen; render(); window.scrollTo(0, 0); }
-function stopTimers() { clearInterval(ringTimer); ringTimer = 0; clearTimeout(tickTimer); tickTimer = 0; }
+function show(screen: string) { W.screen = screen; W.lock = false; render(); window.scrollTo(0, 0); }
+function stopTimers() { clearInterval(ringTimer); ringTimer = 0; clearTimeout(tickTimer); tickTimer = 0; clearTimeout(watchTimer); watchTimer = 0; }
 
 // ---------- the flow ----------
 
+const ONCE = new Set(['go', 'again', 'same', 'skip', 'nextpic', 'toall', 'redo', 'retry']);
 async function act(name: string, b: HTMLElement) {
+  // one tap = one step: a second fast tap on the same screen is ignored (the lock opens when the next screen shows)
+  if (ONCE.has(name)) { if (W.lock) return; W.lock = true; }
   // the microphone permission is asked INSIDE this tap (iOS), at the same time as the audio is unlocked
   const mic = name === 'go' ? openMic() : null;
   try { await audio.unlock(); } catch { /* a silent room */ }
   if (name === 'go') { W.t0 = Date.now(); await mic; return step(); }
-  if (name === 'stoptake') { if (W.take) void W.take.stop('tap'); return; }
+  if (name === 'stoptake') {
+    if (W.take) void W.take.stop('tap');
+    else if (W.screen === 'listen' && !W.starting && !document.hidden) { stopPlay(); stopTimers(); void startTake(); }
+    return;
+  }
   if (name === 'mic') return startTake();
   if (name === 'listenbook') return void playBook(() => {});
   if (name === 'hint') { W.hint = !W.hint; return render(); }
@@ -231,7 +248,7 @@ async function act(name: string, b: HTMLElement) {
   if (name === 'nextpic') return step();
   if (name === 'toall') return show('all');
   if (name === 'save') return void flush();
-  if (name === 'redo') { const p = Number(b.dataset.p); if (W.m.redo(p)) { W.t0 = Date.now(); return step(); } }
+  if (name === 'redo') { const p = Number(b.dataset.p); if (W.m.redo(p)) { W.t0 = Date.now(); return step(); } W.lock = false; }
 }
 
 // The one permission prompt of the visit happens here, inside the tap on "Bắt đầu". A refusal is not the end: s9 with a skip.
@@ -262,12 +279,25 @@ function step() {
     if (W.micIssue) { W.msg = MSG_SILENT; W.m.forceSkip(true); return show('cant'); }
     show('listen');
     W.playing = 'book';
-    return playBook(() => { W.playing = null; audio.ding(0); void startTake(); });
+    const onEnd = () => { clearTimeout(watchTimer); watchTimer = 0; W.playing = null; if (document.hidden) return; audio.ding(0); void startTake(); };
+    const g = W.gen + 1;
+    // watchdog: if the audio never ends (interrupted context), move on after the expected seconds + 2
+    watchTimer = window.setTimeout(() => {
+      watchTimer = 0;
+      if (!W || W.screen !== 'listen' || W.gen !== g || document.hidden) return;
+      stopPlay(); onEnd();
+    }, (W.m.bookSeconds() / 0.85 + 2) * 1000);
+    return playBook(onEnd);
   }
   show('ready');
 }
 
 async function startTake() {
+  if (W.starting || W.take) return; // a second tap while the first is still opening the microphone
+  W.starting = true;
+  try { await startTake1(); } finally { W.starting = false; }
+}
+async function startTake1() {
   stopPlay();
   const v = W.m.view(), r = v.round;
   if (W.micIssue) { W.m.forceSkip(true); return show('cant'); }
@@ -275,14 +305,16 @@ async function startTake() {
   let handle: any;
   try { handle = await capture.start({ limitMs: limit }); }
   catch (e) {
-    const k = micErrorKind(e); W.micIssue = k === 'failed' ? 'no_mic' : k; W.m.forceSkip(true);
+    const k = micErrorKind(e); if (k === 'busy') return; // never a lasting problem
+    W.micIssue = k === 'failed' ? 'no_mic' : k; W.m.forceSkip(true);
     return show('cant');
   }
-  show('rec'); W.take = handle; W.ringEnd = performance.now() + limit; W.ringLen = limit;
+  W.take = handle; show('rec'); W.ringEnd = performance.now() + limit; W.ringLen = limit;
   ringTimer = window.setInterval(() => {
     const f = document.getElementById('wk-ringfill'), left = Math.max(0, W.ringEnd - performance.now());
     if (f) f.setAttribute('stroke-dasharray', `${Math.round(377 * left / W.ringLen)} 377`);
   }, 100);
+  W.starting = false; // the take runs: a tap now means "stop"
   const res = await handle.done;
   clearInterval(ringTimer); ringTimer = 0; W.take = null;
   if (!W.m || W.screen !== 'rec') return;
@@ -295,8 +327,9 @@ async function startTake() {
 
 // compare: the book, then (once) the child. All through the shared, already-unlocked audio context.
 async function compareBook(thenMe: boolean) {
-  stopPlay(); const gen = W.gen; W.playing = 'book'; render();
-  playBook(() => { if (gen !== W.gen) return; W.playing = null; if (thenMe) void playMe(); else render(); });
+  stopPlay(); W.playing = 'book'; render();
+  // playBook() starts a new generation and only calls back while it is still the current one
+  playBook(() => { W.playing = null; if (thenMe) void playMe(); else render(); });
 }
 async function playMe() {
   if (!W.blob) return;

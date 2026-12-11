@@ -61,8 +61,13 @@ export function createWakeCapture({ win = globalThis, scriptSrc = '', now = () =
   }
 
   // One take. Returns { done: Promise<{blob, voicedMs, available, reason}>, stop(reason) }. Rejects (before returning) on mic errors.
-  async function start({ limitMs = 10000, onLevel = () => {} } = {}) {
-    if (take) throw Object.assign(new Error('busy'), { kind: 'busy' });
+  let starting = false;
+  async function start(o = {}) {
+    if (take || starting) throw Object.assign(new Error('busy'), { kind: 'busy' }); // synchronous: two taps cannot both pass
+    starting = true;
+    try { return await startOne(o); } finally { starting = false; }
+  }
+  async function startOne({ limitMs = 10000, onLevel = () => {} } = {}) {
     await open();
     const R = await recorder(), token = ++gen;
     stream.getTracks().forEach(t => { t.enabled = true; });

@@ -218,6 +218,47 @@ test('audio.playBlob decodes the take and plays it through the shared context (L
   let done = 0; assert.equal(await bad.playBlob(new Blob([1]), () => done++), 0); assert.equal(done, 1, 'a failed decode never strands the child');
 });
 
+test('B2 capture: two taps racing through start() - the second is refused at once, one recorder, one take', async () => {
+  const { win } = fakeWin();
+  let made = 0; const mk = win.R2LRecorder.createRecorder;
+  win.R2LRecorder.createRecorder = (...a) => { made++; return mk(...a); };
+  const cap = createWakeCapture({ win });
+  const a = cap.start({ limitMs: 5000 }), b = cap.start({ limitMs: 5000 });
+  await assert.rejects(b, e => e.kind === 'busy' && micErrorKind(e) === 'busy');
+  const h = await a; assert.equal(made, 1, 'the second tap never reaches the recorder');
+  await assert.rejects(cap.start({ limitMs: 5000 }), e => e.kind === 'busy', 'still busy while the take runs');
+  await h.stop('tap'); await h.done;
+  const again = await cap.start({ limitMs: 5000 }); await again.stop('tap'); await again.done; // and free again afterwards
+});
+
+test('B4 audio.playBlob: a stop() (or a newer play) while the take is still decoding means it never starts', async () => {
+  let started = 0; const pend = [];
+  class Ctx {
+    constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    decodeAudioData(ab, ok) { pend.push(() => ok({ duration: 1 })); }
+    createBufferSource() { return { connect() {}, start() { started++; }, stop() {} }; }
+  }
+  const audio = createAudio({ win: { AudioContext: Ctx } });
+  audio.init();
+  const p1 = audio.playBlob(new Blob([new Uint8Array(10)]), () => {});
+  await new Promise(r => setTimeout(r, 5)); audio.stop(); pend.shift()();
+  assert.equal(await p1, 0); assert.equal(started, 0, 'stopped while decoding: silent');
+  const p2 = audio.playBlob(new Blob([new Uint8Array(10)]), () => {});
+  await new Promise(r => setTimeout(r, 5));
+  const p3 = audio.playBlob(new Blob([new Uint8Array(10)]), () => {});
+  await new Promise(r => setTimeout(r, 5)); pend.shift()(); pend.shift()();
+  assert.equal(await p2, 0); assert.equal(await p3, 1); assert.equal(started, 1, 'only the newest play starts');
+});
+
+test('B1/B3 page wiring: compare does not capture a stale generation; listen screen has a mic tap, a watchdog and a resume', () => {
+  const ts = fs.readFileSync(new URL('../src/scripts/osad-homework-wake.ts', import.meta.url), 'utf8');
+  assert.ok(!/const gen = W\.gen; W\.playing = 'book'/.test(ts), 'compareBook must not read W.gen before playBook bumps it');
+  assert.match(ts, /W\.screen === 'listen' && !W\.starting/, 'the mic tap on the listen screen starts the take');
+  assert.match(ts, /watchTimer = window\.setTimeout/, 'watchdog');
+  assert.match(ts, /document\.hidden\) return; audio\.ding/, 'no mic while the page is hidden');
+});
+
 test('page wiring: strict-CSP safe, no Math.random, 44px targets, Live/other games untouched', () => {
   const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   for (const f of ['src/lib/osad-games/wake.mjs', 'src/lib/osad-games/wake-capture.mjs', 'src/scripts/osad-homework-wake.ts']) {

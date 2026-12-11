@@ -83,7 +83,7 @@ function stopTimer() { if (timer) { window.clearInterval(timer); timer = 0; } el
 function releaseReview() { if (reviewUrl) { try { URL.revokeObjectURL(reviewUrl); } catch { /* ignore */ } reviewUrl = ''; } blob = null; chunks = []; }
 
 function setRecordButton(recording: boolean) {
-  el('hw-rec-label').textContent = recording ? 'Dừng quay' : 'Bắt đầu quay';
+  el('hw-rec-label').textContent = recording ? (main.dataset.filmWake === '1' ? 'Xong' : 'Dừng quay') : 'Bắt đầu quay';
   el('hw-rec-icon').innerHTML = recording
     ? '<rect x="5" y="5" width="14" height="14" rx="3" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></rect>'
     : '<circle cx="12" cy="12" r="9" fill="#D7263D" stroke="#17324D" stroke-width="2.4"></circle>';

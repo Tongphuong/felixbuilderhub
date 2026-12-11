@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // R2L-OSAD-WAKE lane U, acceptance W1/W5-W11: "Wake the Story" in REAL Chrome, every API stubbed by route interception.
 // Launched by hand (not part of npm test):   npx astro build && node scripts/osad/wake-e2e.mjs [scenario ...] [--shots <dir>]
-// Scenarios (default: all): full resume denied nomic norecorder silent savefail off zalo
+// Scenarios (default: all): full resume denied nomic norecorder silent savefail off zalo doubletap hidden
 // - The page is served WITH the site's real CSP and Permissions-Policy (the worker's strings, script hashes computed per page), because
 //   header-free local runs missed the block that killed every game in a live class on 2026-12-10. Any securitypolicyviolation fails a run.
 // - The fake child's voice = the first seconds of the real Birds a100.mp3 (read at run time from ~/work/onestory-data, never committed),
@@ -194,10 +194,12 @@ async function full(vb, base) {
   ok('path: row 4 is "Wake the Story" with its sub-line and "Chơi"; the "Say it like the book" row is gone');
   await row.click(); await poll(h.page, () => window.__state && window.__state().screen === 'start');
   await shot(h, 's1-390-built');
-  const stats = {}; let sawBook = false, sawMe = false;
+  const stats = {}; let sawBook = false, sawMe = false, checked = false;
   const t0 = Date.now();
   await drive(h, { stats, hooks: { compare: async () => {
-    if (!sawMe) { const t = Date.now(); while (Date.now() - t < 20000) { const p = (await st(h.page)).playing; if (p === 'book') sawBook = true; if (p === 'me') { sawMe = true; break; } await sleep(80); } }
+    // asserted ONCE (the first compare screen): book, then the child, then both buttons back to "play"
+    if (!checked) { checked = true; const t = Date.now(); while (Date.now() - t < 20000) { const p = (await st(h.page)).playing; if (p === 'book') sawBook = true; if (p === 'me') { sawMe = true; break; } await sleep(80); } 
+      if (sawMe) { await poll(h.page, () => window.__state().playing === null, null, 15000); assert.equal(await h.page.locator('.wk-pl svg path[d^="M8 5"]').count(), 2, 'both play buttons show "play" again'); } }
     return false; } } });
   assert.ok(sawBook && sawMe, 'compare plays the book, then the child, by itself');
   ok("the compare screen plays the book then the child's own take by itself (through the shared audio context)");
@@ -217,8 +219,9 @@ async function full(vb, base) {
   await Promise.all([h.page.waitForNavigation(), h.page.click('[data-act=film]')]);
   await h.page.waitForSelector('#hw-record #hw-rec', { state: 'visible', timeout: 30000 }); await h.page.waitForSelector('#wk-film .wk-pn', { timeout: 20000 });
   assert.equal(await h.page.locator('#wk-film .wk-pn').count(), NP);
+  await sleep(1200); // the scroll happens right after the strip is painted
   const inView = await h.page.evaluate(() => document.getElementById('hw-record').getBoundingClientRect().top < 200);
-  assert.ok(inView, 'from=wake opens scrolled to the record card');
+  assert.ok(inView, 'from=wake opens scrolled to the record card: top=' + await h.page.evaluate(() => [document.getElementById('hw-record').getBoundingClientRect().top, scrollY, document.documentElement.scrollHeight].join('/')));
   const words = pack.sentences.map(x => x.text.toLowerCase().slice(0, 18));
   const cardText = (await h.page.locator('#hw-record').innerText()).toLowerCase();
   assert.ok(!words.some(w => cardText.includes(w)), 'no words of the story anywhere in the record card');
@@ -335,6 +338,71 @@ async function zalo(vb, base) {
   await clean(h, 'zalo'); await h.context.close();
 }
 
+// B2: double taps never lock the child out and never pass two steps
+async function doubletap(vb, base) {
+  const sv = makeSv(), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  const dbl = sel => h.page.evaluate(s => { const b = document.querySelector(s); b.click(); b.click(); }, sel);
+  // round 1 -> 2 by the normal way; then two fast taps on the mic
+  await drive(h, { stop: ['ready'] });
+  let s = await st(h.page); assert.equal(s.round, 2);
+  await dbl('[data-act=mic]');
+  await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
+  s = await st(h.page); assert.equal(s.micIssue, null, 'two taps on the mic: never a mic problem');
+  assert.equal(await gum(h), 1);
+  ok('B2 double tap on the mic: one take starts, no "busy" lock-out, micIssue stays null');
+  await poll(h.page, () => window.__state().screen === 'compare', null, 30000);
+  await poll(h.page, () => window.__state().playing === null || window.__state().playing === 'me', null, 20000);
+  const before = await st(h.page);
+  await dbl('[data-act=same]'); await sleep(900);
+  const after = await st(h.page);
+  const step = x => (x.round - 1) * 100 + x.ui + x.panel * 1000;
+  assert.equal(step(after) - step(before), 1, 'two taps on "Giống rồi" pass exactly one step: ' + JSON.stringify([before.round, before.ui, after.round, after.ui]));
+  ok('B2 double tap on "Giống rồi →": exactly one step');
+  // skip: the skip screen with a denied mic
+  const sv2 = makeSv(), d = await newPage(vb, base, sv2, { mode: 'denied' });
+  await open(d); await d.page.click('[data-act=go]'); await poll(d.page, () => window.__state().screen === 'cant', null, 20000);
+  const dd = sel => d.page.evaluate(x => { const b = document.querySelector(x); b.click(); b.click(); }, sel);
+  await dd('[data-act=skip]'); await sleep(900);
+  const sk = await st(d.page); assert.equal(sk.awake.length, 1, 'two taps on skip wake exactly one picture');
+  assert.equal(sv2.plays.length <= 1, true, 'and save once');
+  await poll(d.page, () => window.__state().screen === 'awake'); await dd('[data-act=nextpic]'); await sleep(600);
+  const nx = await st(d.page); assert.equal(nx.panel, PANELS[1], 'two taps on "Đánh thức tranh N" go to the next picture once');
+  ok('B2 double tap on skip and on "Đánh thức tranh N": one step each');
+  await clean(h, 'doubletap'); await clean(d, 'doubletap denied'); await h.context.close(); await d.context.close();
+}
+
+// B3: page hidden while the book speaks in round 1
+async function hidden(vb, base) {
+  const sv = makeSv(), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  await poll(h.page, () => window.__state().screen === 'listen', null, 20000);
+  const vis = hide => h.page.evaluate(x => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')); }, hide);
+  await vis(true); await sleep(400);
+  assert.equal((await st(h.page)).screen, 'listen'); assert.equal((await st(h.page)).playing, null);
+  await sleep(1800);
+  assert.equal((await st(h.page)).screen, 'listen', 'the mic is not opened while the page is hidden');
+  assert.equal(await gum(h), 1, 'only the permission getUserMedia, no take while hidden');
+  await vis(false);
+  await poll(h.page, () => window.__state().playing === 'book', null, 10000);
+  ok('B3 hidden then back on "listen": the book starts again');
+  await poll(h.page, () => window.__state().screen === 'rec', null, 30000);
+  ok('B3 ...and then the mic opens by itself');
+  await h.page.click('[data-act=stoptake]'); await poll(h.page, () => ['compare', 'cant'].includes(window.__state().screen), null, 15000);
+  // the mic tap on the listen screen
+  const sv2 = makeSv(), g = await newPage(vb, base, sv2);
+  await open(g); await g.page.click('[data-act=go]'); await poll(g.page, () => window.__state().screen === 'listen' && window.__state().playing === 'book', null, 20000);
+  await g.page.click('.wk-micr'); await poll(g.page, () => window.__state().screen === 'rec', null, 15000);
+  ok('B3 tapping the mic on "listen" stops the book and starts the take');
+  // the watchdog: the audio never ends (onended swallowed)
+  const sv3 = makeSv(), w = await newPage(vb, base, sv3);
+  await w.context.addInitScript(() => { const P = window.AudioBufferSourceNode && window.AudioBufferSourceNode.prototype; if (P) Object.defineProperty(P, 'onended', { set() {}, get() { return null; }, configurable: true }); });
+  await open(w); await w.page.click('[data-act=go]'); await poll(w.page, () => window.__state().screen === 'listen', null, 20000);
+  const t0 = Date.now(); await poll(w.page, () => window.__state().screen === 'rec', null, 60000);
+  ok(`B3 watchdog: the audio never ended, the step moved on by itself after ${Math.round((Date.now() - t0) / 1000)} s`);
+  await clean(h, 'hidden'); await h.context.close(); await g.context.close(); await w.context.close();
+}
+
 // ---------- screenshots ----------
 async function shotRun(vb, base, size, all) {
   const w = size.width, sv = makeSv(), h = await newPage(vb, base, sv, { size });
@@ -366,7 +434,7 @@ const all = {
   denied: (b, u) => skipPath(b, u, 'denied', /Micro đang bị chặn\. Con nhờ ba mẹ bật micro nhé\./, 'denied'),
   nomic: (b, u) => skipPath(b, u, 'nomic', /Máy này chưa nghe được giọng con/, 'nomic'),
   norecorder: (b, u) => skipPath(b, u, '', /Micro chưa mở được trên máy này/, 'norecorder', { block: true }),
-  silent: (_, u) => silent(sb, u), savefail, off, zalo,
+  silent: (_, u) => silent(sb, u), savefail, off, zalo, doubletap, hidden,
 };
 try {
   if (shotsDir) {

@@ -3,7 +3,7 @@
 // Times are seconds on the 100% recording. A player at speed k plays [s/k, e/k] of the matching file.
 
 export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
-  let ctx = null, out = null, buf = { slow: null, fast: null }, src = null, frame = 0, rate = slow;
+  let ctx = null, out = null, buf = { slow: null, fast: null }, src = null, frame = 0, blobTok = 0, rate = slow;
   const requestFrame = raf || (f => (win.requestAnimationFrame ? win.requestAnimationFrame(f) : setTimeout(f, 16)));
   const cancelFrame = caf || (h => (win.cancelAnimationFrame ? win.cancelAnimationFrame(h) : clearTimeout(h)));
 
@@ -44,6 +44,7 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   }
 
   function stop() {
+    blobTok++;
     if (src) { src.onended = null; try { src.stop(); } catch (e) { /* already stopped */ } src = null; }
     cancelFrame(frame);
   }
@@ -73,9 +74,11 @@ export function createAudio({ win = globalThis, slow = 0.85, raf, caf } = {}) {
   // <audio> element (iOS keeps those locked). Resolves with the seconds it lasts; `done` runs when it ends or cannot play.
   async function playBlob(blob, done) {
     stop();
+    const tok = blobTok;
     try {
       init();
       const buffer = await decode(await blob.arrayBuffer());
+      if (tok !== blobTok) return 0; // stop() or another play came while this was decoding: it must not start now
       const node = ctx.createBufferSource();
       node.buffer = buffer;
       applyMute();
