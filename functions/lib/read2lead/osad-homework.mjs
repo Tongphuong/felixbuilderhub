@@ -18,8 +18,10 @@ import { OSAD_STORY_KEY_PATTERN } from '../../api/_homework.js';
 import { classKv, loadClassStore } from '../../api/admin/_classes.js';
 import { BONUS_GAMES, STATION_GAMES } from './osad-homework-play.mjs';
 import { GAMES_PREFIX } from './osad-games.mjs';
+import { sayFromWake, wakeViewOf } from './osad-wake.mjs';
 
 export const OSAD_CATALOGUE_KEY = 'osad/catalogue/stories.json';
+export const OSAD_WAKE_CONFIG_KEY = 'osad/config/wake.json';
 export const OSAD_RECORD_PREFIX = 'osad_hw:';
 export const OSAD_MAX_SUBMISSIONS = 200;
 export const OSAD_ASSIGN_PREFIX = 'osad_assign:';
@@ -75,6 +77,28 @@ export async function loadOsadCatalogue(env) {
     if (row && isOsadStoryKey(row.key) && typeof row.title === 'string') stories.set(row.key, row);
   }
   return { stories };
+}
+
+/**
+ * The "Wake the Story" switch (R2L-OSAD-WAKE spec 3): private R2 object osad/config/wake.json
+ * `{"stories":[key...], "classes":[classId...] | "all"}`. Returns the Set of story keys switched on for THIS class.
+ * Empty (= OFF, today's behaviour) when there is no class, the object is missing/unreadable/malformed, or the class
+ * is not listed. Never throws. One R2 get per call.
+ */
+export async function loadWakeStories(env, classId) {
+  const off = new Set();
+  if (!env?.R2L_MEDIA || !classId) return off;
+  try {
+    const object = await env.R2L_MEDIA.get(OSAD_WAKE_CONFIG_KEY);
+    if (!object) return off;
+    const parsed = typeof object.json === 'function' ? await object.json() : JSON.parse(await object.text());
+    const classes = parsed?.classes;
+    const classOn = classes === 'all' || (Array.isArray(classes) && classes.includes(classId));
+    if (!classOn || !Array.isArray(parsed?.stories)) return off;
+    return new Set(parsed.stories.filter((key) => isOsadStoryKey(key)));
+  } catch {
+    return new Set();
+  }
 }
 
 /** Admin/kid-safe view of a story: never carries `text` or `beats`. */
@@ -244,8 +268,11 @@ function videoOf(sub) {
  * One story card (spec 4.2 StoryView). `entry` is one of kidAssignments' rows.
  * open = week_start <= today <= due_date.
  */
-export function storyViewFor({ entry, record, submissions, catalogue, today }) {
+export function storyViewFor({ entry, record, submissions, catalogue, today, wake }) {
   const stations = stationStates(plain(record?.games)[entry.story_key]);
+  // Wake the Story (spec 4.3): for a switched-on story the 4th station comes from the wake record, never locked.
+  const wakeOn = wake instanceof Set && wake.has(entry.story_key);
+  if (wakeOn) stations.say = sayFromWake(plain(record?.games)[entry.story_key]);
   const sub = (submissions || []).find((s) => s.task_id === entry.task_id);
   const video = videoOf(sub);
   const storyGames = plain(plain(record?.games)[entry.story_key]);
@@ -261,6 +288,7 @@ export function storyViewFor({ entry, record, submissions, catalogue, today }) {
     open: entry.week_start <= today && today <= entry.due_date,
     stations,
     bonus,
+    ...(wakeOn ? { wake: wakeViewOf(storyGames) } : {}),
     video,
     done: STATION_GAMES.filter((name) => stations[name].state === 'passed').length + (video.status === 'todo' ? 0 : 1),
   };
@@ -279,14 +307,14 @@ export function owedFor({ assignments, record, code, catalogue, today }) {
  * @returns {{week_start, due_date, stories:object[], owed:object[], owed_total:number,
  *   listens:{count:number, goal:number}, latest_mark?:object}}
  */
-export function homeworkWeekFor({ assignments, record, code, catalogue, today }) {
+export function homeworkWeekFor({ assignments, record, code, catalogue, today, wake }) {
   const week_start = weekStartOf(today);
   const due_date = weekDueDate(week_start);
   const mine = kidAssignments(assignments, code);
   const submissions = record?.submissions || [];
   const stories = mine
     .filter((a) => a.week_start === week_start)
-    .map((entry) => storyViewFor({ entry, record, submissions, catalogue, today }));
+    .map((entry) => storyViewFor({ entry, record, submissions, catalogue, today, wake }));
   const owedAll = owedFor({ assignments: mine, record, code, catalogue, today });
   const bucket = plain(plain(record?.listens)[week_start]);
   const count = Object.values(bucket).reduce((sum, n) => sum + (Number.isInteger(n) ? n : 0), 0);

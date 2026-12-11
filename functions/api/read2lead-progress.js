@@ -8,7 +8,7 @@ import { loadProgressState, PACKS_TO_NEXT_LEVEL, publicProgressState, spendUse }
 import { isV2PackSchemaVersion, packHasV2Schema } from './_read2lead-pack-schema.js';
 import { reconcileStrandedPack } from './_read2lead-reconcile-stranded.js';
 import { christmasView, isUnfinishedOriginalPack, resolveNow, vietnamToday } from '../lib/read2lead/osad-listen.mjs';
-import { homeworkWeekFor, loadHomeworkAccount } from '../lib/read2lead/osad-homework.mjs';
+import { homeworkWeekFor, loadHomeworkAccount, loadWakeStories } from '../lib/read2lead/osad-homework.mjs';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -72,6 +72,7 @@ export async function onRequestGet(context) {
         code: account.code,
         catalogue: account.catalogue,
         today: vietnamToday(resolveNow(context.now)),
+        wake: await loadWakeStories(env, account.class_id),
       });
     }
   } catch {

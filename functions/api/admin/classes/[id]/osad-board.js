@@ -19,6 +19,7 @@ import {
   loadOsadAssignments,
   loadOsadCatalogue,
   loadOsadRecord,
+  loadWakeStories,
   owedFor,
   weekDueDate,
   weekStartOf,
@@ -74,6 +75,7 @@ export async function onRequestGet(context) {
     const history = classWeekEntries(await loadOsadAssignments(kv, klass.id));
     const weeks = [...new Set([...history.map((a) => a.week_start), weekStartOf(today)])].sort().reverse().slice(0, MAX_WEEKS);
     const weekEntries = history.filter((a) => a.week_start === week_start);
+    const wake = await loadWakeStories(env, klass.id);
     const titleOf = (key) => catalogue?.stories?.get(key)?.title || key;
 
     // Per-story pack facts: one list() for game_ready, one get() of data.json for the missed texts.
@@ -97,7 +99,7 @@ export async function onRequestGet(context) {
     for (const code of klass.student_codes) {
       const record = await loadOsadRecord(kv, code);
       const codeData = await kv.get(code, { type: 'json' });
-      const view = homeworkWeekFor({ assignments: history, record, code, catalogue, today: clamp });
+      const view = homeworkWeekFor({ assignments: history, record, code, catalogue, today: clamp, wake });
       const cells = {};
       for (const story of view.stories) {
         cells[story.task_id] = {
