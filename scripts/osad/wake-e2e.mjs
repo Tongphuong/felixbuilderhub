@@ -257,7 +257,7 @@ async function resume(vb, base) {
 
 async function skipPath(vb, base, mode, expectText, label, { block = false } = {}) {
   const sv = makeSv(), h = await newPage(vb, base, sv, { mode });
-  if (block) await h.context.route('**/scripts/r2l-recorder*.js', r => r.abort());
+  if (block) await h.context.route(/r2l-recorder\.js/, r => r.abort());
   await open(h); await h.page.click('[data-act=go]');
   await poll(h.page, () => window.__state().screen === 'cant', null, 20000);
   const s = await st(h.page); assert.equal(s.skipVisible, true, 'the skip button shows at once');
