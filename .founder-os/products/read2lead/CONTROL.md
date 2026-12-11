@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-homework-rc3** (2026-12-10 VID-1 big homework videos, main 0999379, manifest 55206ff9…; its wrangler.release.json holds absolute paths — do not move it); live Worker **bb18d1a1** (rollback 77b60fb9 + Pages e5db3b5; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-wake-rc1** (2026-12-11 Wake the Story, main 8199533, manifest 3f2b0ff9…; its wrangler.release.json holds absolute paths — do not move it); live Worker **593a3415** (rollback bb18d1a1 + Pages 0999379; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -27,6 +27,8 @@
 - Task ID: R2L-OSAD-WAKE ("Wake the Story", the mimic game: 5 grey pictures wake up as the child copies, says with missing words, then tells each one; it replaces station 4 where switched on; a one-week trial on Birds)
 - Status: active
 - Status notes:
+  - **2026-12-11: RELEASED on Phương's "deploy to production", switch OFF.** Pages 640be34f and Worker 593a3415 @100%, both from main 8199533. Rollback = Worker bb18d1a1 + Pages 0999379. Both lanes Buffet-approved, merged and closed; npm test 4601/4597/0 fail; browser e2e 23/23; full play on a local copy of the real Worker, on and off, PASS (harness `~/work/r2l-workshop/real-worker-check/`). Next: his test class address → Elon writes osad/config/wake.json → his phone test → trial class.
+  - Small follow-ups: mic fully off on the last screen; film strip should count pictures like the game (only matters if a pack skips a picture); tests for the tap lock and for "best 3 needs every picture voiced"; GitHub unit tests stay red because 2 old tests read a file that is only on this PC.
   - 2026-12-11: Phương approved the 9 drawings and 10💎 once per story ("all OK, yes to 10💎, go ahead").
   - 2026-12-11, Phương: "log this, i'll do it tomorrow". His list: the trial class's and the test-kid class's board addresses; a 10-minute try on one iPhone/iPad and one Android before any class; wake one picture together in Live class; a Zalo message to parents (Elon writes it); the board's 4th dot on day 2; decide on day 7.
   - Other work is PAUSED on his order (2026-12-11 "before we do anything further"): opening more stories.
@@ -51,10 +53,10 @@
 - Runtime bindings/secrets: no new env.X. Uses R2L_MEDIA and READ2LEAD_CODES, both confirmed in Production and Preview (2026-12-04; Production re-confirmed 2026-12-10). New R2 object osad/config/wake.json = the on/off switch; absent = off.
 - State inventory: {switch off / on} × {pack approved / draft / none} × {0 / some / all pictures awake} × {all voiced / some skipped} × {week open / closed} × {paid / not} × {mic ok / denied / none / silent} × {normal browser / inside Zalo} × 360, 390, 768, 1024.
 - Operational reality: release = Pages first, then the Worker, on his "Deploy to production" (base osad-homework-rc3), with the switch off. Elon then writes wake.json for L1_Jan_29. Off again = remove it (seconds, no release). Real iPhone/iPad and Android check by Phương before the class.
-- Design self-verification: pending.
-- Founder handoff: pending.
-- Verified commit: pending.
-- Founder-operated surface check: pending. A real child's phone run on production (iPhone/iPad + Android).
+- Design self-verification: the 9 built screens vs the 9 approved drawings at 390 (s8 also at 360), plus s2/s5/s8 at 768 and 1024: match after the fix round (sky and ticks on s6/s7, side button on s4/s5, film buttons on s8). Pairs: `_ops/outbox/osad-mimic/review.html`.
+- Founder handoff: review page + plain-language result given 2026-12-11; Phương: "deploy to production". Asked of him: the test class's board address, Birds given to that class, the phone test.
+- Verified commit: 8199533 (live Pages and Worker 593a3415).
+- Founder-operated surface check: pending. A real phone run on production (iPhone/iPad + Android), after the switch is on for the test class.
 
 ## Previous task — R2L-OSAD-HOMEWORK-PATH (released 2026-12-10; used in a live class the same night; founder surface check still open)
 
