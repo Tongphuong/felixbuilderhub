@@ -214,7 +214,7 @@ async function drive(h, { stop = ['all'], hooks = {}, stats = {}, timeout = 9000
     const click = sel => h.page.click(sel, { timeout: 5000 }).catch(() => {});
     if (s.screen === 'start') await click('[data-act=go]');
     else if (s.screen === 'ready') await click('[data-act=mic]');
-    else if (s.screen === 'result') await click('[data-act=next], [data-act=goon], [data-act=again]');
+    else if (s.screen === 'result') await click(await h.page.locator('[data-act=next]').count() ? '[data-act=next]' : await h.page.locator('[data-act=goon]').count() ? '[data-act=goon]' : '[data-act=again]');
     else if (s.screen === 'cant') await click(onCant === 'skip' && s.skipVisible ? '[data-act=skip]' : '[data-act=retry]');
     else if (s.screen === 'awake') await click('[data-act=nextpic], [data-act=toall]');
     await sleep(150);
