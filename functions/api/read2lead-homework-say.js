@@ -70,6 +70,16 @@ export function nextRateState(stored, nowMs, today) {
 }
 
 /**
+ * The stored counter. Read as plain text and parsed here: a damaged row (not JSON) is "no counter", never a failed read, because any
+ * read error inside the account transaction turns the whole call into 503 and rolls it back. The next accepted call writes a good row.
+ */
+async function readCounter(kv, key) {
+  const raw = await kv.get(key);
+  if (typeof raw !== 'string') return null;
+  try { const value = JSON.parse(raw); return value && typeof value === 'object' ? value : null; } catch { return null; }
+}
+
+/**
  * Step 2: ONE short account run. context = { request, env, now }. Returns a Response (refused, nothing written for 403/429)
  * or { code, classId, storyKey, panel, round, unit, blob }.
  */
@@ -78,12 +88,13 @@ export async function prepareHomeworkSay(context, form) {
   try {
     const auth = await authorizeParentCode(context, form.code);
     if (auth.response) return auth.response;
-    const account = await loadHomeworkAccount(env, auth.code, auth.codeRecord);
+    // The story catalogue is never used here (only the class id and the assignments): no R2 read happens inside the account run.
+    const account = await loadHomeworkAccount(env, auth.code, auth.codeRecord, { catalogue: null });
     const entry = findKidAssignment(account, form.taskId);
     if (!entry) return fail(403, 'task_not_assigned', 'Bài này chưa được giao cho lớp của con.');
     const now = resolveNow(context.now);
     const key = `${SAY_RATE_PREFIX}${auth.code}`;
-    const next = nextRateState(await env.READ2LEAD_CODES.get(key, { type: 'json' }), now.getTime(), vietnamToday(now));
+    const next = nextRateState(await readCounter(env.READ2LEAD_CODES, key), now.getTime(), vietnamToday(now));
     if (!next) return fail(429, 'too_many', 'Hôm nay con nói nhiều lắm rồi, nghỉ một chút nhé!');
     await env.READ2LEAD_CODES.put(key, JSON.stringify(next), { expirationTtl: RATE_TTL_SECONDS });
     return { code: auth.code, classId: account.class_id, storyKey: entry.story_key, panel: form.panel, round: form.round, unit: form.unit, blob: form.blob };
@@ -96,7 +107,9 @@ export async function prepareHomeworkSay(context, form) {
 async function listen(env, blob) {
   if (!env.AI) throw Error('no_engine');
   let timer;
-  const work = Promise.resolve().then(() => transcribeAudio(blob, { ai: env.AI }));
+  // An engine answer without a text string is OUR failure (503), never an empty take; a real "" text stays a low take.
+  const checked = { run: async (...args) => { const answer = await env.AI.run(...args); if (!answer || typeof answer.text !== 'string') throw Error('engine_bad_answer'); return answer; } };
+  const work = Promise.resolve().then(() => transcribeAudio(blob, { ai: checked }));
   work.catch(() => {});
   const cap = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Error('engine_timeout')), SAY_ENGINE_CAP_MS); });
   try { return await Promise.race([work, cap]); } finally { clearTimeout(timer); }
@@ -126,7 +139,7 @@ export async function completeHomeworkSay(context, prepared) {
       round: prepared.round,
       units: picture.units,
       unit: prepared.unit,
-      transcript: typeof transcript === 'string' ? transcript : '',
+      transcript,
       properWords: properWordsOf(pack.sentences),
     });
     return json({ ok: true, ...result });

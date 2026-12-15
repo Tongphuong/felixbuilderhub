@@ -15,6 +15,11 @@ import { OSAD_CATALOGUE_KEY, addDays, loadOsadRecord } from '../functions/lib/re
 import { gamePackKey } from '../functions/lib/read2lead/osad-games.mjs';
 import { buildPictures } from '../src/lib/osad-games/wake.mjs';
 import { buildSentences, parseChunksFile } from '../scripts/osad/prep-osad-games.mjs';
+import { createHash } from 'node:crypto';
+import { createUnifiedAccountApp } from '../cloudflare/read2lead-private-preview/unified-account-app.mjs';
+import { prepareAccountSnapshot, importAccountSnapshot, snapshotAccountStore, prepareAccountRollout, mergeAccountSnapshot } from '../functions/lib/read2lead/account-snapshot.mjs';
+import { createAccountTransactionRunner } from '../functions/lib/read2lead/account-transactions.mjs';
+import { fixturePackage } from './fixtures/read2lead-self-learn/publisher-test-tools.mjs';
 
 const fx = (name) => readFileSync(new URL(`./fixtures/osad-games/${name}`, import.meta.url), 'utf8');
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -415,14 +420,15 @@ function serviceWorld(ai) {
   const db = new DatabaseSync(':memory:');
   const transaction = (work) => { db.exec('BEGIN IMMEDIATE'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   const objects = new Map([[OSAD_CATALOGUE_KEY, JSON.stringify(CATALOGUE)], [gamePackKey(STORY, 'data.json'), JSON.stringify(PACK)], ['osad/config/wake.json', JSON.stringify(ON)]]);
+  const gets = [];
   const R2L_MEDIA = {
-    async get(key) { const v = objects.get(key); return v ? { async json() { return JSON.parse(v); }, async text() { return v; } } : null; },
+    async get(key) { gets.push(key); const v = objects.get(key); return v ? { async json() { return JSON.parse(v); }, async text() { return v; } } : null; },
     async list() { return { objects: [] }; },
     async put() { throw Error('read-only'); },
   };
   const service = createRead2LeadAccountService({ db, transaction, infrastructure: { READ2LEAD_CODES: { async get() { throw Error('legacy KV must not be reached'); } }, R2L_MEDIA, AI: ai } });
   for (const [k, v] of Object.entries(SEED())) db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', k, JSON.stringify(v));
-  return { db, service };
+  return { db, service, gets };
 }
 const serviceCall = (service, f = fields()) => {
   const fd = new FormData();
@@ -531,4 +537,106 @@ test('S8 pure: cleanTries / storedTries / applyWake', () => {
   assert.equal(W.storedTries(a.games.K), null);
   assert.deepEqual(W.storedTries(b.games.K), { said: 1, low: 0, off: 0 });
   assert.equal(JSON.stringify(W.wakeEventView(b.games.K)).includes('tries'), false);
+});
+
+// ---------- review fixes (Buffet, 2026-12-15) -------------------------------------------------------------------------------
+test('S6 no R2 read of the story catalogue: only the switch and the approved pack are read, and never inside the account run', async () => {
+  const ai = { async run() { return { text: UNITS[0].text }; } };
+  const { db, service, gets } = serviceWorld(ai);
+  try {
+    const res = await serviceCall(service);
+    assert.equal(res.status, 200);
+    assert.deepEqual(gets, ['osad/config/wake.json', gamePackKey(STORY, 'data.json')]);
+    assert.equal(gets.includes(OSAD_CATALOGUE_KEY), false);
+  } finally { db.close(); }
+});
+
+test('S6 a damaged counter row is "no counter": a kid is not locked out; the next accepted call writes a good row (real account service and plain store)', async () => {
+  const { db, service } = serviceWorld(fakeAI(UNITS[0].text));
+  try {
+    db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', `hwsay-rl:${KID}`, 'not json');
+    const res = await serviceCall(service);
+    assert.equal(res.status, 200, await res.clone().text());
+    const row = () => JSON.parse(db.prepare('SELECT value FROM read2lead_account_kv WHERE key=?').get(`hwsay-rl:${KID}`).value);
+    assert.equal(row().d.n, 1);
+    assert.equal((await serviceCall(service)).status, 200);
+    assert.equal(row().d.n, 2);
+  } finally { db.close(); }
+  const { env, kv } = world();
+  for (const bad of ['not json', '"text"', 'null', '[1]', '{"m":{"k":"x","n":"y"}}']) {
+    kv.values.set(`hwsay-rl:${KID}`, bad);
+    assert.equal((await call(env)).res.status, 200, bad);
+  }
+});
+
+test('S2 the tip never shows a fragment: a token with a digit is skipped, "3" is shown as the word "three"', () => {
+  const weak = (text, transcript) => scoreSay({ round: 1, units: U(text), unit: 0, transcript }).weak;
+  assert.equal(weak('Take 3rd dog', 'take'), 'dog', '"3rd" is skipped, the next missed word is used');
+  assert.equal(weak('Take 3rd', 'take'), '', 'only a digit token missed: no tip');
+  assert.equal(weak('Take A4 paper', 'take paper'), '');
+  assert.equal(weak('I have 3 cats', 'i have cats'), 'three', 'a spelled number is a real word');
+});
+
+test('S2 an engine answer that is not a text string is 503 (our failure, never a low take); a real empty text is still low', async () => {
+  const { env } = world();
+  for (const answer of [null, undefined, 5, {}, { text: null }, { text: 7 }, { text: {} }, []]) {
+    await ERR(env, fields(), [503, 'scorer_unavailable'], { ai: { async run() { return answer; } } });
+  }
+  const empty = await call(env, fields(), { ai: { async run() { return { text: '' }; } } });
+  assert.deepEqual([empty.res.status, empty.body.pass, empty.body.stars, empty.body.correct], [200, false, 1, 0]);
+});
+
+// ---- through the real unified account app: the body must arrive whole after the identity check read the form ----------------
+async function unifiedWorld(t, ai) {
+  const origin = 'https://unified.test', QA = 'R2L-SYNTHETIC-QA';
+  const digest = (v) => createHash('sha256').update(v).digest('hex');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const transaction = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  const now = () => WED;
+  createAccountTransactionRunner({ db, transaction, progressInCodes: true, now });
+  const account = (code) => ({ is_test: code === QA, is_shared: false, uses_remaining: 50, student_profile: { student_name: 'Synthetic Reader', level: 'L1', age: 10, child_gender: 'boy' }, progress: { current_level: 'L1', review_history: [], current_pack: null } });
+  const records = (codes) => codes.flatMap((code) => [
+    { namespace: 'codes', key: code, value: JSON.stringify(account(code)), expires: null, metadata: null },
+    { namespace: 'codes', key: 'progress:' + code, value: JSON.stringify({ schema_version: 2, level_reset_version: 20260606, current_level: 'L1', initial_level: 'L1', diamonds: 270, total_xp: 0, completed_packs: 0, unlocked_parts: [] }), expires: null, metadata: null },
+  ]);
+  const initial = await prepareAccountSnapshot({ sourceId: 'synthetic-founder', progressInCodes: true, records: records([QA]) });
+  await importAccountSnapshot({ db, transaction, snapshot: initial, expectedSha256: initial.sha256, progressInCodes: true });
+  const snapshot = await prepareAccountSnapshot({ sourceId: 'synthetic-ordinary', progressInCodes: true, records: records([KID, OTHER]) });
+  const plan = await prepareAccountRollout({ sourceSnapshot: snapshot, targetSnapshot: await snapshotAccountStore({ db, progressInCodes: true }) });
+  await mergeAccountSnapshot({ db, transaction, snapshot, plan, expectedPlanSha256: plan.sha256, progressInCodes: true });
+  for (const key of ['admin:classes:v1', 'osad_assign:class-a']) {
+    db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', key, JSON.stringify(SEED()[key]));
+  }
+  const packages = await Promise.all([0, 1].map(async (index) => {
+    const assets = ['image', 'audio'].map((kind, i) => ({ id: 'synthetic-' + kind, kind, sha256: String(index * 2 + i + 1).repeat(64), bytes: 100, mime: kind === 'image' ? 'image/png' : 'audio/wav', object_key: String(index * 2 + i + 1).repeat(64) + (i ? '.wav' : '.png'), width: i ? 0 : 16, height: i ? 0 : 16, duration_seconds: i ? 8 : 0, provenance: 'synthetic_fixture', reference_hashes: [], character_ids: [], alt_en: 'Synthetic fixture' }));
+    return fixturePackage(assets, { index });
+  }));
+  const manifest = JSON.stringify({ format: 'read2lead-private-cloud-preview-v1', existingSite: true, existingTestAccount: { code: QA, origin, snapshot: initial, snapshotSha256: initial.sha256 }, package: packages[0], packages, publicAssets: ['/scripts/reader.js'], scriptHashes: [], pages: { '/read2lead/': '/__private/site/home.html', '/read2lead/lesson/': '/__private/site/lesson.html' } });
+  const assets = { async fetch(request) { const path = new URL(request.url).pathname; if (path === '/__private/package.json') return new Response(manifest); return new Response('missing', { status: 404 }); } };
+  const objects = { [OSAD_CATALOGUE_KEY]: JSON.stringify(CATALOGUE), [gamePackKey(STORY, 'data.json')]: JSON.stringify(PACK), 'osad/config/wake.json': JSON.stringify(ON) };
+  const forbidden = { get() { throw Error('legacy read'); }, put() { throw Error('legacy write'); } };
+  const app = createUnifiedAccountApp({ db, transaction, assets, packageSha256: digest(manifest), expectedRolloutSha256: plan.sha256, progressInCodes: true, origin, founderCode: QA, now,
+    ordinaryStory: null, infrastructure: { ADMIN_PASSWORD: 'synthetic-admin', READ2LEAD_CODES: forbidden, R2L_PRIVATE_QA: 'adult-isolated', R2L_MEDIA: fakeR2(objects), AI: ai } });
+  return { app, origin, db };
+}
+
+const multipart = (origin, headers = {}) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields())) fd.append(k, v);
+  return new Request(`${origin}/api/read2lead-homework-say`, { method: 'POST', headers: { Origin: origin, ...headers }, body: fd });
+};
+
+test('S6 the real unified account app: a multipart POST reaches the route whole after the identity check read the form', async (t) => {
+  const ai = fakeAI(UNITS[0].text);
+  const { app, origin, db } = await unifiedWorld(t, ai);
+  const res = await app(multipart(origin));
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.deepEqual([body.ok, body.pass, body.stars], [true, true, 3]);
+  assert.equal(ai.calls, 1, 'the audio arrived whole and was listened to');
+  assert.ok(db.prepare('SELECT 1 FROM read2lead_account_kv WHERE key=?').get(`hwsay-rl:${KID}`));
+  const clash = await app(multipart(origin, { 'X-Read2Lead-Code': OTHER }));
+  assert.equal(clash.status, 400, 'a different code in the header and in the form is refused before anything is scored');
+  assert.equal(ai.calls, 1);
 });

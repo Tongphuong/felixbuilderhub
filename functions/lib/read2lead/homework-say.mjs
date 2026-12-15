@@ -38,8 +38,13 @@ export function spellNumbers(text) {
 const tokensOf = text => String(text ?? '').split(/\s+/).filter(Boolean);
 const hasLetters = token => normalizeWord(token) !== '';
 
-/** The word shown for a tip: letters, ' and - only, as written; '' when nothing with a letter is left. */
+/**
+ * The word shown for a tip: letters, ' and - only, as written. A token with a digit ("3rd", "A4") gives '' (never a fragment such as
+ * "rd"), so the next missed word is used, or no tip. A whole number 0-99 is already spelled when it gets here ("3" -> "three"), so its
+ * tip shows the real word "three".
+ */
 function cleanWeak(token) {
+  if (/\d/.test(String(token ?? ''))) return '';
   const word = String(token ?? '').replace(/[^A-Za-z'’-]/g, '').replace(/^['’-]+|['’-]+$/g, '');
   return /[A-Za-z]/.test(word) ? word : '';
 }
