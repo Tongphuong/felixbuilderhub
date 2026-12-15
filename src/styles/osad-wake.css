@@ -105,11 +105,11 @@
 .wk-tries span.o { background: #fff; }
 /* round 3: what the child told */
 .wk-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; flex: none; }
-.wk-keys span { position: relative; border: 3px dashed #9AA8B6; border-radius: 16px; padding: 4px 14px; font: 800 23px var(--r2l-font-display); background: #fff; color: var(--soft); }
-.wk-keys .on { border: 3px solid var(--ink); background: #BFEBCB; color: var(--ink); }
+.wk-keys > span { position: relative; border: 3px dashed #9AA8B6; border-radius: 16px; padding: 4px 14px; font: 800 23px var(--r2l-font-display); background: #fff; color: var(--soft); }
+.wk-keys > .on { border: 3px solid var(--ink); background: #BFEBCB; color: var(--ink); }
 /* the end card when some pictures have no voice yet (k6) */
 .wk-end { margin-top: 20px; background: var(--r2l-sand); padding: 16px; flex: none; }
-.wk-end b { font-size: 25px; }
+.wk-end > b { display: block; font-size: 25px; }
 .wk-end .wk-p0 { margin: 6px 0 14px; font-size: 17px; }
 .wk-cant { margin-top: 16px; background: var(--r2l-sand); padding: 14px 16px; display: flex; gap: 12px; align-items: center; flex: none; }
 .wk-cant b { font-size: 21px; }

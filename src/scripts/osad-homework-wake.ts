@@ -161,7 +161,7 @@ function render() {
   if (s === 'rec' || s === 'listen' || s === 'ready' || s === 'cant' || s === 'think' || s === 'result') {
     const r = v.round, text = u ? u.text : v.units.map((x: any) => x.text).join(' ');
     const stripH = s === 'think' ? 300 : s === 'result' ? (r === 3 || W.last.kind === 'off' ? 250 : 196) : r === 3 ? 430 : 300;
-    const top = `${head}${strip(stripH, { cur: v.panel, round: r, minBig: 150 })}${roundsHtml(r)}`;
+    const top = `${head}${strip(stripH, { cur: v.panel, round: r, minBig: 150, ticks: s === 'think' || s === 'result' })}${roundsHtml(r)}`;
     if (s === 'listen' || s === 'rec') {
       const rec = s === 'rec';
       set(`${top}<div class="wk-sen" lang="en">${esc(text)}</div><p class="wk-ask">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p><div class="wk-grow"></div>${micBlock({ recording: rec, label: rec ? 'Đang nghe con nói…' : 'Nghe sách…', act: 'stoptake' })}`);

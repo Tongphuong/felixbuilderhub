@@ -663,7 +663,7 @@ async function badjson(vb, base) { await failure(vb, base, 'badjson', () => ({ r
 async function shotRun(vb, base, size, names) {
   const w = size.width, P = PANELS[2], others = PANELS.filter(p => p !== P);
   const plan = { weak: false };
-  const sv = makeSv({ wake: { awake: others, voiced: others, plays: NP - 1 }, say: (n, f) => {
+  const sv = makeSv({ wake: { awake: [...others], voiced: [...others], plays: NP - 1 }, say: (n, f) => {
     if (plan.abort) { plan.abort = false; return { abort: true }; }
     const mode = plan.mode || (Number(f.round) === 3 ? 'weak' : 'pass'); const d = plan.delay || 0; plan.delay = 0;
     return { delay: d, body: sayBody(f, mode) };
@@ -690,6 +690,7 @@ async function shotRun(vb, base, size, names) {
     all: async () => false,
   } });
   await snap('k6');
+  if (process.env.WAKE_DEBUG) console.log(w, JSON.stringify(sv.plays.map(p => [p.panel, p.voiced, p.said, p.low, p.off])), sv.wake.paid);
   await clean(h, 'shots ' + w); await h.context.close();
 }
 
