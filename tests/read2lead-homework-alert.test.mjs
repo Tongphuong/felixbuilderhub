@@ -538,7 +538,9 @@ test('A1: account_changed_retry on finish -> exactly one message and one lookup 
   assert.match(tg.calls[0].body.text, /^🎬 Testa \(Lớp Sao Mai\) vừa nộp video/);
 });
 
-test('A4: another kid\'s damaged record never stops this homework from saving; the teacher gets the short message', async () => {
+// Round 3: the waiting count now skips a kid whose stored row is damaged (it reads the row as text and parses it
+// itself), so the lookup no longer fails and the teacher gets the FULL message. (Round 2 expected the short one here.)
+test('A4: another kid\'s damaged record never stops this homework from saving; the teacher still gets the FULL message', async () => {
   await inWorld(async (w) => {
     w.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', `osad_hw:${CODE_B}`, '{not json');
     const tg = telegram(); tg.release();
@@ -547,10 +549,38 @@ test('A4: another kid\'s damaged record never stops this homework from saving; t
     assert.deepEqual(Object.keys(r.data).sort(), FINISH_KEYS);
     assert.equal(w.record().submissions.length, 1, 'saved');
     assert.equal(tg.calls.length, 1, 'exactly one message');
-    assert.deepEqual(tg.calls[0].body, shortBody);
+    assert.equal(tg.calls[0].body.text, '🎬 Testa (Lớp Sao Mai) vừa nộp video\n“Zorp Visits The Moon” · Đang chờ chấm: 1 video');
     const sent = tg.calls[0].url + tg.calls[0].init.body;
-    for (const secret of [CODE_A, CODE_B, 'Testa', w.record().submissions[0].video_key]) assert.equal(sent.includes(secret), false, 'A5: short message holds no ' + secret);
+    for (const secret of [CODE_A, CODE_B, w.record().submissions[0].video_key]) assert.equal(sent.includes(secret), false, 'A5: message holds no ' + secret);
   });
+});
+
+test('inbox: one damaged row answers 200 for everyone else with unreadable:1; a real storage failure is still a 500', async () => {
+  await inWorld(async (w) => {
+    const tg = telegram(); tg.release();
+    await w.run(videoRequest(), tg); await settleAlerts(w);
+    w.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', `osad_hw:${CODE_B}`, '{not json');
+    const ok = await w.admin('/api/admin/osad-inbox');
+    const data = await ok.json();
+    assert.equal(ok.status, 200, JSON.stringify(data));
+    assert.equal(data.total, 1);
+    assert.equal(data.unreadable, 1);
+    assert.deepEqual(data.waiting.map((r) => r.student_name), ['Testa']);
+    assert.equal(JSON.stringify(data).includes(CODE_B), false);
+    w.db.prepare('DELETE FROM read2lead_account_kv WHERE key=?').run(`osad_hw:${CODE_B}`);
+    assert.equal((await (await w.admin('/api/admin/osad-inbox')).json()).unreadable, 0);
+  });
+  // a damaged kid record only costs the name; the code stands in
+  const entries = {
+    'admin:classes:v1': { classes: [{ id: 'c1', name: 'Lớp Một', student_codes: ['K-ONE'] }] },
+    'osad_hw:K-ONE': { submissions: [sub('s1', '2026-12-01T00:00:00Z')] },
+  };
+  const textKv = { async get(key, o) { if (key === 'K-ONE') return '{broken'; const v = entries[key]; return v === undefined ? null : (o?.type === 'json' ? v : JSON.stringify(v)); } };
+  const body = await (await inboxGet({ env: { READ2LEAD_CODES: textKv } })).json();
+  assert.deepEqual(body.waiting.map((r) => r.student_name), ['K-ONE']);
+  assert.equal(body.unreadable, 0);
+  const throwing = { async get(key, o) { if (key.startsWith('osad_hw:')) throw new Error('storage down'); return entries[key] === undefined ? null : (o?.type === 'json' ? entries[key] : JSON.stringify(entries[key])); } };
+  assert.equal((await inboxGet({ env: { READ2LEAD_CODES: throwing } })).status, 500);
 });
 
 // ---- the lookup + fallback on its own -------------------------------------------------------------
@@ -678,4 +708,21 @@ test('phase alert: writes nothing (rows and revision unchanged), 404 for unknown
     assert.equal(snapshot(), before);
     assert.equal(tg.calls.length, 2, 'the forged call sent nothing');
   });
+});
+
+test('inbox: a stored row that parses but is not an object (number, string, array, null) reads as an empty record; it breaks neither the list nor the count', async () => {
+  for (const stored of ['5', '"text"', '[1,2]', 'null', 'true', '{"submissions":"nope"}']) {
+    const entries = {
+      'admin:classes:v1': { classes: [{ id: 'c1', name: 'Lớp Một', student_codes: ['K-ONE', 'K-TWO'] }] },
+      'K-ONE': stored === 'null' ? JSON.parse(stored) : { student_profile: { student_name: 'Ann' } },
+      'osad_hw:K-ONE': { submissions: [sub('s1', '2026-12-01T00:00:00Z')] },
+    };
+    const kv = { async get(key, o) { if (key === 'osad_hw:K-TWO') return stored; if (key === 'K-TWO') return stored; const v = entries[key]; return v === undefined ? null : (o?.type === 'json' ? v : JSON.stringify(v)); } };
+    const env = { READ2LEAD_CODES: kv };
+    const data = await (await inboxGet({ env })).json();
+    assert.equal(data.ok, true, stored);
+    assert.deepEqual(data.waiting.map((r) => r.sub_id), ['s1'], stored);
+    assert.equal(data.total, 1, stored);
+    assert.equal(await countWaiting(env), 1, stored);
+  }
 });
