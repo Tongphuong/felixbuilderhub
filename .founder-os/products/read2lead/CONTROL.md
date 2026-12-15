@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/osad-wake-rc1** (2026-12-11 Wake the Story, main 8199533, manifest 3f2b0ff9…; its wrangler.release.json holds absolute paths — do not move it); live Worker **593a3415** (rollback bb18d1a1 + Pages 0999379; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/hw-alert-rc1** (2026-12-15 homework alert, main c219e6a, manifest 6036d614…; its wrangler.release.json holds absolute paths — do not move it); live Worker **1a1bd914** (rollback 593a3415 + Pages 139a2d9, candidate osad-wake-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -28,7 +28,9 @@
 - Status: active
 - Status notes:
   - 2026-12-15: Phương approved the 12 pictures (step B): "all the screens are right, go ahead with step C". That is the go-ahead to build, not to release: the release needs his own "Deploy to production".
-  - Step A (R2L-HW-ALERT, below) is built and in review; it merges first and is released on its own.
+  - Step A (R2L-HW-ALERT, below) was released on its own on 2026-12-15; live Pages = c219e6a, live Worker = 1a1bd914.
+  - 2026-12-15 evening: C1 server approved at ecde17f (not merged yet); C1 screens being built; C2 in its fix round after Buffet's review of 2bc0788.
+  - New request, 2026-12-15: "i want to see how the kids do in the games as well, not just the video". His OK covers drawing it: a games line in the Telegram message, a games box on the marking screen, the same box from the kid's name on the board. Its own task block comes after his OK on the pictures.
   - One reading of the plan, kept from today's game: a blocked or missing microphone lets the kid move on, but a picture without a voice pays no 💎 until it is said. Only a failure of our scoring or of the internet counts as spoken.
 - Owner: Elon (specs, pictures, integration, release). Builders: Mark (C1 server), Steve (C1 screens), Steve (C2 Live). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_OSAD_SAY_SCORE.md` (C1), `_ops/specs/SPEC_R2L_OSAD_LIVE_SOLO.md` (C2); plan sections 2 and 3; pictures `_ops/outbox/osad-upgrade/shots/k1..k7.png`, `l1..l5.png`.
@@ -61,11 +63,14 @@
 - Verified commit: pending.
 - Founder-operated surface check: pending (Phương plays one story on an iPhone or iPad and one Android, and one 1-player round in Live).
 
-## Task in review — R2L-HW-ALERT (step A)
+## Previous task — R2L-HW-ALERT (step A, released 2026-12-15; Phương's own check still open)
 
 - Task ID: R2L-HW-ALERT (step A of the 2026-12-15 homework upgrade: a Telegram message for each homework video, plus one "Chờ chấm" list for all classes)
-- Status: in review (merges before step C)
+- Status: active
 - Status notes:
+  - **2026-12-15: RELEASED on Phương's "Deploy to production".** Pages 44930146 and Worker 1a1bd914 @100%, both from main c219e6a (candidate ~/work/r2l-candidates/hw-alert-rc1). Rollback = Worker 593a3415 + Pages 139a2d9. npm test 4671/4667/0 fail; both lanes Buffet-approved; local copy of the real Worker with a fake Telegram: PASS (`~/work/r2l-workshop/real-worker-check/run-alert.sh`).
+  - Live check the same evening: one test video saved as the test kid (201 in 2.9 s), no `homework-alert` error in the Pages log.
+  - Small follow-up: a typed comment is lost without a warning when another video is opened in the marking list (`src/pages/admin/classes.astro`, `selectRow`; same before this work).
   - 2026-12-15, Phương asked for 4 things: an alert when homework arrives, machine scoring instead of self-judging, a 1-player Live class, more games. Plan APPROVED the same day: `~/.claude/plans/idempotent-jingling-mango-of-05bc7a89-bd61-4f23-9b41-4302c5081ec0.md`. Steps: A alert (this task) → B pictures → C speaking score + 1-player Live → D homework mix → E Live mix. Each release needs his own "Deploy to production".
   - His 4 choices: Telegram for each video; after 3 low tries the kid moves on without 💎 yet; 1 player fights a monster; a new mix every week by itself.
 - Owner: Elon (spec, pictures, integration, release). Builders: Mark (lane S, server) and Steve (lane U, admin screens). Reviewer: Buffet.
@@ -89,10 +94,10 @@
 - Runtime bindings/secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, confirmed present in Pages Production 2026-12-15 (names only; delivery not tested yet). R2L_MEDIA and READ2LEAD_CODES as before.
 - State inventory: {first video / filmed again / already marked / double tap} × {Telegram ok / down / slow / refusing / no keys} × {kid with name / without} × {class found / not} × {0 / 1 / over 200 waiting} × {list loads / fails} × {link to a live video / replaced video / marked video} × 390, 1280.
 - Operational reality: release = Pages first, then the Worker, same commit (base ~/work/r2l-candidates/osad-wake-rc1). Rollback = Pages 139a2d9 + Worker 593a3415.
-- Design self-verification: pending.
-- Founder handoff: pending.
-- Verified commit: pending.
-- Founder-operated surface check: pending (Phương sees the Telegram message for a test video and opens it).
+- Design self-verification: the list, the admin-home card, the marking screen opened from a link and the "unreadable" line, looked at in real Chrome at 390 and 1280 with made-up kids (Steve's and Buffet's runs); Elon looked at the 390 pictures. No separate drawing existed for these admin screens.
+- Founder handoff: told in chat 2026-12-15 what the message looks like, what could not be tested, and that Telegram may open a blank page instead of the password box.
+- Verified commit: c219e6a (live Pages and Worker 1a1bd914).
+- Founder-operated surface check: pending (Phương sees the Telegram message for the test video and opens it).
 
 ## Previous task — R2L-CLASS-LINK (released 2026-12-11; Phương's own check still open)
 
