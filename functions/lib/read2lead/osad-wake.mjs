@@ -20,6 +20,31 @@ export const panelsOf = (pack) => sortedUnique((Array.isArray(pack?.sentences) ?
 /** `secs` of an event: an integer >= 0 capped at 1800; anything else counts as 0 (ignored). */
 export const cleanSecs = (secs) => (isInt(secs) && secs >= 0 ? Math.min(secs, WAKE_MAX_SECS_PER_EVENT) : 0);
 
+export const WAKE_MAX_TRIES_PER_EVENT = 60;
+const TRIES_FIELDS = ['said', 'low', 'off'];
+
+/**
+ * The speaking tries an event reports (R2L-OSAD-SAY-SOLO 3.5): { said, low, off } holding only the fields that are whole numbers
+ * 0..60. Anything else is ignored, never an error. `null` when no field is valid (an old page sends none).
+ * said = steps that ended with a score; low = ended by "Đi tiếp" after 3 low tries; off = passed because the scorer gave no answer.
+ */
+export function cleanTries(event) {
+  const src = plainObject(event);
+  const out = {};
+  for (const field of TRIES_FIELDS) {
+    const v = src[field];
+    if (isInt(v) && v >= 0 && v <= WAKE_MAX_TRIES_PER_EVENT) out[field] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The running totals stored at wake.tries ({ said, low, off }), or null when none are stored. Never part of a kid's answer. */
+export function storedTries(storyGames) {
+  const t = plainObject(plainObject(plainObject(storyGames).wake).tries);
+  if (!TRIES_FIELDS.some((f) => t[f] !== undefined)) return null;
+  return Object.fromEntries(TRIES_FIELDS.map((f) => [f, isInt(t[f]) && t[f] > 0 ? t[f] : 0]));
+}
+
 /** A stored wake entry, normalised. */
 export function readWake(storyGames) {
   const w = plainObject(plainObject(storyGames).wake);
@@ -43,10 +68,16 @@ export const coversAll = (list, panels) => panels.length > 0 && panels.every((p)
  * Applies one wake event (pure; returns a new record). awake gets `panel`; voiced gets it only when `voiced`;
  * plays += 1; secs += cleanSecs; np = the pack's picture count. `paid` is carried over (the caller adds what was applied).
  */
-export function applyWake(record, { storyKey, panels, panel, voiced, secs, nowIso }) {
+export function applyWake(record, { storyKey, panels, panel, voiced, secs, nowIso, tries }) {
   const games = plainObject(record.games);
   const story = plainObject(games[storyKey]);
   const prev = readWake(story);
+  // `tries` (cleanTries output): added to the running totals only when the event has a valid number or totals are already stored.
+  const was = storedTries(story);
+  const add = tries ? cleanTries(tries) : null;
+  const totals = add || was
+    ? Object.fromEntries(TRIES_FIELDS.map((f) => [f, (was?.[f] || 0) + (add?.[f] || 0)]))
+    : null;
   const next = {
     awake: sortedUnique([...prev.awake, panel]),
     voiced: voiced ? sortedUnique([...prev.voiced, panel]) : prev.voiced,
@@ -56,6 +87,7 @@ export function applyWake(record, { storyKey, panels, panel, voiced, secs, nowIs
     secs: prev.secs + cleanSecs(secs),
     first_at: prev.first_at || nowIso,
     last_at: nowIso,
+    ...(totals ? { tries: totals } : {}),
   };
   return { ...record, games: { ...games, [storyKey]: { ...story, wake: next } } };
 }

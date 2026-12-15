@@ -25,6 +25,7 @@ import {
   weekStartOf,
 } from '../../../../lib/read2lead/osad-homework.mjs';
 import { gamePackKey, validateGamePack } from '../../../../lib/read2lead/osad-games.mjs';
+import { storedTries } from '../../../../lib/read2lead/osad-wake.mjs';
 import { resolveNow, vietnamToday } from '../../../../lib/read2lead/osad-listen.mjs';
 
 const MAX_WEEKS = 12;
@@ -102,7 +103,10 @@ export async function onRequestGet(context) {
       const view = homeworkWeekFor({ assignments: history, record, code, catalogue, today: clamp, wake });
       const cells = {};
       for (const story of view.stories) {
+        // R2L-OSAD-SAY-SOLO: the speaking tries of a wake story, only when stored (JSON only, no screen).
+        const wakeTries = wake.has(story.story_key) ? storedTries(record.games?.[story.story_key]) : null;
         cells[story.task_id] = {
+          ...(wakeTries ? { wake_tries: wakeTries } : {}),
           stations: Object.fromEntries(
             Object.entries(story.stations).map(([name, s]) => [name, { best: s.best, plays: s.plays, state: s.state }]),
           ),

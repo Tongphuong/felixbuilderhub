@@ -32,7 +32,7 @@ import {
   payDelta,
 } from '../lib/read2lead/osad-homework-play.mjs';
 import { gamePackKey, validateGamePack } from '../lib/read2lead/osad-games.mjs';
-import { WAKE_REASON, addWakePaid, applyWake, panelsOf, wakeDelta, wakeEventView } from '../lib/read2lead/osad-wake.mjs';
+import { WAKE_REASON, addWakePaid, applyWake, cleanTries, panelsOf, wakeDelta, wakeEventView } from '../lib/read2lead/osad-wake.mjs';
 
 const TOO_MANY_VI = 'Hôm nay con chơi nhiều lắm rồi, mai chơi tiếp nhé!';
 
@@ -107,7 +107,7 @@ export async function onRequestPost(context) {
       record = result.record;
       listenCounted = result.counted;
     } else if (event === 'wake') {
-      record = applyWake(record, { storyKey: entry.story_key, panels: wakePanels, panel: body.panel, voiced: body.voiced, secs: body.secs, nowIso });
+      record = applyWake(record, { storyKey: entry.story_key, panels: wakePanels, panel: body.panel, voiced: body.voiced, secs: body.secs, nowIso, tries: cleanTries(body) });
       const open = entry.week_start <= today && today <= entry.due_date;
       const delta = wakeDelta(record, { storyKey: entry.story_key, panels: wakePanels, open });
       if (delta > 0) {
