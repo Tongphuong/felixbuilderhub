@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// R2L-OSAD-WAKE lane U, acceptance W1/W5-W11: "Wake the Story" in REAL Chrome, every API stubbed by route interception.
+// R2L-OSAD-WAKE lane U + R2L-OSAD-SAY-SCORE (C1): "Wake the Story" in REAL Chrome, every API stubbed by route interception.
 // Launched by hand (not part of npm test):   npx astro build && node scripts/osad/wake-e2e.mjs [scenario ...] [--shots <dir>]
 // Scenarios (default: all): full resume denied nomic norecorder silent savefail off zalo doubletap hidden
+//   score lowgoon lowclosed s503 s429 s400 badjson hang abort offline late
 // - The page is served WITH the site's real CSP and Permissions-Policy (the worker's strings, script hashes computed per page), because
 //   header-free local runs missed the block that killed every game in a live class on 2026-12-10. Any securitypolicyviolation fails a run.
 // - The fake child's voice = the first seconds of the real Birds a100.mp3 (read at run time from ~/work/onestory-data, never committed),
 //   as a WAV through Chrome's fake microphone; "silent" runs use a silent WAV.
-// - --shots <dir>: save s1..s9 at 390 and s2/s5/s8 at 360, 768, 1024 into <dir> (nothing else runs).
+// - The scorer (POST /api/read2lead-homework-say) is stubbed by ONE helper, sayBody(), in the exact shape of spec 3.1; each scenario
+//   scripts what it answers (sv.say). After the merge, swap sayBody() for the real scorer. Only that endpoint ever receives audio.
+// - --shots <dir>: save k1..k7 at 390 and k2, k4, k5, k6 at 360 and 768 into <dir> (nothing else runs).
 import { chromium } from 'playwright-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -16,6 +19,7 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildPictures } from '../../src/lib/osad-games/wake.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST = path.join(ROOT, 'dist');
@@ -35,6 +39,7 @@ const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 for (const f of [path.join(APPLY, 'a100.mp3'), path.join(APPLY, 'pic.jpg'), path.join(APPLY, 'draft.json')]) if (!fs.existsSync(f)) { console.error('missing ' + f); process.exit(2); }
 const pack = JSON.parse(fs.readFileSync(path.join(fs.existsSync(path.join(NEWER, 'draft.json')) ? NEWER : APPLY, 'draft.json'), 'utf8'));
 const ASSETS = { a100: fs.readFileSync(path.join(APPLY, 'a100.mp3')), a85: fs.readFileSync(path.join(APPLY, 'a85.mp3')), pic: fs.readFileSync(path.join(APPLY, 'pic.jpg')) };
+const PICS = buildPictures(pack.sentences);
 const PANELS = [...new Set(pack.sentences.map(s => s.si))].sort((a, b) => a - b);
 const NP = PANELS.length;
 // the fake voice: 4 s of the real narration then 1.6 s of quiet, looping (the quiet lets the 1.2 s silence rule end a take)
@@ -44,18 +49,47 @@ ff('-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '6', QUIET);
 ff('-f', 'lavfi', '-i', 'color=c=0x4a90e2:s=320x180:d=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', path.join(tmp, 'story.mp4'));
 const VIDEO = fs.readFileSync(path.join(tmp, 'story.mp4'));
 
+// ---------- the scorer stub: ONE helper, the exact shapes of spec 3.1 ----------
+// mode: 'pass' (every word green, 3 stars) | 'weak' (the last word yellow, 2 stars) | 'low' (first word green, the rest unheard, 1 star)
+//       | 'zero' (nothing right, 1 star). Round 3 answers with keys. Never carries a transcript.
+const STOPW = new Set('a an the and or but to of in on at is are was were do does did has have had i he she it we they you my his her your our their this that not with for from so as be'.split(' '));
+function sayBody(f, mode = 'pass') {
+  const pic = PICS[Number(f.panel)];
+  if (Number(f.round) === 3) {
+    const words = [...new Set(pic.units.flatMap(u => (u.text.toLowerCase().match(/[a-z']{3,}/g) || [])).filter(w => !STOPW.has(w)))].slice(0, 8);
+    const total = Math.max(1, words.length);
+    const said = mode === 'pass' ? total : mode === 'weak' ? Math.max(1, total - 1) : mode === 'low' ? 0 : 0;
+    const keys = words.map((t, i) => ({ t, on: i < said }));
+    const pass = said / total >= 0.4;
+    return { ok: true, pass, stars: said === total ? 3 : pass ? 2 : 1, correct: said, total, weak: (keys.find(k => !k.on) || { t: '' }).t, keys };
+  }
+  const toks = pic.units[Number(f.unit)].text.split(/\s+/).filter(Boolean);
+  const total = toks.length;
+  const right = mode === 'pass' ? total : mode === 'weak' ? total - 1 : mode === 'low' ? 1 : 0;
+  const words = toks.map((t, i) => ({ t, s: i < right ? 'ok' : mode === 'weak' && i === total - 1 ? 'near' : 'none' }));
+  const pass = right / total >= 0.5;
+  const weakTok = mode === 'pass' ? '' : (toks[mode === 'weak' ? total - 1 : right] || '').replace(/[^A-Za-z'’-]/g, '');
+  return { ok: true, pass, stars: right === total ? 3 : pass ? 2 : 1, correct: right, total, weak: weakTok, words };
+}
+const parseForm = buf => {
+  const t = buf.toString('latin1'), f = {};
+  for (const k of ['code', 'task_id', 'panel', 'round', 'unit']) { const m = new RegExp('name="' + k + '"\\r\\n\\r\\n([^\\r]*)\\r\\n').exec(t); f[k] = m ? m[1] : undefined; }
+  f.wav = /name="audio"[\s\S]*RIFF[\s\S]*WAVE/.test(t); f.bytes = buf.length; f.multipart = /multipart\/form-data/.test(''); // content-type is read from the headers by the caller
+  return f;
+};
+
 // ---------- a tiny model of the server (spec 4.2 / 4.3, shapes of claude-bg/mark-osad-wake b5b333e) ----------
 function makeSv(o = {}) {
-  const sv = { diamonds: 355, week: ['2026-12-14', '2026-12-20'], failPlay: 0, plays: [], submits: [] };
+  const sv = { diamonds: 355, week: ['2026-12-14', '2026-12-20'], open: o.open !== false, failPlay: 0, plays: [], submits: [], says: [], say: o.say || ((n, f) => ({ body: sayBody(f, 'pass') })) };
   sv.failPlay = o.failPlay || 0;
-  sv.wake = o.wake === null ? null : { awake: [], voiced: [], plays: 0, paid: 0, ...(o.wake || {}) };
+  sv.wake = o.wake === null ? null : { awake: [], voiced: [], plays: 0, paid: 0, tries: { said: 0, low: 0, off: 0 }, ...(o.wake || {}) };
   return sv;
 }
 const cover = (list, panels) => panels.every(p => list.includes(p));
 function storyView(sv) {
   const done = { best: 3, plays: 1, paid: 10, state: 'passed' };
   const stations = { pic: done, boss: done, fix_mem: done, say: { best: 0, plays: 0, paid: 0, state: 'open' } };
-  const v = { task_id: TASK, story_key: pack.key, title: pack.title, mode: 'retell', week_start: sv.week[0], due_date: sv.week[1], open: true, stations, bonus: {}, video: { status: 'todo' }, done: 3, pack: { ready: true, audio: true } };
+  const v = { task_id: TASK, story_key: pack.key, title: pack.title, mode: 'retell', week_start: sv.week[0], due_date: sv.week[1], open: sv.open, stations, bonus: {}, video: { status: 'todo' }, done: 3, pack: { ready: true, audio: true } };
   if (sv.wake) {
     const w = sv.wake, best = cover(w.voiced, PANELS) ? 3 : cover(w.awake, PANELS) ? 1 : 0;
     v.wake = { enabled: true, awake: w.awake, voiced: w.voiced, np: NP, paid: w.paid, done: cover(w.awake, PANELS) };
@@ -67,10 +101,11 @@ function applyWake(sv, b) {
   if (!sv.wake) return [400, { ok: false, error: 'game_invalid' }];
   if (!Number.isInteger(b.panel) || !PANELS.includes(b.panel) || typeof b.voiced !== 'boolean') return [400, { ok: false, error: 'panel_invalid', message: 'Bức tranh không hợp lệ.' }];
   const w = sv.wake; w.plays++;
+  for (const k of ['said', 'low', 'off']) if (Number.isInteger(b[k]) && b[k] >= 0 && b[k] <= 60) w.tries[k] += b[k];
   if (!w.awake.includes(b.panel)) w.awake.push(b.panel);
   if (b.voiced && !w.voiced.includes(b.panel)) w.voiced.push(b.panel);
   let awarded = 0;
-  if (w.paid === 0 && cover(w.voiced, PANELS)) { awarded = 10; w.paid = 10; sv.diamonds += 10; }
+  if (sv.open && w.paid === 0 && cover(w.voiced, PANELS)) { awarded = 10; w.paid = 10; sv.diamonds += 10; }
   return [200, { ok: true, wake: { awake: w.awake, voiced: w.voiced, np: NP, paid: w.paid, done: cover(w.awake, PANELS) }, diamonds_awarded: awarded, diamonds: sv.diamonds, story: storyView(sv) }];
 }
 
@@ -97,7 +132,7 @@ function serveDist() {
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r({ srv, base: `http://127.0.0.1:${srv.address().port}` })));
 }
 async function stubApi(context, sv) {
-  const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
   await context.route('**/fonts.g*/**', r => r.abort());
   await context.route('**/api/**', async route => {
     const u = new URL(route.request().url()), p = u.pathname, q = u.searchParams, method = route.request().method();
@@ -108,6 +143,17 @@ async function stubApi(context, sv) {
     if (p === '/api/read2lead-homework-asset') {
       const name = q.get('name');
       return route.fulfill({ status: 200, contentType: name === 'pic.jpg' ? 'image/jpeg' : 'audio/mpeg', body: name === 'a100.mp3' ? ASSETS.a100 : name === 'a85.mp3' ? ASSETS.a85 : ASSETS.pic });
+    }
+    if (p === '/api/read2lead-homework-say' && method === 'POST') {
+      const f = parseForm(route.request().postDataBuffer() || Buffer.alloc(0));
+      f.ct = route.request().headers()['content-type'] || ''; f.at = Date.now();
+      sv.says.push(f);
+      const out = await sv.say(sv.says.length, f);
+      if (out.hang) return new Promise(() => {});
+      if (out.delay) await sleep(out.delay);
+      if (out.abort) return route.abort('failed').catch(() => {});
+      if (out.raw !== undefined) return route.fulfill({ status: out.status || 200, contentType: 'application/json', body: out.raw }).catch(() => {});
+      return json(route, out.body, out.status || 200);
     }
     if (p === '/api/read2lead-homework-play' && method === 'POST') {
       const body = JSON.parse(route.request().postData() || '{}');
@@ -135,10 +181,10 @@ async function newPage(browser, base, sv, { size = { width: 390, height: 844 }, 
   await context.addInitScript(PROBE);
   await stubApi(context, sv);
   const reqs = [];
-  context.on('request', r => { if (r.method() !== 'GET') { const b = r.postDataBuffer(); reqs.push({ url: new URL(r.url()).pathname, ct: r.headers()['content-type'] || '', len: b ? b.length : 0, riff: b ? b.subarray(0, 4).toString() === 'RIFF' : false, body: b && b.length < 2000 ? b.toString('utf8') : '' }); } });
+  context.on('request', r => { if (r.method() !== 'GET') { const b = r.postDataBuffer(); reqs.push({ url: new URL(r.url()).pathname, ct: r.headers()['content-type'] || '', len: b ? b.length : 0, riff: b ? b.subarray(0, 4).toString() === 'RIFF' : false, wavInside: b ? b.includes(Buffer.from('WAVEfmt')) : false, body: b && b.length < 2000 ? b.toString('utf8') : '' }); } });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push('pageerror ' + String(e)));
-  page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED|Failed to load resource|status of 5|status of 4/.test(m.text())) errors.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED|Failed to load resource|status of 5|status of 4|net::ERR/.test(m.text())) errors.push(m.text()); });
   return { context, page, errors, base, sv, reqs, size };
 }
 const gameUrl = (base, extra = '') => `${base}/read2lead/homework?code=${CODE}&task=${TASK}${extra}`;
@@ -159,16 +205,16 @@ async function drive(h, { stop = ['all'], hooks = {}, stats = {}, timeout = 9000
     const s = await st(h.page);
     if (!s) { await sleep(150); continue; }
     if (stop.includes(s.screen)) return s;
-    const key = [s.screen, s.round, s.panel, s.ui, s.fails].join(':');
+    const key = [s.screen, s.round, s.panel, s.ui, s.fails, s.lows, s.result, h.sv.says.length].join(':');
     if (key === lastKey && Date.now() - lastAt < 4000) { await sleep(120); continue; }
-    if (['listen', 'rec'].includes(s.screen)) { await sleep(120); continue; }
+    if (['listen', 'rec', 'think'].includes(s.screen)) { await sleep(120); continue; }
     lastKey = key; lastAt = Date.now();
     if (hooks[s.screen] && await hooks[s.screen](s)) continue;
     stats[s.screen] = (stats[s.screen] || 0) + 1;
     const click = sel => h.page.click(sel, { timeout: 5000 }).catch(() => {});
     if (s.screen === 'start') await click('[data-act=go]');
     else if (s.screen === 'ready') await click('[data-act=mic]');
-    else if (s.screen === 'compare') await click('[data-act=same]');
+    else if (s.screen === 'result') await click('[data-act=next], [data-act=goon], [data-act=again]');
     else if (s.screen === 'cant') await click(onCant === 'skip' && s.skipVisible ? '[data-act=skip]' : '[data-act=retry]');
     else if (s.screen === 'awake') await click('[data-act=nextpic], [data-act=toall]');
     await sleep(150);
@@ -176,12 +222,34 @@ async function drive(h, { stop = ['all'], hooks = {}, stats = {}, timeout = 9000
 }
 const open = async (h, extra = '&play=wake') => { await h.page.goto(gameUrl(h.base, extra)); await poll(h.page, () => (window.__state && window.__state().screen === 'start') || document.querySelector('#hw-unavailable:not([hidden])'), null, 30000); };
 const posts = h => h.reqs.filter(r => r.url === '/api/read2lead-homework-play');
+const SAY = '/api/read2lead-homework-say';
+// before "Nộp bài": the play events are tiny JSON; the ONLY request that carries audio is the scorer's, one per take that was sent
 function assertNothingUploaded(h, what) {
-  const bad = h.reqs.filter(r => r.url !== '/api/read2lead-homework-play' && r.url !== '/api/read2lead-homework-submit');
-  assert.deepEqual(bad, [], what + ': only the play event is ever posted');
+  const bad = h.reqs.filter(r => ![SAY, '/api/read2lead-homework-play', '/api/read2lead-homework-submit'].includes(r.url));
+  assert.deepEqual(bad, [], what + ': only play events and the scorer are ever posted');
   for (const r of posts(h)) { assert.match(r.ct, /^application\/json/); assert.ok(r.len < 400 && !r.riff, what + ': a play event is a tiny JSON, no audio (' + r.len + ' bytes)'); }
-  assert.equal(h.reqs.filter(r => /audio|octet|video/.test(r.ct) || r.riff).length, 0, what + ': no request carries audio');
+  const says = h.reqs.filter(r => r.url === SAY);
+  assert.equal(says.length, h.sv.says.length, what + ': every scorer call is one request');
+  for (const r of says) { assert.match(r.ct, /^multipart\/form-data/); assert.ok(r.wavInside, what + ': the scorer gets a WAV'); }
+  assert.equal(h.reqs.filter(r => r.url !== SAY && (/audio|octet|video/.test(r.ct) || r.riff)).length, 0, what + ': no other request carries audio');
 }
+const say = h => h.sv.says;
+const click = (h, sel) => h.page.click(sel, { timeout: 8000 });
+const waitScreen = (h, name, t = 40000) => poll(h.page, n => window.__state().screen === n, name, t);
+const text = (h, sel) => h.page.locator(sel).innerText();
+// the first tap that reaches a take: round 1 speaks the book, then the mic opens by itself; rounds 2 and 3 wait for the mic tap
+async function toResult(h, { t = 60000 } = {}) {
+  for (const end = Date.now() + t; Date.now() < end;) {
+    const s = await st(h.page);
+    if (s.screen === 'result') return s;
+    if (s.screen === 'ready') await h.page.click('[data-act=mic]').catch(() => {});
+    await sleep(150);
+  }
+  throw new Error('no result screen: ' + JSON.stringify(await st(h.page)));
+}
+const btns = h => h.page.evaluate(() => [...document.querySelectorAll('.wk-screen [data-act]')].map(b => ({ act: b.dataset.act, label: b.textContent.trim(), h: Math.round(b.getBoundingClientRect().height), w: Math.round(b.getBoundingClientRect().width), cls: b.className })));
+// resume where only the first picture is left: its steps are the ones the scenario plays
+const lastOne = (o = {}) => makeSv({ wake: { awake: PANELS.slice(1), voiced: PANELS.slice(1), plays: NP - 1 }, ...o });
 
 // ---------- scenarios ----------
 async function full(vb, base) {
@@ -194,25 +262,26 @@ async function full(vb, base) {
   ok('path: row 4 is "Wake the Story" with its sub-line and "Chơi"; the "Say it like the book" row is gone');
   await row.click(); await poll(h.page, () => window.__state && window.__state().screen === 'start');
   await shot(h, 's1-390-built');
-  const stats = {}; let sawBook = false, sawMe = false, checked = false;
+  const stats = {}; let r3 = false, first = false;
   const t0 = Date.now();
-  await drive(h, { stats, hooks: { compare: async () => {
-    // asserted ONCE (the first compare screen): book, then the child, then both buttons back to "play"
-    if (!checked) { checked = true; const t = Date.now(); while (Date.now() - t < 20000) { const p = (await st(h.page)).playing; if (p === 'book') sawBook = true; if (p === 'me') { sawMe = true; break; } await sleep(80); } 
-      if (sawMe) { await poll(h.page, () => window.__state().playing === null, null, 15000); assert.equal(await h.page.locator('.wk-pl svg path[d^="M8 5"]').count(), 2, 'both play buttons show "play" again'); } }
+  await drive(h, { stats, hooks: { result: async s => {
+    if (!first) { first = true; assert.equal(await h.page.locator('[data-act=pbook]').isVisible(), true); assert.equal(await h.page.locator('[data-act=pme]').isVisible(), true); assert.equal((await st(h.page)).playing, null, 'nothing plays by itself on the result screen'); }
+    if (s.round === 3 && !r3) { r3 = true; assert.match(await text(h, '.wk-ask'), /Con đã kể được/); assert.ok(await h.page.locator('.wk-keys span').count() >= 1); assert.match(await text(h, '.wk-res'), /Giỏi! \d+\/\d+ từ/); }
     return false; } } });
-  assert.ok(sawBook && sawMe, 'compare plays the book, then the child, by itself');
-  ok("the compare screen plays the book then the child's own take by itself (through the shared audio context)");
+  assert.ok(first && r3, 'a result screen in rounds 1-2 and one in round 3 (chips) were seen');
   const s = await st(h.page);
   assert.equal(s.awake.length, NP); assert.equal(s.voiced.length, NP); assert.equal(s.awarded, 10);
   assert.match(await h.page.locator('.wk-gem').innerText(), /\+10 kim cương!/);
   assert.equal(await gum(h), 1, 'ONE getUserMedia for the whole visit');
   const wakes = posts(h).map(r => JSON.parse(r.body)).filter(b => b.event === 'wake');
   assert.deepEqual(wakes.map(b => b.panel), PANELS); assert.ok(wakes.every(b => b.voiced === true && b.secs >= 1));
-  ok(`W6 full run: all ${NP} pictures woke by themselves, ${wakes.length} saves with voiced:true, s7 shows "+10 kim cương!" from the server (${Math.round((Date.now() - t0) / 1000)} s, ${stats.cant || 0} retried take(s))`);
+  assert.ok(wakes.every(b => b.said >= 3 && b.low === 0 && b.off === 0), 'each wake event carries said/low/off: ' + JSON.stringify(wakes[0]));
+  assert.equal(sv.wake.tries.said, say(h).length, 'said = the steps that ended with a score');
+  ok(`W6 full run: all ${NP} pictures woke by themselves, ${wakes.length} saves with voiced:true and said/low/off, s7 shows "+10 kim cương!" from the server (${Math.round((Date.now() - t0) / 1000)} s, ${stats.cant || 0} retried take(s), ${say(h).length} scored takes)`);
   assert.equal(await gum(h), 1); ok('W7: exactly one getUserMedia call for the whole visit');
-  assertNothingUploaded(h, 'wake game'); ok('W9: nothing but tiny JSON play events posted before "Nộp bài", no audio in any request');
+  assertNothingUploaded(h, 'wake game'); ok('W9: only /api/read2lead-homework-say received audio (one WAV per take); play events are tiny JSON');
   assert.equal(sv.wake.paid, 10);
+  assert.equal(await h.page.locator('.wk-end').count(), 0, 'everything voiced: no "Còn tranh" card');
   await shot(h, 's7-390-built');
   // the film strip during a real recording
   const href = await h.page.locator('[data-act=film]').getAttribute('href'); assert.match(href, /film=1&from=wake/);
@@ -270,9 +339,11 @@ async function skipPath(vb, base, mode, expectText, label, { block = false } = {
   const stats = {}; const done = await drive(h, { onCant: 'skip', stats });
   assert.equal(done.awake.length, NP); assert.equal(done.voiced.length, 0); assert.equal(done.awarded, 0);
   assert.equal(await h.page.locator('.wk-gem').count(), 0, 'no diamond box');
-  assert.match(await h.page.locator('.wk-again').innerText(), /Còn tranh 1, 2, 3, 4 và 5 chưa nghe thấy giọng con\. Nói lại để nhận 💎 nhé\./);
+  assert.match(await text(h, '.wk-end'), /Còn 5 tranh nữa![\s\S]*Con nói lại các tranh này cho rõ là nhận 10 kim cương\.[\s\S]*Nói lại tranh 1/);
   assert.ok(await h.page.locator('[data-act=film]').isVisible()); assert.equal(sv.wake.paid, 0); assert.ok(posts(h).every(r => JSON.parse(r.body).voiced === false));
-  ok(`W8 ${label}: s9 with its Vietnamese text and the skip button at once; every picture skipped to s7 with no diamonds, the "say picture again" line and "Quay video" working`);
+  assert.ok(posts(h).every(r => !('said' in JSON.parse(r.body))), 'a microphone skip sends no said/low/off');
+  assert.equal(say(h).length, 0, 'nothing was scored');
+  ok(`W8 ${label}: s9 with its Vietnamese text and the skip button at once; every picture skipped to the end with no diamonds, the "Còn 5 tranh nữa!" card and "Quay video" working`);
   await clean(h, label); await h.context.close();
 }
 
@@ -288,9 +359,9 @@ async function silent(sb, base) {
   const done = await drive(h, { onCant: 'skip' });
   assert.equal(done.awake.length, NP); assert.equal(done.voiced.length, NP - 1); assert.equal(done.awarded, 0);
   assert.equal(await h.page.locator('.wk-gem').count(), 0);
-  assert.match(await h.page.locator('.wk-again').innerText(), new RegExp(`Còn tranh ${PANELS[NP - 1] + 1} chưa nghe thấy giọng con`));
-  assert.equal(await gum(h), 1);
-  ok('W8 silent takes: s9 after each, skip button after two, skipping every step lands on s7 with no diamonds and "Còn tranh 5 chưa nghe thấy giọng con"');
+  assert.match(await text(h, '.wk-end'), new RegExp(`Còn tranh ${PANELS[NP - 1] + 1} thôi!`));
+  assert.equal(await gum(h), 1); assert.equal(say(h).length, 0, 'a take the phone did not hear is never sent');
+  ok('W8 silent takes: s9 after each, skip button after two, skipping every step lands on the end card "Còn tranh 5 thôi!" with no diamonds; nothing was sent to the scorer');
   await clean(h, 'silent'); await h.context.close();
 }
 
@@ -338,7 +409,7 @@ async function zalo(vb, base) {
   await clean(h, 'zalo'); await h.context.close();
 }
 
-// B2: double taps never lock the child out and never pass two steps
+// B2: double taps never lock the child out, never send two recordings and never pass two steps
 async function doubletap(vb, base) {
   const sv = makeSv(), h = await newPage(vb, base, sv);
   await open(h); await h.page.click('[data-act=go]');
@@ -346,19 +417,32 @@ async function doubletap(vb, base) {
   // round 1 -> 2 by the normal way; then two fast taps on the mic
   await drive(h, { stop: ['ready'] });
   let s = await st(h.page); assert.equal(s.round, 2);
+  const before0 = say(h).length;
   await dbl('[data-act=mic]');
   await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
   s = await st(h.page); assert.equal(s.micIssue, null, 'two taps on the mic: never a mic problem');
   assert.equal(await gum(h), 1);
   ok('B2 double tap on the mic: one take starts, no "busy" lock-out, micIssue stays null');
-  await poll(h.page, () => window.__state().screen === 'compare', null, 30000);
-  await poll(h.page, () => window.__state().playing === null || window.__state().playing === 'me', null, 20000);
+  await poll(h.page, () => window.__state().screen === 'result', null, 30000);
+  assert.equal(say(h).length - before0, 1, 'two taps on the mic send ONE recording');
+  ok('B2 one take = one request to the scorer, even after a double tap on the mic');
   const before = await st(h.page);
-  await dbl('[data-act=same]'); await sleep(900);
+  await dbl('[data-act=next]'); await sleep(900);
   const after = await st(h.page);
   const step = x => (x.round - 1) * 100 + x.ui + x.panel * 1000;
-  assert.equal(step(after) - step(before), 1, 'two taps on "Giống rồi" pass exactly one step: ' + JSON.stringify([before.round, before.ui, after.round, after.ui]));
-  ok('B2 double tap on "Giống rồi →": exactly one step');
+  assert.equal(step(after) - step(before), 1, 'two taps on "Tiếp →" pass exactly one step: ' + JSON.stringify([before.round, before.ui, after.round, after.ui]));
+  assert.equal(after.stats.said, before.stats.said + 1, 'and count once');
+  ok('B2 double tap on "Tiếp →": exactly one step, counted once');
+  // Đi tiếp: two taps = one step
+  const sv3 = lastOne({ say: (n, f) => ({ body: sayBody(f, Number(f.round) === 1 && Number(f.unit) === 0 ? 'low' : 'pass') }) }), g = await newPage(vb, base, sv3);
+  await open(g); await g.page.click('[data-act=go]');
+  for (let i = 0; i < 3; i++) { await toResult(g); if (i < 2) await g.page.click('[data-act=again]'); await sleep(300); }
+  await poll(g.page, () => window.__state().goOnVisible === true, null, 5000);
+  const b4 = await st(g.page);
+  await g.page.evaluate(() => { const b = document.querySelector('[data-act=goon]'); b.click(); b.click(); }); await sleep(900);
+  const af = await st(g.page);
+  assert.equal((af.round - 1) * 100 + af.ui - ((b4.round - 1) * 100 + b4.ui), 1, 'two taps on "Đi tiếp" pass exactly one step');
+  ok('B2 double tap on "Đi tiếp →": exactly one step');
   // skip: the skip screen with a denied mic
   const sv2 = makeSv(), d = await newPage(vb, base, sv2, { mode: 'denied' });
   await open(d); await d.page.click('[data-act=go]'); await poll(d.page, () => window.__state().screen === 'cant', null, 20000);
@@ -369,12 +453,12 @@ async function doubletap(vb, base) {
   await poll(d.page, () => window.__state().screen === 'awake'); await dd('[data-act=nextpic]'); await sleep(600);
   const nx = await st(d.page); assert.equal(nx.panel, PANELS[1], 'two taps on "Đánh thức tranh N" go to the next picture once');
   ok('B2 double tap on skip and on "Đánh thức tranh N": one step each');
-  await clean(h, 'doubletap'); await clean(d, 'doubletap denied'); await h.context.close(); await d.context.close();
+  await clean(h, 'doubletap'); await clean(d, 'doubletap denied'); await clean(g, 'doubletap goon'); await h.context.close(); await d.context.close(); await g.context.close();
 }
 
 // B3: page hidden while the book speaks in round 1
 async function hidden(vb, base) {
-  const sv = makeSv(), h = await newPage(vb, base, sv);
+  const sv = makeSv({ say: (n, f) => ({ delay: n === 1 ? 1500 : 0, body: sayBody(f, 'pass') }) }), h = await newPage(vb, base, sv);
   await open(h); await h.page.click('[data-act=go]');
   await poll(h.page, () => window.__state().screen === 'listen', null, 20000);
   const vis = hide => h.page.evaluate(x => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')); }, hide);
@@ -388,7 +472,12 @@ async function hidden(vb, base) {
   ok('B3 hidden then back on "listen": the book starts again');
   await poll(h.page, () => window.__state().screen === 'rec', null, 30000);
   ok('B3 ...and then the mic opens by itself');
-  await h.page.click('[data-act=stoptake]'); await poll(h.page, () => ['compare', 'cant'].includes(window.__state().screen), null, 15000);
+  await h.page.click('[data-act=stoptake]');
+  // the answer arrives while the page is hidden: the result still shows, nothing plays
+  await poll(h.page, () => window.__state().screen === 'think', null, 15000); await vis(true);
+  await poll(h.page, () => window.__state().screen === 'result', null, 15000);
+  assert.equal((await st(h.page)).playing, null); await vis(false);
+  ok('B3 an answer that comes while the page is hidden still shows its result and plays nothing');
   // the mic tap on the listen screen
   const sv2 = makeSv(), g = await newPage(vb, base, sv2);
   await open(g); await g.page.click('[data-act=go]'); await poll(g.page, () => window.__state().screen === 'listen' && window.__state().playing === 'book', null, 20000);
@@ -403,26 +492,204 @@ async function hidden(vb, base) {
   await clean(h, 'hidden'); await h.context.close(); await g.context.close(); await w.context.close();
 }
 
-// ---------- screenshots ----------
-async function shotRun(vb, base, size, all) {
-  const w = size.width, sv = makeSv(), h = await newPage(vb, base, sv, { size });
-  await open(h); if (all) await shot(h, `s1-${w}-built`);
-  const got = {};
-  const hooks = {
-    ready: async s => { if (s.round === 2 && !got.r2) { got.r2 = 1; await sleep(500); if (all) await shot(h, `s4-${w}-built`); } if (s.round === 3 && !got.r3) { got.r3 = 1; await sleep(500); await shot(h, `s5-${w}-built`); await h.page.click('[data-act=hint]'); await sleep(300); await shot(h, `s5hint-${w}-built`); await h.page.click('[data-act=hint]'); } return false; },
-    compare: async () => { if (!got.cmp) { got.cmp = 1; await poll(h.page, () => window.__state().playing === 'me', null, 20000).catch(() => {}); if (all) await shot(h, `s3-${w}-built`); } return false; },
-    awake: async () => { if (!got.aw) { got.aw = 1; await sleep(400); if (all) await shot(h, `s6-${w}-built`); } return false; },
-  };
-  await h.page.click('[data-act=go]');
-  poll(h.page, () => window.__state().screen === 'rec', null, 60000).then(async () => { await sleep(900); await shot(h, `s2-${w}-built`); }).catch(() => {});
-  await drive(h, { hooks });
-  if (all) await shot(h, `s7-${w}-built`);
-  await Promise.all([h.page.waitForNavigation(), h.page.click('[data-act=film]')]);
-  await h.page.waitForSelector('#wk-film .wk-pn', { timeout: 20000 }); await sleep(600);
-  if (all) await shot(h, `s8pre-${w}-built`);
-  await h.page.click('#hw-rec'); await poll(h.page, () => document.getElementById('hw-rec').dataset.recording === 'true', null, 20000); await sleep(600);
-  await shot(h, `s8-${w}-built`);
-  await h.page.click('#hw-rec'); await clean(h, 'shots ' + w); await h.context.close();
+// ---------- the scorer: C1 ----------
+
+// k1 -> k2 / k3 and what each button does; the texts of 4.2 as they appear on the real page
+async function score(vb, base) {
+  const sv = lastOne({ say: (n, f) => ({ delay: n === 1 ? 1200 : 0, body: sayBody(f, n === 1 ? 'weak' : n === 2 ? 'pass' : n === 3 ? 'low' : n === 4 ? 'zero' : 'pass') }) }), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  await waitScreen(h, 'think');
+  assert.match(await text(h, '.wk-lis'), /Minny đang nghe…[\s\S]*Con chờ một chút nhé\./);
+  assert.equal(await h.page.locator('.wk-screen [data-act]').evaluateAll(l => l.filter(b => ['again', 'next', 'goon'].includes(b.dataset.act)).length), 0, 'k1 has no result buttons yet');
+  ok('k1: "Minny đang nghe…" / "Con chờ một chút nhé." while the scorer works');
+  let s = await toResult(h);
+  // k2: pass, one yellow word, 2 stars
+  assert.match(await text(h, '.wk-res'), /Giỏi! (\d+)\/(\d+) từ[\s\S]*Nghe lại chữ “[A-Za-z'’-]+” rồi thử lần nữa nhé\./);
+  assert.equal(await h.page.locator('.wk-w.near').count(), 1); assert.ok(await h.page.locator('.wk-w.ok').count() >= 1);
+  assert.match(await text(h, '.wk-leg'), /Xanh = con nói rõ · Vàng = gần đúng/);
+  assert.equal(await h.page.locator('.wk-w .wk-sr').count(), await h.page.locator('.wk-w').count(), 'every word has a screen-reader text');
+  assert.match(await h.page.locator('.wk-w.near .wk-sr').innerText(), /gần đúng/);
+  assert.equal(await h.page.locator('.wk-stars path[fill="#FFC83D"]').count(), 2);
+  let b = await btns(h); assert.deepEqual(b.filter(x => ['again', 'next', 'goon'].includes(x.act)).map(x => x.label), ['Nói lại', 'Tiếp →']);
+  assert.ok(b.every(x => x.h >= 44 && x.w >= 44), 'every target is at least 44px: ' + JSON.stringify(b.map(x => [x.act, x.h, x.w])));
+  assert.equal(s.stats.said, 0, 'a take that was only answered is not yet a finished step');
+  ok('k2: green + yellow words with legend, 2 stars, the tip with the weak word, "Nói lại" + "Tiếp →", targets >= 44px');
+  // Nghe sách / Nghe con toggle and never start by themselves
+  assert.equal((await st(h.page)).playing, null);
+  await click(h, '[data-act=pbook]'); await poll(h.page, () => window.__state().playing === 'book', null, 5000);
+  assert.match(await text(h, '[data-act=pbook]'), /Dừng/); await click(h, '[data-act=pbook]'); await poll(h.page, () => window.__state().playing === null, null, 5000);
+  await click(h, '[data-act=pme]'); await poll(h.page, () => window.__state().playing === 'me' || window.__state().playing === null, null, 5000);
+  await click(h, '[data-act=pme]').catch(() => {}); await poll(h.page, () => window.__state().playing === null, null, 8000);
+  ok('"Nghe sách" and "Nghe con" toggle to stop and never start by themselves');
+  // Nói lại after a pass in round 1: the book speaks, then the mic opens, a second take (all green)
+  await click(h, '[data-act=again]'); await poll(h.page, () => window.__state().screen === 'listen' || window.__state().screen === 'rec', null, 8000);
+  s = await toResult(h);
+  assert.match(await text(h, '.wk-res'), /Con nói rất rõ!/); assert.equal(await h.page.locator('.wk-stars path[fill="#FFC83D"]').count(), 3); assert.equal(await h.page.locator('.wk-w.near').count(), 0);
+  ok('k2 clean: "Con nói rất rõ!" and 3 stars after "Nói lại"');
+  // a low: one button only, the dots
+  await click(h, '[data-act=again]'); s = await toResult(h);
+  assert.match(await text(h, '.wk-res'), /Gần được rồi![\s\S]*Con nghe sách, rồi nói chậm cả câu nhé\./);
+  b = (await btns(h)).filter(x => ['again', 'next', 'goon'].includes(x.act)); assert.deepEqual(b.map(x => x.label), ['Nói lại']); assert.match(b[0].cls, /wk-btn--sun/);
+  assert.equal(await h.page.locator('.wk-tries span:not(.o)').count(), 1); assert.equal(await h.page.locator('.wk-stars path[fill="#FFC83D"]').count(), 1); assert.equal(s.lows, 1);
+  ok('k3: low = "Gần được rồi!", one yellow button "Nói lại", one try dot, 1 star, no sound');
+  // zero words right
+  await click(h, '[data-act=again]'); s = await toResult(h);
+  assert.match(await text(h, '.wk-res'), /Mình thử lại nhé!/); assert.equal(s.lows, 2); assert.equal(s.goOnVisible, false);
+  ok('low with nothing right = "Mình thử lại nhé!", still only "Nói lại" on the 2nd try');
+  assertNothingUploaded(h, 'score'); await clean(h, 'score'); await h.context.close();
+}
+
+// 3 lows -> Đi tiếp -> the picture wakes not voiced, no 💎 -> end card -> redo -> +10 (once)
+async function lowgoon(vb, base, { closed = false } = {}) {
+  const sv = lastOne({ open: !closed, say: (n, f) => ({ body: sayBody(f, !sv.redo && Number(f.round) === 1 && Number(f.unit) === 0 ? 'low' : 'pass') }) });
+  const h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  for (let i = 1; i <= 3; i++) {
+    const s = await toResult(h); assert.equal(s.lows, i); assert.equal(s.goOnVisible, i === 3);
+    if (i < 3) { assert.equal(await h.page.locator('[data-act=goon]').count(), 0); await click(h, '[data-act=again]'); }
+  }
+  assert.match(await text(h, '.wk-res'), /Con cố gắng lắm!/);
+  const line = await text(h, '.wk-res');
+  if (closed) { assert.match(line, /Câu này khó\. Con đi tiếp nhé\./); assert.ok(!/💎/.test(line), 'week closed: 💎 is NOT promised'); }
+  else assert.match(line, /Câu này khó\. Con đi tiếp, lát nữa quay lại để nhận 💎 nhé\./);
+  const b = (await btns(h)).filter(x => ['again', 'next', 'goon'].includes(x.act)); assert.deepEqual(b.map(x => x.label), ['Nói lại', 'Đi tiếp →']); assert.match(b[1].cls, /wk-btn--sun/);
+  assert.equal(await h.page.locator('.wk-tries span:not(.o)').count(), 3);
+  await shot(h, 'k4-3rd-low');
+  ok(`3rd low: "Con cố gắng lắm!", "Nói lại" + "Đi tiếp →", 3 dots, ${closed ? 'NO 💎 promise (week closed)' : 'the 💎 line (week open, nothing paid)'}`);
+  await click(h, '[data-act=goon]');
+  const done = await drive(h);
+  assert.equal(done.awake.length, NP); assert.equal(done.awarded, 0, 'Đi tiếp = no 💎'); assert.deepEqual(done.voiced, PANELS.slice(1), 'the picture woke but is not voiced');
+  const w = posts(h).map(r => JSON.parse(r.body)).filter(x => x.event === 'wake').pop();
+  assert.equal(w.voiced, false); assert.equal(w.low, 1); assert.ok(w.said >= 3 && w.off === 0, 'the event carries the counts: ' + JSON.stringify(w));
+  assert.equal(await h.page.locator('.wk-gem').count(), 0);
+  // k6: the sand card replaces "Con thuộc truyện rồi đó!", the film button is white
+  const first = PANELS[0] + 1, card = await text(h, '.wk-end');
+  if (closed) { assert.match(card, new RegExp(`Còn tranh ${first} thôi!\\s*Con nói lại tranh ${first} cho rõ hơn nhé\\.\\s*Nói lại tranh ${first}\\s*$`)); assert.ok(!/💎|kim cương/.test(card), 'week closed: the end card does not promise 💎'); }
+  else assert.match(card, new RegExp(`Còn tranh ${first} thôi!\\s*Con nói lại tranh ${first} cho rõ là nhận 10 kim cương\\.\\s*Nói lại tranh ${first} · 10💎`));
+  assert.equal(await h.page.locator('.wk-done').count(), 0, '"Con thuộc truyện rồi đó!" is gone');
+  assert.ok(!/wk-btn--sun/.test(await h.page.locator('[data-act=film]').getAttribute('class')), 'Quay video is no longer the first choice');
+  assert.ok(await h.page.locator('.wk-end b').count() > 0);
+  await shot(h, 'k6-end');
+  ok(`k6: the sand card "Còn tranh ${first} thôi!" ${closed ? 'without 💎' : 'with the 10💎 button'}, Quay video is white, the old red line is gone`);
+  // redo -> pass -> +10 once (week open) / nothing (week closed)
+  sv.redo = true;
+  await click(h, '[data-act=redo]');
+  const after = await drive(h);
+  assert.deepEqual(after.voiced.sort(), PANELS.slice().sort());
+  if (closed) { assert.equal(after.awarded, 0); assert.equal(sv.wake.paid, 0, 'week closed: nothing is paid'); }
+  else { assert.equal(after.awarded, 10); assert.equal(sv.wake.paid, 10); assert.equal(sv.diamonds, 365); assert.match(await h.page.locator('.wk-gem').innerText(), /\+10 kim cương!/); }
+  assert.equal(await h.page.locator('.wk-end').count(), 0);
+  assert.equal(await gum(h), 1);
+  ok(closed ? 'redo and pass with the week closed: voiced, no 💎, no card' : 'redo and pass: the picture is voiced and +10 💎 arrives exactly once (355 -> 365)');
+  assertNothingUploaded(h, closed ? 'lowclosed' : 'lowgoon'); await clean(h, closed ? 'lowclosed' : 'lowgoon'); await h.context.close();
+}
+
+// the scorer fails in every way: the child sees "Minny chưa nghe được" and "Tiếp →" moves on; it never counts against the child
+async function failure(vb, base, name, say0, expectMs = [0, 6000]) {
+  const sv = lastOne({ say: say0 }), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  await poll(h.page, () => ['think', 'result'].includes(window.__state().screen), null, 40000);
+  const t0 = Date.now();
+  const s = await toResult(h, { t: 30000 }); const took = Date.now() - t0;
+  assert.ok(took >= expectMs[0] && took <= expectMs[1], `${name}: result after ${took} ms, expected ${expectMs}`);
+  assert.equal(s.result, 'off');
+  assert.match(await text(h, '.wk-res'), /Minny chưa nghe được[\s\S]*Tại mạng chậm, không phải tại con\. Con đi tiếp nhé!/);
+  assert.equal(await h.page.locator('.wk-tries').count(), 0, 'a failure of ours shows no try dots'); assert.equal(s.lows, 0);
+  const b = (await btns(h)).filter(x => ['again', 'next', 'goon'].includes(x.act)); assert.deepEqual(b.map(x => x.label), ['Nói lại', 'Tiếp →']);
+  assert.ok(b.every(x => x.h >= 44));
+  const before = (s.round - 1) * 100 + s.ui; await click(h, '[data-act=next]'); await sleep(700);
+  const a = await st(h.page); assert.equal((a.round - 1) * 100 + a.ui - before, 1, 'Tiếp → passes the step');
+  await shot(h, 'k7-' + name);
+  ok(`${name}: ${took} ms -> "Minny chưa nghe được", no try dots, "Tiếp →" moves on`);
+  // keep going to the end: the whole picture can be finished on failures alone, with off counted
+  const done = await drive(h);
+  const w = posts(h).map(r => JSON.parse(r.body)).filter(x => x.event === 'wake').pop();
+  assert.ok(w.off >= 1, 'off is counted: ' + JSON.stringify(w)); assert.equal(w.low, 0);
+  assert.equal(w.voiced, true, 'a failure of ours never costs the voice (not "skipped")');
+  await clean(h, name); await h.context.close();
+}
+
+async function offline(vb, base) {
+  const sv = lastOne(), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  await poll(h.page, () => window.__state().screen === 'listen', null, 20000);
+  await h.context.setOffline(true);
+  const s = await toResult(h);
+  assert.equal(s.result, 'off'); assert.equal(say(h).length, 0, 'offline: nothing is sent');
+  assert.match(await text(h, '.wk-res'), /Minny chưa nghe được/);
+  await h.context.setOffline(false);
+  ok('offline: the "Minny chưa nghe được" screen at once, no request was made');
+  await click(h, '[data-act=next]'); await sleep(500); assert.equal((await st(h.page)).ui + (await st(h.page)).round * 10 > 10, true);
+  await clean(h, 'offline'); await h.context.close();
+}
+
+// a late answer never lands on another screen
+async function late(vb, base) {
+  const sv = lastOne({ say: (n, f) => ({ delay: n === 1 ? 2500 : 0, body: sayBody(f, 'pass') }) }), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  await waitScreen(h, 'think');
+  await h.page.evaluate(() => window.__wakeLeave()); // the child left / the game closed while the scorer works
+  await sleep(4000);
+  const s = await st(h.page);
+  assert.equal(s.screen, 'think', 'the late answer did not turn the screen into a result'); assert.equal(s.result, null);
+  assert.equal(await h.page.locator('.wk-res').count(), 0); assert.deepEqual(s.stats, { said: 0, low: 0, off: 0 });
+  ok('late answer after leaving: dropped (still "think", no result, nothing counted)');
+  await clean(h, 'late'); await h.context.close();
+  // the same through the page: leave by the "Ra ngoài" link while the scorer works
+  const sv2 = lastOne({ say: (n, f) => ({ delay: 3000, body: sayBody(f, 'pass') }) }), g = await newPage(vb, base, sv2);
+  await open(g); await g.page.click('[data-act=go]'); await waitScreen(g, 'think');
+  await Promise.all([g.page.waitForNavigation(), g.page.click('.wk-back')]);
+  await sleep(3500);
+  assert.equal(posts(g).length, 0, 'nothing is saved by an answer that came after leaving');
+  await clean(g, 'late leave'); await g.context.close();
+  ok('late answer after "Ra ngoài": the page is gone, nothing saved, no errors');
+  // a slow answer for take 1 (past 8 s) then the child retries: the late answer can never land on take 2
+  const sv3 = lastOne({ say: (n, f) => (n === 1 ? { delay: 10500, body: sayBody(f, 'pass') } : { delay: 0, body: sayBody(f, 'low') }) }), k = await newPage(vb, base, sv3);
+  await open(k); await k.page.click('[data-act=go]');
+  let s3 = await toResult(k, { t: 30000 }); assert.equal(s3.result, 'off');
+  await click(k, '[data-act=again]'); s3 = await toResult(k, { t: 30000 });
+  assert.equal(s3.result, 'low', 'take 2 shows its own (low) answer');
+  await sleep(3500);
+  const s4 = await st(k.page); assert.equal(s4.result, 'low'); assert.equal(s4.screen, 'result'); assert.equal(s4.lows, 1);
+  ok('a first answer that arrives after the 8 s limit and after "Nói lại" never replaces take 2');
+  await clean(k, 'late retry'); await k.context.close();
+}
+
+async function badjson(vb, base) { await failure(vb, base, 'badjson', () => ({ raw: '{"ok":tru' })); await failure(vb, base, 'oddshape', () => ({ body: { ok: true, pass: 'yes', stars: 9 } })); }
+
+// ---------- screenshots (k1-k7 built to the approved pictures) ----------
+// One picture (the 3rd) is played with the scorer scripted per take; pictures 1, 2, 4, 5 are already awake and voiced, so the end card is k6.
+async function shotRun(vb, base, size, names) {
+  const w = size.width, P = PANELS[2], others = PANELS.filter(p => p !== P);
+  const plan = { weak: false };
+  const sv = makeSv({ wake: { awake: others, voiced: others, plays: NP - 1 }, say: (n, f) => {
+    if (plan.abort) { plan.abort = false; return { abort: true }; }
+    const mode = plan.mode || (Number(f.round) === 3 ? 'weak' : 'pass'); const d = plan.delay || 0; plan.delay = 0;
+    return { delay: d, body: sayBody(f, mode) };
+  } });
+  const h = await newPage(vb, base, sv, { size });
+  const want = n => names.includes(n);
+  const snap = async n => { if (want(n)) await shot(h, `${n}-${w}-built`); };
+  await open(h); await h.page.click('[data-act=go]');
+  // k1 + k2: the first take of round 1 (weak word)
+  plan.delay = 4500; plan.mode = 'weak';
+  await waitScreen(h, 'think'); await snap('k1');
+  let s = await toResult(h); await snap('k2'); plan.mode = null;
+  // k3 / k4: lows on the same step
+  plan.mode = 'low';
+  await click(h, '[data-act=again]'); s = await toResult(h); await snap('k3');
+  await click(h, '[data-act=again]'); s = await toResult(h);
+  await click(h, '[data-act=again]'); s = await toResult(h); assert.equal(s.goOnVisible, true); await snap('k4');
+  plan.mode = null;
+  await click(h, '[data-act=goon]');
+  let got7 = false, got5 = false;
+  await drive(h, { hooks: {
+    ready: async s2 => { if (s2.round === 2 && !got7) { got7 = true; plan.abort = true; } return false; },
+    result: async s2 => { if (s2.result === 'off' && got7 && !got7.done) { got7 = { done: true }; await snap('k7'); } if (s2.round === 3 && !got5) { got5 = true; await snap('k5'); } return false; },
+    all: async () => false,
+  } });
+  await snap('k6');
+  await clean(h, 'shots ' + w); await h.context.close();
 }
 
 // ---------- main ----------
@@ -435,11 +702,19 @@ const all = {
   nomic: (b, u) => skipPath(b, u, 'nomic', /Máy này chưa nghe được giọng con/, 'nomic'),
   norecorder: (b, u) => skipPath(b, u, '', /Micro chưa mở được trên máy này/, 'norecorder', { block: true }),
   silent: (_, u) => silent(sb, u), savefail, off, zalo, doubletap, hidden,
+  score, lowgoon, lowclosed: (b, u) => lowgoon(b, u, { closed: true }),
+  s503: (b, u) => failure(b, u, 's503', (n, f) => ({ status: 503, body: { ok: false, error: 'scorer_unavailable', message: 'Minny đang bận.' } })),
+  s429: (b, u) => failure(b, u, 's429', () => ({ status: 429, body: { ok: false, error: 'too_many', message: 'Con thử lại sau nhé.' } })),
+  s400: (b, u) => failure(b, u, 's400', () => ({ status: 400, body: { ok: false, error: 'panel_invalid' } })),
+  badjson,
+  hang: (b, u) => failure(b, u, 'hang', () => ({ hang: true }), [7000, 12000]),
+  abort: (b, u) => failure(b, u, 'abort', () => ({ abort: true })),
+  offline, late,
 };
 try {
   if (shotsDir) {
-    await Promise.all([[390, 844, true], [360, 740, false], [768, 1024, false], [1024, 768, false]].map(([width, height, a]) => shotRun(vb, base, { width, height }, a)));
-    const sv = makeSv(), h = await newPage(sb, base, sv); await open(h); await h.page.click('[data-act=go]'); await poll(h.page, () => window.__state().screen === 'cant', null, 40000); await shot(h, 's9-390-built'); await h.context.close();
+    const k = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'];
+    await Promise.all([[390, 844, k], [360, 740, ['k2', 'k4', 'k5', 'k6']], [768, 1024, ['k2', 'k4', 'k5', 'k6']]].map(([width, height, names]) => shotRun(vb, base, { width, height }, names)));
     console.log('Screenshots in ' + shotsDir);
   } else {
     for (const name of wanted.length ? wanted : Object.keys(all)) { console.log('--- ' + name); await all[name](vb, base); }
