@@ -227,3 +227,59 @@ export function missedList({ quiz = [], quizWrong = {}, fixModels = [], sentence
   });
   return out;
 }
+
+// ---------- Live with 1 kid against the Monster (R2L-OSAD-LIVE-SOLO, additive) ----------
+// Two sides: scores[0] is the kid, scores[1] is the Monster. One table holds every number; one pure function applies it.
+// Each entry is [kid points, Monster points].
+export const SOLO_POINTS = {
+  2: { right: [10, 0], wrong: [0, 5], slow: [0, 5], skip: [0, 5] },
+  3: { right: [10, 0], right2: [5, 0], wrong2: [0, 10] },
+  4: { fixed: [10, 0], missed: [0, 5] },
+  5: { echo: [5, 0] },
+  6: { right: [10, 0], hint: [5, 0], skip: [0, 5] },
+};
+
+// Unknown round or result: the scores come back unchanged. `times` repeats the same result (the Monster's 5 per missed word).
+export function soloAward(scores, round, result, times = 1) {
+  const out = [...scores];
+  const row = Object.prototype.hasOwnProperty.call(SOLO_POINTS, round) ? SOLO_POINTS[round] : null;
+  const pts = row && Object.prototype.hasOwnProperty.call(row, result) ? row[result] : null;
+  const n = Math.trunc(Number(times));
+  if (!pts || out.length < 2 || !(n >= 1)) return out;
+  return applyAward(applyAward(out, 0, pts[0] * n), 1, pts[1] * n);
+}
+
+// The kid's name on the Live screen: typed text, trimmed, at most 12 letters; empty gives "Player".
+export function soloName(raw) {
+  const s = Array.from(String(raw ?? '').trim()).slice(0, 12).join('').trim();
+  return s || 'Player';
+}
+
+// Wrong words nobody found in the sentences the voice read to their end (sentence indexes below `readDone`).
+export function soloMissedIdx(model, readDone) {
+  if (!model) return [];
+  const out = [];
+  model.errs.forEach((e, i) => { if (!e.found && e.s < readDone) out.push(i); });
+  return out;
+}
+
+// The end of a solo game: who won, the title and the one small line under it.
+export function soloResult(scores, name) {
+  const k = scores[0] || 0, m = scores[1] || 0;
+  if (k > m) return { kind: 'kid', diff: k - m, title: `${name} beats the Monster!`, line: '' };
+  if (m > k) {
+    const d = m - k;
+    return { kind: 'monster', diff: d, title: 'The Monster wins… this time!', line: d <= 20 ? `Quái vật thắng ${d} điểm thôi. Đấu lại nhé!` : 'Quái vật thắng lần này. Đấu lại nhé!' };
+  }
+  return { kind: 'draw', diff: 0, title: "It's a draw!", line: 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!' };
+}
+
+// Step heights (in px at 1280x720) for the two columns on the end screen: the leader is tall, the other follows the gap.
+export function soloHeights(scores) {
+  const k = scores[0] || 0, m = scores[1] || 0, top = Math.max(k, m);
+  if (k === m) return { kid: 240, mon: 240 };
+  const lead = (top - Math.min(k, m)) / top;
+  const win = Math.round(240 + 50 * Math.min(1, lead / 0.54));
+  const lose = Math.max(90, Math.round(win - (36 + 190 * lead)));
+  return k > m ? { kid: win, mon: lose } : { kid: lose, mon: win };
+}
