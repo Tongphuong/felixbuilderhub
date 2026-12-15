@@ -24,8 +24,47 @@
 
 ## Current task
 
-- Task ID: R2L-HW-ALERT (step A of the 2026-12-15 homework upgrade: a Telegram message for each homework video, plus one "Chờ chấm" list for all classes)
+- Task ID: R2L-OSAD-SAY-SOLO (step C of the 2026-12-15 homework upgrade: C1 the machine scores the speaking in Wake the Story, C2 a Live class with 1 kid against a monster)
 - Status: active
+- Status notes:
+  - 2026-12-15: Phương approved the 12 pictures (step B): "all the screens are right, go ahead with step C". That is the go-ahead to build, not to release: the release needs his own "Deploy to production".
+  - Step A (R2L-HW-ALERT, below) is built and in review; it merges first and is released on its own.
+  - One reading of the plan, kept from today's game: a blocked or missing microphone lets the kid move on, but a picture without a voice pays no 💎 until it is said. Only a failure of our scoring or of the internet counts as spoken.
+- Owner: Elon (specs, pictures, integration, release). Builders: Mark (C1 server), Steve (C1 screens), Steve (C2 Live). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_OSAD_SAY_SCORE.md` (C1), `_ops/specs/SPEC_R2L_OSAD_LIVE_SOLO.md` (C2); plan sections 2 and 3; pictures `_ops/outbox/osad-upgrade/shots/k1..k7.png`, `l1..l5.png`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-say-score`, branch claude-bg/mark-say-score.
+  - Steve 1: worktree `.claude/worktrees/steve-say-score`, branch claude-bg/steve-say-score.
+  - Steve 2: worktree `.claude/worktrees/steve-live-solo`, branch claude-bg/steve-live-solo.
+  - Three packets in parallel: disjoint files, C1 contract fixed in spec 3.1 and 3.5. Integration order: Mark, Steve 1, then Steve 2.
+- Starting commit: local main at dispatch (this CONTROL commit); live Pages = 139a2d9, live Worker = 593a3415.
+- Files owned: C1 spec §5, C2 spec §4.
+- Acceptance criteria: S1–S11 (C1 spec §6) and V1–V10 (C2 spec §5).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy, live speech call or R2 write by workers. Stop and ask if a protected file, a 💎 amount, or the Live game for 2–4 teams would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: USD 2 a month for the speech engine (Cloudflare Workers AI; the free daily allowance covers about 200 minutes of speaking a day, expected USD 0).
+- Reuse survey:
+  - Whisper large v3 turbo on Cloudflare Workers AI (open model, already used by the old speaking score): adopted, with our own word matcher that the kids already know.
+  - Azure Pronunciation Assessment: rejected. Paid per hour of audio, and it judges accent finely; the pass mark here is "said the words".
+  - Speechace API: rejected. Paid per call and sends kids' voices to one more company.
+  - Browser Web Speech API: rejected. Missing in iPhone in-app browsers and different on every phone.
+  - Baamboozle / Wayground one-player modes: rejected. The kids leave the class page and they can't use our stories' audio and pictures.
+- Tradeoff watch:
+  - SIGNAL: kids give up on sentences they said well enough. QUERY: `wake_tries` (said, low, off) in the class board JSON after the first week with the test class. THRESHOLD: low ÷ said above 0.2 → pass mark 50 → 40; off ÷ (said + off) above 0.1 → look at the engine and the 8 s limit.
+  - SIGNAL: the monster fight is one-sided. QUERY: final scores of Phương's first three 1-kid classes. THRESHOLD: the same side wins all three by more than 50 → change `SOLO_POINTS`.
+- Runtime bindings/secrets: no new one. `AI` is on the live Worker already (`wrangler.release.json` of osad-wake-rc1); R2L_MEDIA and READ2LEAD_CODES as before.
+- State inventory:
+  - C1: {pass / low 1 / low 2 / low 3+ / nothing heard / not scored} × {round 1, 2, 3} × {scorer ok / slow / hanging / refusing / missing, offline} × {mic ok / blocked / missing} × {first time / redo / already paid / week closed} × {left the screen while waiting} × 360, 390, 768, 1024.
+  - C2: {1 / 2 / 3 / 4 players} × {right / wrong / too slow / skipped} per round × {surprises on / off} × {timer on / off} × {kid wins / Monster wins / draw} × {reload, rematch, offline} × 1024×768, 1280×720, 1920×1080.
+- Operational reality: release = Pages first, then the Worker, same commit. C1 is seen only by the class where Wake the Story is switched on (today: the test class). Rollback = the Pages and Worker versions live before the release.
+- Design self-verification: pending.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending (Phương plays one story on an iPhone or iPad and one Android, and one 1-player round in Live).
+
+## Task in review — R2L-HW-ALERT (step A)
+
+- Task ID: R2L-HW-ALERT (step A of the 2026-12-15 homework upgrade: a Telegram message for each homework video, plus one "Chờ chấm" list for all classes)
+- Status: in review (merges before step C)
 - Status notes:
   - 2026-12-15, Phương asked for 4 things: an alert when homework arrives, machine scoring instead of self-judging, a 1-player Live class, more games. Plan APPROVED the same day: `~/.claude/plans/idempotent-jingling-mango-of-05bc7a89-bd61-4f23-9b41-4302c5081ec0.md`. Steps: A alert (this task) → B pictures → C speaking score + 1-player Live → D homework mix → E Live mix. Each release needs his own "Deploy to production".
   - His 4 choices: Telegram for each video; after 3 low tries the kid moves on without 💎 yet; 1 player fights a monster; a new mix every week by itself.
