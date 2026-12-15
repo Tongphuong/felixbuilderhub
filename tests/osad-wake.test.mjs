@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  buildPictures, playablePanels, vanish, hintText, takeLimitMs, spokeEnough, panelCrop, createWake, sayAgainLine, inAppBrowser, SKIP_AFTER_FAILS,
+  buildPictures, playablePanels, vanish, hintText, takeLimitMs, spokeEnough, panelCrop, createWake, inAppBrowser, SKIP_AFTER_FAILS,
+  LOW_TRIES, SAY_TIMEOUT_MS, SAY_URL, parseAnswer, askScorer, createGate, resultCard, endCard,
 } from '../src/lib/osad-games/wake.mjs';
 import { createSpeechEndDetector, micErrorKind, createWakeCapture } from '../src/lib/osad-games/wake-capture.mjs';
 import { createAudio } from '../src/lib/osad-games/audio.mjs';
@@ -116,11 +117,173 @@ test('the step machine: 3 rounds, units, wake, resume, skip, redo', () => {
   const f = createWake(pics, {}); f.forceSkip(true); assert.equal(f.view().skipVisible, true);
 });
 
-test('sayAgainLine names the pictures that still need a voice', () => {
+// ---------- R2L-OSAD-SAY-SCORE: the machine scores the take ----------
+
+const six = (...s) => ({ ok: true, pass: true, stars: 2, correct: 5, total: 6, weak: 'nuts', words: [{ t: 'Some', s: 'ok' }, { t: 'nuts.', s: 'near' }], ...s[0] });
+const keys3 = o => ({ ok: true, pass: true, stars: 2, correct: 3, total: 4, weak: 'nuts', keys: [{ t: 'birds', on: true }, { t: 'nuts', on: false }], ...o });
+
+test('step machine: low 1, 2, 3 -> goOn shows at the 3rd; goOn wakes the picture NOT voiced; lows reset on every step and on redo', () => {
   const pics = buildPictures(sents);
-  assert.equal(sayAgainLine(pics, [0, 1, 2], [0, 1, 2]), '');
-  assert.equal(sayAgainLine(pics, [0, 1, 2], [0, 2]), 'Còn tranh 2 chưa nghe thấy giọng con. Nói lại để nhận 💎 nhé.');
-  assert.match(sayAgainLine(pics, [0, 1, 2], [1]), /tranh 1 và 3/);
+  const m = createWake(pics, {});
+  assert.equal(LOW_TRIES, 3);
+  assert.deepEqual([m.view().lows, m.view().goOnVisible], [0, false]);
+  assert.equal(m.goOn(), null, 'no Đi tiếp before the 3rd low');
+  assert.deepEqual(m.low(), { lows: 1, goOnVisible: false });
+  assert.deepEqual(m.low(), { lows: 2, goOnVisible: false });
+  assert.deepEqual(m.low(), { lows: 3, goOnVisible: true });
+  assert.equal(m.view().goOnVisible, true); assert.equal(m.view().lows, 3);
+  assert.equal(m.goOn().type, 'step'); assert.equal(m.view().lows, 0, 'a new step starts at 0 lows');
+  assert.equal(m.view().goOnVisible, false);
+  m.pass({ scored: true });                        // round 1 of picture 0 is 2 units: this ends it
+  let ev; for (let i = 0; i < 3; i++) ev = m.pass({ scored: true });
+  assert.equal(ev.type, 'awake'); assert.equal(ev.voiced, false, 'one Đi tiếp = the picture wakes without a voice');
+  assert.deepEqual([ev.said, ev.low, ev.off], [5, 1, 0]);
+  assert.deepEqual(m.unvoiced(), [0]);
+  // redo: lows and counters are 0, and a pass after lows is an ordinary pass
+  assert.ok(m.redo(0)); m.low(); m.low();
+  m.pass({ scored: true }); assert.equal(m.view().lows, 0);
+  assert.ok(m.redo(0)); assert.deepEqual(m.view().stats, { said: 0, low: 0, off: 0 });
+});
+
+test('step machine: said / low / off counts per picture, the awake event carries them, then they reset', () => {
+  const pics = buildPictures(sents);
+  const m = createWake(pics, {});
+  m.pass({ scored: true });               // p0 u0 r1 said
+  m.low(); m.low(); m.low(); m.goOn();     // p0 u1 r1 low (+said)
+  m.pass({ scored: false });              // r2 u0 off
+  m.pass({ scored: false });              // r2 u1 off
+  assert.deepEqual(m.view().stats, { said: 2, low: 1, off: 2 });
+  const ev = m.pass();                    // r3 not counted when no `scored` is given
+  assert.deepEqual([ev.type, ev.said, ev.low, ev.off, ev.voiced], ['awake', 2, 1, 2, false]);
+  assert.deepEqual(m.view().stats, { said: 0, low: 0, off: 0 }, 'reset for the next picture');
+  const sk = m.skip(); assert.equal(sk.type, 'round');
+  assert.deepEqual(m.view().stats, { said: 0, low: 0, off: 0 }, 'the microphone skip is not counted');
+});
+
+test('step machine: skip (microphone) and goOn (3 lows) stay two different things; a pass after lows keeps the voice', () => {
+  const pics = buildPictures([S(0, 'One cat.', 0, 1), S(1, 'Two dogs.', 1, 2)]);
+  const a = createWake(pics, {});
+  a.low(); a.low(); a.pass({ scored: true }); a.pass({ scored: true });
+  const ev = a.pass({ scored: true }); assert.deepEqual([ev.type, ev.voiced, ev.said, ev.low], ['awake', true, 3, 0]);
+  assert.equal(a.view().fails, 0);
+  const b = createWake(pics, {}); b.forceSkip(true); b.skip(); b.pass(); const eb = b.pass();
+  assert.deepEqual([eb.voiced, eb.said, eb.low], [false, 0, 0]);
+});
+
+test('parseAnswer: the exact shapes of 3.1, anything odd is null', () => {
+  const a = parseAnswer(six(), 1);
+  assert.deepEqual([a.pass, a.stars, a.correct, a.total, a.weak, a.words.length], [true, 2, 5, 6, 'nuts', 2]);
+  assert.equal(parseAnswer(keys3(), 3).keys[1].on, false);
+  assert.equal(parseAnswer(keys3(), 1), null, 'round 1 needs words');
+  assert.equal(parseAnswer(six(), 3), null, 'round 3 needs keys');
+  for (const bad of [null, 'x', 5, {}, { ok: false }, six({ ok: 'yes' }), six({ pass: 1 }), six({ stars: 4 }), six({ stars: 0 }), six({ correct: 7 }), six({ total: -1 }),
+    six({ words: [] }), six({ words: [{ t: 'a', s: 'maybe' }] }), six({ words: 'a b' }), six({ words: [{ t: '', s: 'ok' }] })]) assert.equal(parseAnswer(bad, 1), null, JSON.stringify(bad));
+  assert.equal(parseAnswer(six({ weak: '<b>x</b>' }), 1).weak, '', 'a weak word that is not letters is dropped');
+  assert.equal(parseAnswer(six({ weak: "don't" }), 1).weak, "don't");
+  assert.equal(parseAnswer(six({ weak: undefined }), 1).weak, '');
+  assert.equal(parseAnswer(six({ transcript: 'x' }), 1).transcript, undefined, 'never carries anything else');
+});
+
+const ans = (o = {}) => parseAnswer(six(o), 1);
+const a3 = (o = {}) => parseAnswer(keys3(o), 3);
+const labels = c => c.buttons.map(b => b.label);
+
+test('resultCard 4.2: pass with a weak word', () => {
+  const c = resultCard(ans(), { round: 1, lows: 0, canEarn: true });
+  assert.deepEqual([c.kind, c.tone, c.title, c.line, c.stars], ['pass', 'good', 'Giỏi! 5/6 từ', 'Nghe lại chữ “nuts” rồi thử lần nữa nhé.', 2]);
+  assert.deepEqual(labels(c), ['Nói lại', 'Tiếp →']); assert.deepEqual(c.buttons.map(b => b.act), ['again', 'next']); assert.equal(c.buttons[1].primary, true);
+});
+test('resultCard 4.2: pass, all green (3 stars)', () => {
+  const c = resultCard(ans({ correct: 6, weak: '', stars: 3 }), { round: 1 });
+  assert.deepEqual([c.title, c.line, c.stars], ['Giỏi! 6/6 từ', 'Con nói rất rõ!', 3]); assert.deepEqual(labels(c), ['Nói lại', 'Tiếp →']);
+});
+test('resultCard 4.2: pass in round 3 with a weak word, and a clean round 3', () => {
+  const c = resultCard(a3(), { round: 3 });
+  assert.deepEqual([c.title, c.line], ['Giỏi! 3/4 từ', 'Lần sau con thử nói thêm “nuts” nhé.']); assert.deepEqual(labels(c), ['Nói lại', 'Tiếp →']);
+  assert.equal(resultCard(a3({ weak: '', correct: 4, stars: 3 }), { round: 3 }).line, 'Con nói rất rõ!');
+});
+test('resultCard 4.2: low, 1st and 2nd try = "Nói lại" only', () => {
+  for (const lows of [1, 2]) {
+    const c = resultCard(ans({ pass: false, stars: 1, correct: 1, weak: 'eat' }), { round: 1, lows });
+    assert.deepEqual([c.kind, c.tone, c.title, c.line, c.stars], ['low', 'low', 'Gần được rồi!', 'Con nghe sách, rồi nói chậm cả câu nhé.', 1]);
+    assert.deepEqual(labels(c), ['Nói lại']); assert.equal(c.buttons[0].primary, true);
+  }
+  const r3 = resultCard(a3({ pass: false, stars: 1, correct: 1 }), { round: 3, lows: 1 });
+  assert.equal(r3.line, 'Con nghe sách, rồi kể lại chậm thôi nhé.'); assert.deepEqual(labels(r3), ['Nói lại']);
+});
+test('resultCard 4.2: low with 0 words right', () => {
+  const c = resultCard(ans({ pass: false, stars: 1, correct: 0 }), { round: 2, lows: 1 });
+  assert.deepEqual([c.title, c.line], ['Mình thử lại nhé!', 'Con nghe sách, rồi nói chậm cả câu nhé.']); assert.deepEqual(labels(c), ['Nói lại']);
+  assert.equal(resultCard(a3({ pass: false, stars: 1, correct: 0 }), { round: 3, lows: 2 }).line, 'Con nghe sách, rồi kể lại chậm thôi nhé.');
+});
+test('resultCard 4.2: low, 3rd or later = Nói lại + Đi tiếp; the 💎 half only while 💎 can be had', () => {
+  const low = ans({ pass: false, stars: 1, correct: 0 });
+  for (const lows of [3, 4]) {
+    const c = resultCard(low, { round: 1, lows, canEarn: true });
+    assert.deepEqual([c.title, c.line], ['Con cố gắng lắm!', 'Câu này khó. Con đi tiếp, lát nữa quay lại để nhận 💎 nhé.']);
+    assert.deepEqual(labels(c), ['Nói lại', 'Đi tiếp →']); assert.deepEqual(c.buttons.map(b => b.act), ['again', 'goon']); assert.equal(c.buttons[1].primary, true);
+  }
+  assert.equal(resultCard(low, { round: 2, lows: 3, canEarn: false }).line, 'Câu này khó. Con đi tiếp nhé.');
+  assert.equal(resultCard(a3({ pass: false, stars: 1 }), { round: 3, lows: 3, canEarn: true }).line, 'Tranh này khó. Con đi tiếp, lát nữa quay lại để nhận 💎 nhé.');
+  assert.equal(resultCard(a3({ pass: false, stars: 1 }), { round: 3, lows: 3, canEarn: false }).line, 'Tranh này khó. Con đi tiếp nhé.');
+  assert.ok(!/💎/.test(resultCard(low, { lows: 3, canEarn: false }).line), 'no 💎 promised when it cannot be had');
+});
+test('resultCard 4.2: not scored (null answer)', () => {
+  for (const round of [1, 2, 3]) {
+    const c = resultCard(null, { round, lows: 2 });
+    assert.deepEqual([c.kind, c.tone, c.title, c.line, c.stars], ['off', 'off', 'Minny chưa nghe được', 'Tại mạng chậm, không phải tại con. Con đi tiếp nhé!', 0]);
+    assert.deepEqual(labels(c), ['Nói lại', 'Tiếp →']);
+  }
+});
+test('resultCard: stars follow the pass mark whatever the server sends; a pass with nothing to score has no 0/0', () => {
+  assert.equal(resultCard(ans({ stars: 1 }), {}).stars, 2); assert.equal(resultCard(ans({ pass: false, stars: 3 }), { lows: 1 }).stars, 1);
+  assert.equal(resultCard(ans({ total: 0, correct: 0, weak: '' }), {}).title, 'Giỏi!');
+});
+
+const pics5 = buildPictures([0, 1, 2, 3, 4].map(i => S(i, 'Pic ' + i + '.', i, i + 1)));
+test('endCard 4.4: 1, 2, 3+ missing and nothing missing', () => {
+  assert.equal(endCard(pics5, [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], true), null);
+  assert.equal(endCard(pics5, [0, 1], [0, 1], true), null, 'pictures still asleep are not "missing"');
+  const one = endCard(pics5, [0, 1, 2, 3, 4], [0, 1, 3, 4], true);
+  assert.deepEqual([one.title, one.line, one.button.label, one.button.p], ['Còn tranh 3 thôi!', 'Con nói lại tranh 3 cho rõ là nhận **10 kim cương**.', 'Nói lại tranh 3 · 10💎', 2]);
+  const two = endCard(pics5, [0, 1, 2, 3, 4], [0, 2, 4], true);
+  assert.deepEqual([two.title, two.line, two.button.label, two.button.p], ['Còn tranh 2 và 4 thôi!', 'Con nói lại hai tranh này cho rõ là nhận **10 kim cương**.', 'Nói lại tranh 2', 1]);
+  const many = endCard(pics5, [0, 1, 2, 3, 4], [4], true);
+  assert.deepEqual([many.title, many.line, many.button.label, many.button.p], ['Còn 4 tranh nữa!', 'Con nói lại các tranh này cho rõ là nhận **10 kim cương**.', 'Nói lại tranh 1', 0]);
+});
+test('endCard 4.4: 💎 can no longer be had -> same card, "cho rõ hơn nhé", no 💎 on the button', () => {
+  const one = endCard(pics5, [0, 1, 2, 3, 4], [0, 1, 3, 4], false);
+  assert.deepEqual([one.title, one.line, one.button.label], ['Còn tranh 3 thôi!', 'Con nói lại tranh 3 cho rõ hơn nhé.', 'Nói lại tranh 3']);
+  assert.equal(endCard(pics5, [0, 1, 2, 3, 4], [0, 2, 4], false).line, 'Con nói lại hai tranh này cho rõ hơn nhé.');
+  assert.equal(endCard(pics5, [0, 1, 2, 3, 4], [4], false).line, 'Con nói lại các tranh này cho rõ hơn nhé.');
+  for (const c of [one, endCard(pics5, [0, 1, 2, 3, 4], [4], false)]) assert.ok(!/💎|kim cương/.test(c.line + c.button.label));
+});
+
+function fakeForm() { return { fake: true }; }
+test('askScorer: 200 -> the answer; offline, 4xx, 5xx, broken JSON, odd shape, a throw, a hang -> null (and it never rejects)', async () => {
+  const resp = (status, body, bad) => async () => ({ status, json: async () => { if (bad) throw new SyntaxError('x'); return body; } });
+  const call = (f, o = {}) => askScorer({ fetchFn: f, form: fakeForm(), round: 1, timeoutMs: 40, ...o });
+  assert.equal((await call(resp(200, six()))).correct, 5);
+  assert.equal(await call(resp(200, six()), { online: false }), null);
+  for (const st of [400, 403, 404, 413, 429, 500, 503]) assert.equal(await call(resp(st, { ok: false })), null, String(st));
+  assert.equal(await call(resp(200, null, true)), null);
+  assert.equal(await call(resp(200, { ok: true })), null);
+  assert.equal(await call(async () => { throw new TypeError('offline'); }), null);
+  const t0 = Date.now();
+  assert.equal(await call(() => new Promise(() => {})), null, 'a hanging scorer ends at the limit');
+  assert.ok(Date.now() - t0 < 400);
+  let aborted = false;
+  assert.equal(await call((u, o) => new Promise((_, no) => o.signal.addEventListener('abort', () => { aborted = true; no(new Error('abort')); }))), null); assert.ok(aborted, 'the upload is aborted');
+  assert.equal(SAY_TIMEOUT_MS, 8000); assert.equal(SAY_URL, '/api/read2lead-homework-say');
+  let seen; await call(async (u, o) => { seen = [u, o.method, o.body]; return resp(200, six())(); });
+  assert.deepEqual([seen[0], seen[1], seen[2].fake], ['/api/read2lead-homework-say', 'POST', true]);
+});
+
+test('createGate: only the newest token is wanted (a late answer is dropped)', () => {
+  const g = createGate(); const a = g.next();
+  assert.equal(g.ok(a), true);
+  const b = g.next(); assert.equal(g.ok(a), false, 'a new screen drops the old request'); assert.equal(g.ok(b), true);
+  g.bump(); assert.equal(g.ok(b), false, 'leaving the game drops the request too');
 });
 
 test('in-app browsers are recognised', () => {
@@ -265,7 +428,7 @@ test('page wiring: strict-CSP safe, no Math.random, 44px targets, Live/other gam
     const src = read(f);
     assert.ok(!/Math\.random/.test(src), f + ' has no Math.random');
     assert.ok(!/\beval\(|new Function\(|\sonclick=|\sonerror=/.test(src), f + ' has no eval / inline handlers');
-    assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon/.test(src.replace(/X\.postPlay/g, '')), f + ' sends nothing by itself (the only call is postPlay of the wake event)');
+    assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon/.test(src.replace(/X\.postPlay/g, '')), f + ' sends nothing by itself (postPlay of the wake event, and askScorer to the one scoring endpoint)');
   }
   const ts = read('src/scripts/osad-homework-wake.ts');
   assert.ok(!/url\(['"]?blob:|createObjectURL/.test(ts), 'pictures come from the same-origin asset URL, never a blob');

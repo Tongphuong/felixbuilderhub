@@ -1,6 +1,8 @@
 // R2L-OSAD-WAKE lane U: the pure rules of "Wake the Story" (the mimic game). No DOM, no audio, no storage, nothing random.
-// Pictures from the story's sentences, the "words vanish" round, take limits, the "did the child speak" check and the
-// step machine (picture -> round 1 per unit -> round 2 per unit -> round 3 all units -> awake).
+// Pictures from the story's sentences, the "words vanish" round, take limits, the "did the child speak" check, the
+// step machine (picture -> round 1 per unit -> round 2 per unit -> round 3 all units -> awake), and (R2L-OSAD-SAY-SCORE) the
+// answer of the server scorer, the result card, the end card and the 8 s request. The server scores each take with these same
+// pictures (buildPictures and STOP below are used by the server: keep their behaviour).
 import { buildUnits } from './engine.mjs';
 
 export const ROUND_NAMES = ['Nói theo', 'Chữ biến mất', 'Nhìn tranh'];
@@ -102,13 +104,20 @@ export const GREY_CLASS = { asleep: 'grey', part1: 'g1', part2: 'g2', part3: 'g3
 
 // ---------- the step machine ----------
 
+export const LOW_TRIES = 3;          // the 3rd low try on one step shows "Đi tiếp"
+export const SAY_TIMEOUT_MS = 8000;  // the scorer has 8 s from the start of the upload; then it is "not scored"
+export const SAY_URL = '/api/read2lead-homework-say';
+
 // steps of one picture: round 1 (one step per unit), round 2 (one per unit), round 3 (one step, all units).
+// Counters per picture (sent with its `awake` event, reset when it wakes and on redo): said = steps that ended with a score,
+// low = those ended by "Đi tiếp" after 3 low tries (also counted in said), off = steps passed because the scorer gave no answer.
 export function createWake(pics, { awake = [], voiced = [] } = {}) {
   const order = playablePanels(pics);
   const byPanel = new Map(pics.map(p => [p.panel, p]));
   const awakeSet = new Set([...awake].map(Number));
   const voicedSet = new Set([...voiced].map(Number));
-  let panel = -1, round = 1, ui = 0, fails = 0, skipped = false, forceSkip = false;
+  let panel = -1, round = 1, ui = 0, fails = 0, lows = 0, skipped = false, forceSkip = false;
+  let stats = { said: 0, low: 0, off: 0 };
 
   const first = () => order.find(p => !awakeSet.has(p));
   panel = first() ?? -1;
@@ -120,10 +129,12 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
   function view() {
     const c = cur();
     return {
-      panel, round, ui, fails, skipped,
+      panel, round, ui, fails, lows, skipped,
       units: c ? c.units : [],
       unit: c && round !== 3 ? c.units[ui] : null,
       skipVisible: forceSkip || fails >= SKIP_AFTER_FAILS,
+      goOnVisible: lows >= LOW_TRIES,
+      stats: { ...stats },
       awake: [...awakeSet].sort((a, b) => a - b),
       voiced: [...voicedSet].sort((a, b) => a - b),
       finished: allDone(),
@@ -134,43 +145,132 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
   }
   // Called when the take of the current step passed (or was skipped): returns what happened next.
   function advance() {
-    fails = 0;
+    fails = 0; lows = 0;
     if (ui + 1 < stepCount()) { ui++; return { type: 'step' }; }
     if (round < 3) { round++; ui = 0; return { type: 'round', round }; }
     // the picture wakes
-    const done = panel, wasVoiced = !skipped;
+    const done = panel, wasVoiced = !skipped, tries = stats;
+    stats = { said: 0, low: 0, off: 0 };
     awakeSet.add(done); if (wasVoiced) voicedSet.add(done);
     const next = first();
     skipped = false; round = 1; ui = 0;
-    if (next === undefined) { panel = -1; return { type: 'awake', panel: done, voiced: wasVoiced, last: true, finished: true }; }
+    if (next === undefined) { panel = -1; return { type: 'awake', panel: done, voiced: wasVoiced, last: true, finished: true, ...tries }; }
     panel = next;
-    return { type: 'awake', panel: done, voiced: wasVoiced, last: false, next };
+    return { type: 'awake', panel: done, voiced: wasVoiced, last: false, next, ...tries };
   }
   return {
     view,
-    pass: () => advance(),
+    // the step is done. scored:true = the scorer answered (said), scored:false = it gave no answer (off), nothing = not counted.
+    pass: o => { if (o && o.scored === true) stats.said++; else if (o && o.scored === false) stats.off++; return advance(); },
     fail: () => { fails++; return { fails, skipVisible: forceSkip || fails >= SKIP_AFTER_FAILS }; },
+    // a scored take under the pass mark
+    low: () => { lows++; return { lows, goOnVisible: lows >= LOW_TRIES }; },
+    // "Đi tiếp" after 3 low tries: the step is done, the picture will not be voiced. Not the same as skip (the microphone is missing).
+    goOn: () => { if (lows < LOW_TRIES) return null; stats.said++; stats.low++; skipped = true; return advance(); },
     skip: () => { skipped = true; return advance(); },
     // the microphone is refused / missing: the skip button shows at once
     forceSkip: on => { forceSkip = !!on; },
-    // jump back to the start of the current round's first step (the picture is the same)
     isAwake: p => awakeSet.has(p),
     // a picture whose pay is still open (awake but never voiced): the child may do it again with the voice
     unvoiced: () => order.filter(p => awakeSet.has(p) && !voicedSet.has(p)),
-    redo: p => { if (!byPanel.has(p)) return false; awakeSet.delete(p); voicedSet.delete(p); panel = p; round = 1; ui = 0; fails = 0; skipped = false; return true; },
+    redo: p => { if (!byPanel.has(p)) return false; awakeSet.delete(p); voicedSet.delete(p); panel = p; round = 1; ui = 0; fails = 0; lows = 0; skipped = false; stats = { said: 0, low: 0, off: 0 }; return true; },
     // the unit of the current step plus the book seconds it lasts (round 3: every unit of the picture)
     bookSeconds: () => { const c = cur(); if (!c) return 0; const us = round === 3 ? c.units : [c.units[ui]]; return us.reduce((t, u) => t + Math.max(0, u.e - u.s), 0); },
   };
 }
 
-// The line s7 shows for pictures that were skipped: "Còn tranh 3 chưa nghe thấy giọng con. Nói lại để nhận 💎 nhé."
-export function sayAgainLine(pics, awake, voiced) {
-  const v = new Set(voiced.map(Number));
-  const missing = playablePanels(pics).filter(p => !v.has(p) && new Set(awake.map(Number)).has(p));
-  if (!missing.length) return '';
-  const names = missing.map(p => p + 1);
-  const list = names.length === 1 ? `tranh ${names[0]}` : `tranh ${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
-  return `Còn ${list} chưa nghe thấy giọng con. Nói lại để nhận 💎 nhé.`;
+// ---------- the answer of the scorer (spec 3.1) ----------
+
+const WORD_STATES = new Set(['ok', 'near', 'none']);
+const intIn = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi;
+// The server's 200 body, checked. Anything odd gives null = "not scored" (the child is never punished for it).
+// { pass, stars, correct, total, weak, words:[{t,s}] }  (rounds 1-2)   or   { ..., keys:[{t,on}] }  (round 3)
+export function parseAnswer(j, round) {
+  if (!j || typeof j !== 'object' || j.ok !== true) return null;
+  if (typeof j.pass !== 'boolean' || ![1, 2, 3].includes(j.stars) || !intIn(j.correct, 999) || !intIn(j.total, 999) || j.correct > j.total) return null;
+  const weak = typeof j.weak === 'string' && /^[\p{L}'’-]{1,40}$/u.test(j.weak) ? j.weak : '';
+  const out = { pass: j.pass, stars: j.stars, correct: j.correct, total: j.total, weak };
+  if (round >= 3) {
+    if (!Array.isArray(j.keys) || j.keys.length > 40) return null;
+    if (!j.keys.every(k => k && typeof k.t === 'string' && k.t.length > 0 && k.t.length <= 60 && typeof k.on === 'boolean')) return null;
+    out.keys = j.keys.map(k => ({ t: k.t, on: k.on }));
+  } else {
+    if (!Array.isArray(j.words) || !j.words.length || j.words.length > 150) return null;
+    if (!j.words.every(w => w && typeof w.t === 'string' && w.t.length > 0 && w.t.length <= 80 && WORD_STATES.has(w.s))) return null;
+    out.words = j.words.map(w => ({ t: w.t, s: w.s }));
+  }
+  return out;
+}
+
+// Sends one take to the scorer. Resolves to the checked answer, or null for ANY failure: offline, hanging (8 s from the start of
+// the upload), non-200, broken JSON, odd shape. Never rejects. `form` is a FormData built by the page.
+export async function askScorer({ fetchFn, form, round, timeoutMs = SAY_TIMEOUT_MS, online = true, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  if (!online || typeof fetchFn !== 'function') return null;
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  const timeout = new Promise(res => { timer = setTimer(() => { try { ctl && ctl.abort(); } catch { /* off */ } res(null); }, timeoutMs); });
+  const run = (async () => {
+    try {
+      const r = await fetchFn(SAY_URL, { method: 'POST', body: form, ...(ctl ? { signal: ctl.signal } : {}) });
+      if (!r || r.status !== 200) return null;
+      return parseAnswer(await r.json(), round);
+    } catch { return null; }
+  })();
+  const out = await Promise.race([run, timeout]);
+  clearTimer(timer);
+  return out;
+}
+
+// A token for "is this answer still wanted?": every new screen takes a new one, so a late answer is dropped.
+export function createGate() {
+  let n = 0;
+  return { next: () => ++n, ok: t => t === n, bump: () => { n++; } };
+}
+
+// ---------- the result card (spec 4.2): every text of the table lives here ----------
+
+const BTN_AGAIN = { act: 'again', label: 'Nói lại' };
+const BTN_NEXT = { act: 'next', label: 'Tiếp →' };
+const BTN_GOON = { act: 'goon', label: 'Đi tiếp →' };
+const clampStars = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+// answer = parseAnswer(...) or null (not scored). lows = low tries on this step INCLUDING this one. canEarn = 💎 can still be had.
+// buttons: [{ act, label, primary }]; the LAST one is the way on. tone: 'good' | 'low' | 'off'.
+export function resultCard(answer, { round = 1, lows = 0, canEarn = true } = {}) {
+  const r3 = round >= 3;
+  if (!answer) {
+    return { kind: 'off', tone: 'off', title: 'Minny chưa nghe được', line: 'Tại mạng chậm, không phải tại con. Con đi tiếp nhé!', stars: 0, weak: '',
+      buttons: [{ ...BTN_AGAIN, primary: false }, { ...BTN_NEXT, primary: true }] };
+  }
+  if (answer.pass) {
+    const w = answer.weak;
+    const title = answer.total > 0 ? `Giỏi! ${answer.correct}/${answer.total} từ` : 'Giỏi!';
+    const line = !w ? 'Con nói rất rõ!' : r3 ? `Lần sau con thử nói thêm “${w}” nhé.` : `Nghe lại chữ “${w}” rồi thử lần nữa nhé.`;
+    return { kind: 'pass', tone: 'good', title, line, stars: clampStars(answer.stars, 2, 3), weak: w,
+      buttons: [{ ...BTN_AGAIN, primary: false }, { ...BTN_NEXT, primary: true }] };
+  }
+  const slow = r3 ? 'Con nghe sách, rồi kể lại chậm thôi nhé.' : 'Con nghe sách, rồi nói chậm cả câu nhé.';
+  if (lows >= LOW_TRIES) {
+    const hard = r3 ? 'Tranh này khó.' : 'Câu này khó.';
+    return { kind: 'low', tone: 'low', title: 'Con cố gắng lắm!', line: canEarn ? `${hard} Con đi tiếp, lát nữa quay lại để nhận 💎 nhé.` : `${hard} Con đi tiếp nhé.`,
+      stars: 1, weak: '', lows, buttons: [{ ...BTN_AGAIN, primary: false }, { ...BTN_GOON, primary: true }] };
+  }
+  return { kind: 'low', tone: 'low', title: answer.correct === 0 ? 'Mình thử lại nhé!' : 'Gần được rồi!', line: slow, stars: 1, weak: '', lows,
+    buttons: [{ ...BTN_AGAIN, primary: true, full: true }] };
+}
+
+// ---------- the end card (spec 4.4): pictures awake but never voiced ----------
+
+// null when nothing is missing. line may hold **bold**. button.p = the picture "Nói lại" starts. canEarn = 💎 can still be had.
+export function endCard(pics, awake, voiced, canEarn = true) {
+  const v = new Set(voiced.map(Number)), a = new Set(awake.map(Number));
+  const missing = playablePanels(pics).filter(p => a.has(p) && !v.has(p));
+  if (!missing.length) return null;
+  const n = missing.length, first = missing[0] + 1;
+  const tail = canEarn ? 'cho rõ là nhận **10 kim cương**.' : 'cho rõ hơn nhé.';
+  if (n === 1) return { n, title: `Còn tranh ${first} thôi!`, line: `Con nói lại tranh ${first} ${tail}`, button: { label: canEarn ? `Nói lại tranh ${first} · 10💎` : `Nói lại tranh ${first}`, p: missing[0] } };
+  if (n === 2) return { n, title: `Còn tranh ${first} và ${missing[1] + 1} thôi!`, line: `Con nói lại hai tranh này ${tail}`, button: { label: `Nói lại tranh ${first}`, p: missing[0] } };
+  return { n, title: `Còn ${n} tranh nữa!`, line: `Con nói lại các tranh này ${tail}`, button: { label: `Nói lại tranh ${first}`, p: missing[0] } };
 }
 
 // In-app browsers where the microphone and camera often do not work (Zalo, Facebook, Instagram, Line).
