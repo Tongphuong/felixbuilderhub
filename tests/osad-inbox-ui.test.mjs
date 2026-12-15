@@ -102,7 +102,7 @@ function fakeDoc(ids) {
   const nodes = {}; for (const id of ids) nodes[id] = mk('el');
   return { nodes, getElementById: (id) => nodes[id], createElement: mk, createTextNode: (t) => ({ nodeText: t }) };
 }
-const INBOX_IDS = ['inbox-line', 'inbox-error', 'inbox-empty', 'inbox-list', 'inbox-more'];
+const INBOX_IDS = ['inbox-line', 'inbox-error', 'inbox-empty', 'inbox-list', 'inbox-more', 'inbox-unreadable', 'inbox-empty-text'];
 const find = (n, pred, out = []) => { if (pred(n)) out.push(n); (n.children || []).forEach((c) => find(c, pred, out)); return out; };
 
 test('the list draws one link per video with textContent only, the title as English, and a tag at 3+ days', () => {
@@ -242,4 +242,25 @@ test('F3: a row without class name or title draws no dangling " · " and no empt
   assert.ok(!sub(c), 'no empty sub line');
   assert.equal(find(c, (n) => n.className === 'inbox__meta').length, 0, 'no empty date line');
   for (const x of [a, b, c]) assert.ok(!/(^| )· ?$|^ ?·/.test(x.textContent));
+});
+
+// ---------- round 3: unreadable kids ----------
+test('unreadable: the line shows for a whole number above 0 only, also with an empty list (which then drops the "all marked" sentence)', async () => {
+  const run = async (extra, waiting = [row(1)]) => {
+    const L = V.createInboxLoader({ fetch: async () => answer({ ok: true, total: waiting.length, waiting, ...extra }) });
+    await L.load();
+    const doc = fakeDoc(INBOX_IDS); drawInbox(doc, L.state, NOW);
+    return doc.nodes;
+  };
+  const LINE = 'Không đọc được bài của 2 em. Thầy nhắn Elon kiểm tra nhé.';
+  let n = await run({ unreadable: 0 }); assert.equal(n['inbox-unreadable'].hidden, true); assert.equal(n['inbox-unreadable'].textContent, '');
+  n = await run({}); assert.equal(n['inbox-unreadable'].hidden, true);                       // missing
+  n = await run({ unreadable: 2 }); assert.equal(n['inbox-unreadable'].hidden, false); assert.equal(n['inbox-unreadable'].textContent, LINE);
+  n = await run({ unreadable: 'x' }); assert.equal(n['inbox-unreadable'].hidden, true);
+  n = await run({ unreadable: 1.5 }); assert.equal(n['inbox-unreadable'].hidden, true);
+  n = await run({ unreadable: 1 }, []);
+  assert.equal(n['inbox-unreadable'].textContent, 'Không đọc được bài của 1 em. Thầy nhắn Elon kiểm tra nhé.');
+  assert.equal(n['inbox-empty-text'].hidden, true);   // no "Giỏi quá" while a kid could not be read
+  n = await run({ unreadable: 0 }, []); assert.equal(n['inbox-empty-text'].hidden, false);
+  assert.deepEqual(V.cardView({ status: 'ok', total: 0, waiting: [], unreadable: 3, loadedOnce: true }), { badge: null, text: 'Đã chấm hết' });   // home card unchanged
 });

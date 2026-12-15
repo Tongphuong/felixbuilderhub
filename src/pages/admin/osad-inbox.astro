@@ -9,13 +9,15 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
     <h1 class="admin-page-title font-display text-3xl font-bold text-cream md:text-4xl">Chờ chấm</h1>
     <p id="inbox-line" class="inbox__line mt-2 text-cream-muted" role="status" aria-live="polite">Đang tải…</p>
 
+    <p id="inbox-unreadable" class="inbox__more mt-3" hidden></p>
+
     <div id="inbox-error" class="inbox__error mt-4" role="alert" hidden>
       <p class="inbox__errtext">Chưa tải được danh sách.</p>
       <button id="inbox-retry" type="button" class="inbox__btn">Thử lại</button>
     </div>
 
     <div id="inbox-empty" class="inbox__empty mt-6" hidden>
-      <p class="inbox__emptytext">Không còn video nào chờ. Giỏi quá!</p>
+      <p id="inbox-empty-text" class="inbox__emptytext">Không còn video nào chờ. Giỏi quá!</p>
       <a href="/admin/classes" class="inbox__btn inbox__btn--quiet">Về trang lớp</a>
     </div>
 
@@ -42,7 +44,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
   .inbox__error { border: 2px solid var(--gold); }
   .inbox__errtext, .inbox__emptytext { margin: 0; font-weight: 800; font-size: 18px; color: var(--cream); }
   .inbox__more { font-weight: 700; font-size: 14px; color: var(--cream-muted); }
-  .inbox__error[hidden], .inbox__empty[hidden], .inbox__more[hidden] { display: none; }
+  .inbox__error[hidden], .inbox__empty[hidden], .inbox__more[hidden], .inbox__emptytext[hidden] { display: none; }
   @media (min-width: 768px) { .inbox__row { padding: 14px 18px; } .inbox__name { font-size: 22px; } }
 </style>
 

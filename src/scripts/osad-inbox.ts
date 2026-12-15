@@ -1,10 +1,10 @@
 // R2L-HW-ALERT lane U: "Chờ chấm" page wiring. All data logic lives in src/lib/osad-inbox-view.mjs (tested in node).
 // Rows are built with DOM nodes + textContent: the shared HTML-escape helper does nothing, and a kid's name must never become markup.
-import { cardView, createInboxLoader, headline, moreNote, rowView, T } from '../lib/osad-inbox-view.mjs';
+import { cardView, createInboxLoader, headline, moreNote, unreadableNote, rowView, T } from '../lib/osad-inbox-view.mjs';
 
 export function drawInbox(doc: Document, state: any, now: number = Date.now()) {
   const $ = (id: string) => doc.getElementById(id) as HTMLElement;
-  const line = $('inbox-line'), err = $('inbox-error'), empty = $('inbox-empty'), list = $('inbox-list'), more = $('inbox-more');
+  const line = $('inbox-line'), err = $('inbox-error'), empty = $('inbox-empty'), list = $('inbox-list'), more = $('inbox-more'), unread = $('inbox-unreadable'), emptyText = $('inbox-empty-text');
   const known = state.loadedOnce;   // we have a real answer on screen (or at least once had)
   const failed = state.status === 'error';
   err.hidden = !failed;
@@ -12,6 +12,8 @@ export function drawInbox(doc: Document, state: any, now: number = Date.now()) {
   line.textContent = known && state.total > 0 ? headline(state.total) : known && !failed ? '' : failed ? '' : T.loading;
   more.textContent = known ? moreNote(state.total, state.waiting.length) : '';
   more.hidden = !more.textContent;
+  unread.textContent = known ? unreadableNote(state.unreadable) : ''; unread.hidden = !unread.textContent;
+  emptyText.hidden = unreadableNote(state.unreadable) !== '';   // never claim everything is marked while some kids could not be read
   const rows = known ? state.waiting : [];
   const items = rows.map((r: any) => {
     const v = rowView(r, now);

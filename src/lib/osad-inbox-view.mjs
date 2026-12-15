@@ -27,6 +27,7 @@ export const DAY_MS = 24 * 3600 * 1000;
 export const TAG_FROM_DAYS = 3;
 
 export const headline = (total) => `${total} video đang chờ, bài nộp lâu nhất ở trên.`;
+export const unreadableNote = (n) => (Number.isInteger(n) && n > 0 ? `Không đọc được bài của ${n} em. Thầy nhắn Elon kiểm tra nhé.` : '');
 export const moreNote = (total, shown) => (total > shown ? `Còn ${total - shown} video nữa chưa hiện ở đây. Chấm bớt rồi tải lại nhé.` : '');
 
 /** The link that opens exactly one video on the marking screen. */
@@ -60,7 +61,8 @@ export function parseInbox(d) {
   if (!d || d.ok !== true || !Array.isArray(d.waiting)) return null;
   const waiting = d.waiting.filter((r) => r && r.class_id && r.sub_id);
   const total = Number.isFinite(Number(d.total)) ? Math.max(Number(d.total), waiting.length) : waiting.length;
-  return { total, waiting };
+  const u = d.unreadable;
+  return { total, waiting, unreadable: Number.isInteger(u) && u > 0 ? u : 0 };
 }
 
 /**
@@ -69,7 +71,7 @@ export function parseInbox(d) {
  * state: { status: 'loading'|'ok'|'error', total, waiting, loadedOnce }
  */
 export function createInboxLoader({ fetch: doFetch, onChange = () => {} }) {
-  const state = { status: 'loading', total: 0, waiting: [], loadedOnce: false };
+  const state = { status: 'loading', total: 0, waiting: [], unreadable: 0, loadedOnce: false };
   let seq = 0;
   async function load() {
     const mine = ++seq;
@@ -81,7 +83,7 @@ export function createInboxLoader({ fetch: doFetch, onChange = () => {} }) {
       next = r && r.ok ? parseInbox(d) : null;
     } catch { next = null; }
     if (mine !== seq) return state;   // a newer load has started: this answer is stale
-    if (next) { state.status = 'ok'; state.total = next.total; state.waiting = next.waiting; state.loadedOnce = true; }
+    if (next) { state.status = 'ok'; state.total = next.total; state.waiting = next.waiting; state.unreadable = next.unreadable; state.loadedOnce = true; }
     else state.status = 'error';   // total/waiting stay as last known; the screen decides what to show
     onChange(state);
     return state;
