@@ -49,6 +49,24 @@ const navCards = [
     <p class="mt-2 text-cream-muted">Quản lý Read2Lead — mã học sinh, lớp coaching, và video.</p>
 
     <div class="mt-8 grid gap-5 md:grid-cols-3">
+      <a
+        id="inbox-card"
+        href="/admin/osad-inbox"
+        class="group rounded-2xl border border-cream-dim/15 bg-navy-900/60 p-6 transition hover:border-accent/40 hover:bg-navy-900/80 hover:shadow-lg hover:shadow-accent/5"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <span class="text-4xl">📥</span>
+          <span id="inbox-card-badge" class="inbox-card__badge" hidden></span>
+        </div>
+        <h2 class="mt-4 font-display text-xl font-bold text-cream group-hover:text-accent transition">
+          Chờ chấm
+        </h2>
+        <p class="mt-2 text-sm leading-relaxed text-cream-muted">Mọi video bài tập chưa chấm, của tất cả các lớp.</p>
+        <p id="inbox-card-zero" class="mt-2 text-sm font-bold text-accent" role="status" hidden></p>
+        <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">
+          Mở trang →
+        </span>
+      </a>
       {navCards.map((card) => (
         <a
           href={card.href}
@@ -112,8 +130,22 @@ const navCards = [
   .signup-cfg__btn--quiet { background: transparent; border: 2px solid var(--gold); color: var(--gold-light); min-width: 100px; }
   .signup-cfg__btn:disabled { opacity: .6; cursor: wait; }
   .signup-cfg__input { min-height: 48px; width: 140px; border-radius: 12px; border: 1px solid var(--gold); background: var(--navy-950); color: var(--cream); padding: 8px 14px; font-size: 18px; }
+  .inbox-card__badge { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--gold); color: var(--r2l-ink); font-weight: 800; font-size: 20px; }
+  .inbox-card__badge[hidden] { display: none; }
+  #inbox-card:focus-visible { outline: 3px solid var(--gold-light); outline-offset: 3px; }
   .signup-cfg__btn:focus-visible, .signup-cfg__input:focus-visible { outline: 3px solid var(--gold-light); outline-offset: 3px; }
 </style>
+
+<script>
+  import { mountInboxCard } from '../../scripts/osad-inbox';
+  if (document.getElementById('inbox-card')) {
+    const inbox = mountInboxCard(document, (url) => fetch(url, { credentials: 'same-origin' }));
+    void inbox.load();
+    // coming back to this page (back button / tab shown again): the number is read again
+    window.addEventListener('pageshow', (e) => { if (e.persisted) void inbox.load(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void inbox.load(); });
+  }
+</script>
 
 <script>
   import { mountSignupSwitch } from '../../lib/admin-signup';
