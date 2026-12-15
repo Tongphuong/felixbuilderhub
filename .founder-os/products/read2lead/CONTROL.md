@@ -8,7 +8,7 @@
   - Then FROZEN: fixes only, no features.
 - **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
 - Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
-- Last updated: 2026-12-05.
+- Last updated: 2026-12-15 (homework upgrade, steps A to E approved: see Current task).
   - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
     - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
     - R2, the "story week" practice steps (ticks, not 💎): pictures next;
@@ -23,6 +23,39 @@
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
+
+- Task ID: R2L-HW-ALERT (step A of the 2026-12-15 homework upgrade: a Telegram message for each homework video, plus one "Chờ chấm" list for all classes)
+- Status: active
+- Status notes:
+  - 2026-12-15, Phương asked for 4 things: an alert when homework arrives, machine scoring instead of self-judging, a 1-player Live class, more games. Plan APPROVED the same day: `~/.claude/plans/idempotent-jingling-mango-of-05bc7a89-bd61-4f23-9b41-4302c5081ec0.md`. Steps: A alert (this task) → B pictures → C speaking score + 1-player Live → D homework mix → E Live mix. Each release needs his own "Deploy to production".
+  - His 4 choices: Telegram for each video; after 3 low tries the kid moves on without 💎 yet; 1 player fights a monster; a new mix every week by itself.
+- Owner: Elon (spec, pictures, integration, release). Builders: Mark (lane S, server) and Steve (lane U, admin screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_HW_ALERT.md`; plan section 1.
+- Lane:
+  - Mark (lane S): worktree `.claude/worktrees/mark-hw-alert`, branch claude-bg/mark-hw-alert.
+  - Steve (lane U): worktree `.claude/worktrees/steve-hw-inbox`, branch claude-bg/steve-hw-inbox.
+  - Two in parallel: disjoint files, contract fixed in spec 3.2 and 4. Integration order: S, then U.
+- Starting commit: local main (669b637 + this CONTROL commit); live Pages = 139a2d9, live Worker = 593a3415.
+- Files owned: exactly as spec §5.
+- Acceptance criteria: A1–A9 in spec §6.
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy, Telegram call or R2 write by workers. Stop and ask if a protected file, a 💎 rule or a kid screen would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: USD 0 (Telegram bots are free).
+- Reuse survey:
+  - Telegram Bot API: adopted. Free, and the site already sends coaching requests through it.
+  - grammY / node-telegram-bot-api (open-source bot libraries): rejected. One message needs one request; a package adds weight to every page request.
+  - Zalo OA notifications: rejected. Paid per message, needs a verified business account and approved templates.
+  - ntfy / Pushover (push services): rejected. Another app for Phương, and kids' names on another service.
+- Tradeoff watch:
+  - SIGNAL: a video waits in "Chờ chấm" but no message came. QUERY: in the first week after release, compare the list with the Telegram chat twice. THRESHOLD: any missing message → read the Pages log (`homework-alert` lines) and fix before step C.
+- Runtime bindings/secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, confirmed present in Pages Production 2026-12-15 (names only; delivery not tested yet). R2L_MEDIA and READ2LEAD_CODES as before.
+- State inventory: {first video / filmed again / already marked / double tap} × {Telegram ok / down / slow / refusing / no keys} × {kid with name / without} × {class found / not} × {0 / 1 / over 200 waiting} × {list loads / fails} × {link to a live video / replaced video / marked video} × 390, 1280.
+- Operational reality: release = Pages first, then the Worker, same commit (base ~/work/r2l-candidates/osad-wake-rc1). Rollback = Pages 139a2d9 + Worker 593a3415.
+- Design self-verification: pending.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending (Phương sees the Telegram message for a test video and opens it).
+
+## Previous task — R2L-CLASS-LINK (released 2026-12-11; Phương's own check still open)
 
 - Task ID: R2L-CLASS-LINK (a "🔗 Chép link" button beside each kid's name on the class page and the homework board: it copies the kid's personal link, so Phương stops searching for names and generating links)
 - Status: active
