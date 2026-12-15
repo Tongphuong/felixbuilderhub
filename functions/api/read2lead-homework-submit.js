@@ -28,6 +28,7 @@ import { classKv } from './admin/_classes.js';
 import { christmasView, openChristmasDoor, resolveNow } from '../lib/read2lead/osad-listen.mjs';
 import { loadProgressState } from './_read2lead-v2-state.js';
 import { HOMEWORK_UPLOAD_HEADER, VIDEO_ERRORS_VI } from '../lib/read2lead/homework-upload-gateway.mjs';
+import { buildSavedAlert } from '../lib/read2lead/homework-inbox.mjs';
 import {
   findKidAssignment,
   findSubmission,
@@ -257,6 +258,25 @@ async function handleUploadPhase(context, phase, clock) {
   return commitSubmission(context, { ...prep, submission, videoKey, rollbackKey: null, clock });
 }
 
+/** Trusted phase `alert` (R2L-HW-ALERT): the teacher's details for a saved video. READ-ONLY: no rate-limit counter,
+ * no write. Runs in its own transaction after the kid already has her answer. */
+async function handleAlertPhase(context) {
+  const notFound = () => json({ ok: false, error: 'submission_not_found' }, 404);
+  let body;
+  try { body = await context.request.json(); } catch { return invalidForm(); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return invalidForm();
+  const code = String(body.code ?? body.access_code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,64}$/.test(code)) return json({ ok: false, error: 'code_invalid', message: 'Mã học sinh không hợp lệ.' }, 400);
+  const id = typeof body.id === 'string' ? body.id : '';
+  const kv = classKv(context.env);
+  const codeRecord = id && kv ? await kv.get(code, { type: 'json' }) : null;
+  if (!codeRecord) return notFound();
+  const submission = (await loadOsadRecord(kv, code)).submissions.find((s) => s.id === id);
+  if (!submission) return notFound();
+  const alert = await buildSavedAlert(context.env, { code, codeRecord, submission });
+  return alert ? json({ ok: true, alert }, 200) : notFound();
+}
+
 /** `context.now` (a Date, ms, ISO string or function) is the test clock seam; production never sets it. */
 export async function handleSubmit(context, { now = () => Date.now() } = {}) {
   const clock = context.now ?? now;
@@ -267,6 +287,7 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
 
   const phase = request.headers?.get?.(HOMEWORK_UPLOAD_HEADER);
   if (phase) {
+    if (phase === 'alert') return handleAlertPhase(context);
     if (phase !== 'begin' && phase !== 'finish') return invalidForm();
     return handleUploadPhase(context, phase, clock);
   }

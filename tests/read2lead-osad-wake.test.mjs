@@ -1,6 +1,6 @@
 // R2L-OSAD-WAKE lane S: "Wake the Story" server side (switch, record, event + one-time pay, story view).
 // SYNTHETIC fixtures only (repo is public). Diamonds are asserted on the REAL progress state.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -122,7 +122,15 @@ const GOLDEN = {
   week: '6d9a3979535cba5c', weekTask: 'd8bc05fb22e6dd68', listen: '792be72de98f1129', say: 'd9dfc93596149cd7',
   pic: 'e2b72d1e45bbb6e1', weekAfter: '9ff8394820e3f5a8', progress: '6793c14781243c59', board: 'f3b2258d87be28c7', record: 'e93eb404bf8cf435',
 };
+// /api/read2lead-progress reads the wall clock, so the golden hash was only right on the day it was captured
+// (the progress hash matches only with the clock on Fri 2026-12-11; Wed 12-09 and every other day differ).
+// The scenario therefore runs with Date frozen at that day (restored afterwards); no GOLDEN value changes.
+const GOLDEN_CLOCK = Date.parse('2026-12-11T03:00:00Z');
 async function offScenario(opts) {
+  mock.timers.enable({ apis: ['Date'], now: GOLDEN_CLOCK });
+  try { return await offScenarioFrozen(opts); } finally { mock.timers.reset(); }
+}
+async function offScenarioFrozen(opts) {
   const { env } = world(opts);
   const out = {};
   out.week = (await getWeek(env)).body;
