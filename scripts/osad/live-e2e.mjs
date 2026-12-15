@@ -670,8 +670,9 @@ async function soloEnds(browser, assets, base, ok) {
     [[120, 55], /^Minh beats the Monster!$/, null, 'ouch'],
     [[85, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
     [[20, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
-    [[90, 70], /^The Monster wins… this time!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
-    [[91, 70], /^Minh beats the Monster!$/, null, 'ouch'],
+    [[70, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[69, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[90, 70], /^Minh beats the Monster!$/, null, 'ouch'],
     [[70, 70], /^It's a draw!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
   ];
   for (const [sc, title, line, face] of cases) {

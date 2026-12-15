@@ -283,3 +283,19 @@ export function soloHeights(scores) {
   const lose = Math.max(90, Math.round(win - (36 + 190 * lead)));
   return k > m ? { kid: win, mon: lose } : { kid: lose, mon: win };
 }
+
+// Round 2, one answer per sentence: the first result is paid; any later result (double tap, tap after Skip or after time-out) pays nothing.
+export function soloAnswer2(scores, res, result) {
+  if (res) return { scores: [...scores], res, paid: false };
+  return { scores: soloAward(scores, 2, result), res: result, paid: true };
+}
+
+// Round 4, once per set: the Monster gets 5 for every wrong word nobody found in the sentences read to their end.
+// `paid[set]` is the lock (null = still open). A set where nothing was read and nothing was found stays open.
+export function soloCloseSet(scores, paid, set, model, readDone) {
+  const keep = { scores: [...scores], paid: [...paid], n: 0, done: false };
+  if (paid[set] || !model || (readDone === 0 && model.found === 0)) return keep;
+  const miss = soloMissedIdx(model, readDone), np = [...paid];
+  np[set] = { n: miss.length, miss };
+  return { scores: soloAward(scores, 4, 'missed', miss.length), paid: np, n: miss.length, done: true };
+}

@@ -263,3 +263,61 @@ test('UB-1: ?story=<KEY> opens a listed story as if clicked; missing or unknown 
   assert.equal(a.st.sel, 'L1_Feb_05');
   assert.equal(a.st.loadState, 'ok');
 });
+
+// ---------- R2L-OSAD-LIVE-SOLO: static checks on the 1-kid screens (the clicks themselves run in real Chrome: scripts/osad/live-e2e.mjs) ----------
+test('solo: every Vietnamese and English line of the spec is on the screen, spelled as the spec spells it', () => {
+  const s = src('src/scripts/osad-live.ts');
+  for (const line of [
+    'Sai rồi, quái vật được điểm', 'Hết giờ, quái vật được điểm', 'Bỏ qua, quái vật được điểm', 'Sai 2 lần, quái vật được điểm',
+    'Nghe câu, chỉ đúng tranh', 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội', 'Nghe xong, con nhắc lại thật to',
+    'Còn một cơ hội! +5', 'Skip · Bỏ qua', 'Next sentence ▶', 'Back to the tiles ▶', '🔊 Play again', '🔊 Play the sentence',
+    'Còn ${p.n} chữ sai chưa bắt được', 'Bắt hết chữ sai rồi!', 'Yum! +', 'Ouch!', 'Tên của con', 'Con sai thì quái vật được điểm', '2 · Players', 'Người chơi',
+    'Đến lượt con!', '${kid}, your turn!', '${kid} kể rất hay · Great retelling!', '⚔ Rematch · Đấu lại', 'Giảng lại',
+  ]) assert.ok(s.includes(line), `missing: ${line}`);
+  const e = src('src/lib/osad-games/engine.mjs');
+  for (const line of ['The Monster wins… this time!', "It's a draw!", 'Quái vật thắng lần này. Đấu lại nhé!', 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'beats the Monster!']) assert.ok(e.includes(line), `missing in engine: ${line}`);
+});
+
+test('solo: the kid name is always escaped, and no kid-facing line for one kid says "các con", "cả lớp" or "đội"', () => {
+  const s = src('src/scripts/osad-live.ts');
+  assert.doesNotMatch(s, /\$\{G\.names\[0\]\}|\$\{SU\.kid\}|\$\{soloName\(/, 'the name is only ever put into HTML through esc()');
+  assert.match(s, /value="\$\{esc\(SU\.kid\)\}"/); assert.match(s, /\$\{esc\(G\.names\[0\]\)\}/);
+  // the solo screens are the functions with Solo in the name plus the solo branches; cut the file into those and look for team words
+  const parts = [...s.matchAll(/function (r2HtmlSolo|r3HtmlSolo|r3OverlaySolo|r6HtmlSolo|renderEndSolo|soloBar|denHtml)\b[\s\S]*?\n\}\n/g)].map(m => m[0]).join('\n');
+  assert.ok(parts.length > 3000, 'found the solo screens');
+  assert.doesNotMatch(parts.replace(/class="teams? /g, 'class="chip ').replace(/id="teams"/g, 'id="chips"'), /các con|cả lớp|đội|\bteams?\b/i);
+  assert.match(s, /SOLO_ROUND[\s\S]*?Nghe xong, con nhắc lại thật to/);
+});
+
+test('solo: the rules that must not pay twice are taken from the engine, not copied into the screen', () => {
+  const s = src('src/scripts/osad-live.ts');
+  assert.match(s, /soloAnswer2\(before, R\.res, res\)/, 'round 2: one answer per sentence');
+  assert.match(s, /soloCloseSet\(G\.scores, R\.paid, R\.set, m, R\.readDone\[R\.set\]\)/, 'round 4: once per set');
+  assert.match(s, /R\.paid = c\.paid/, 'and the lock is kept in the saved game');
+  assert.match(s, /if \(G\.solo && G\.round === 4\) r4Close\(\)/, 'leaving round 4 pays the open set');
+  assert.match(s, /r4SetSwitch[\s\S]{0,80}r4Close\(\)/, 'switching sets pays the set being left');
+  assert.match(s, /function r3Pick[\s\S]*?R\.phase !== 'ask'\) return/, 'round 3: nothing after the tile is decided');
+  assert.match(s, /function r3Right\(\) \{\s*const R = G\.r3;\s*if \(!R\.open \|\| G\.solo\) return;/, 'the team buttons pay nothing in solo');
+  assert.equal((s.match(/G\.turn = nextTurn\(/g) || []).length, (s.match(/if \(!G\.solo\) G\.turn = nextTurn\(/g) || []).length, 'the turn never moves in solo');
+});
+
+test('solo: the screens match the pictures in what they show (Monster corner, one column of answers, pictures as buttons)', () => {
+  const s = src('src/scripts/osad-live.ts'), css = src('src/styles/osad-live.css');
+  assert.match(s, /class="pc\$\{c\}" data-act="r2-pick"/); assert.match(s, /data-act="r3-pick"/);
+  assert.doesNotMatch(s.match(/function r3OverlaySolo[\s\S]*?\n\}\n/)[0], /r3-show|r3-right|r3-wrong|'s turn/, 'no Show answer, Right, Wrong or turn chip');
+  assert.match(css, /\.stage\.solo2\{display:grid;grid-template-columns:1fr 18\.75rem/, 'right column 300 px of 1280');
+  assert.match(css, /\.main \.ans\{grid-template-columns:1fr\}/);
+  for (const rule of [/\.pc\{[^}]*min-height:max\(52px,/, /\.main \.a\{[^}]*min-height:max\(52px,/, /\.pl \.name\{[^}]*min-height:max\(52px,/, /\.btn\.rematch\{[^}]*min-height:max\(76px,/]) assert.match(css, rule);
+  assert.match(css, /\.q\.f1 \.qtxt/); assert.match(css, /\.q\.f2 \.a\{[^}]*font-size:1\.125rem/, 'the text shrinks in two steps before anything is cut, never below 18 px at 1280');
+  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(css, /\.text \.fixed\{position:static\}/, 'the utility stylesheet .fixed{position:fixed} must not take the green pill out of the line');
+});
+
+test('monster.mjs: markup only, no DOM, no storage, no network; the state is saved with the game', () => {
+  const m = src('src/lib/osad-games/monster.mjs');
+  assert.doesNotMatch(m, /document\.|window\.|fetch\(|sessionStorage|localStorage|innerHTML/);
+  const s = src('src/scripts/osad-live.ts');
+  assert.match(s, /solo: G \? !!G\.solo : SU\.teamsN === 1, mood:/, '__state() gains solo and mood');
+  assert.match(s, /\.\.\.\(solo \? \{ solo: true, den: CALM\(\) \} : \{\}\)/, 'the saved game carries solo and the mood');
+  assert.doesNotMatch(s, /fetch\([^)]*solo/, 'nothing is sent anywhere for a solo game');
+});

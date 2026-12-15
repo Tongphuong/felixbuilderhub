@@ -5,7 +5,7 @@
 import {
   SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, mixSeed, answerOrder, tileBoard, nextTurn, applyAward,
   applySurprise, surpriseNote, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, winnerTitle, missedList,
-  soloAward, soloName, soloMissedIdx, soloResult, soloHeights,
+  soloAward, soloName, soloResult, soloHeights, soloAnswer2, soloCloseSet,
 } from '../lib/osad-games/engine.mjs';
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
@@ -129,6 +129,10 @@ function denHtml() {
 function soloStep(round: number, result: string, den: boolean) {
   const b = G.scores;
   G.scores = soloAward(b, round, result);
+  settleReaction(round, result, den, b);
+}
+// The bar bump, the Monster's mood and the sound after a result has been paid (`before` = the scores before it).
+function settleReaction(round: number, result: string, den: boolean, b: number[]) {
   const dk = G.scores[0] - b[0], dm = G.scores[1] - b[1];
   if (dk > 0) { T.bump = 0; if (den) G.den = { m: 'ouch', p: dk, w: '' }; audio.ding(round === 5 ? 1 : 3); }
   else if (dm > 0) { T.bump = 1; if (den) G.den = { m: 'yum', p: dm, w: result }; audio.bonk(); }
@@ -382,8 +386,11 @@ function r2Settle(res: string, pick: number) {
   const R = G.r2;
   if (R.res) return;
   stopAll();
-  R.res = res; R.pick = pick; R.timing = false;
-  soloStep(2, res, true);
+  const before = G.scores, a = soloAnswer2(before, R.res, res); // the rule itself lives in the engine (one answer per sentence)
+  if (!a.paid) return;
+  R.res = a.res; R.pick = pick; R.timing = false;
+  G.scores = a.scores;
+  settleReaction(2, res, true, before);
 }
 function r2Pick(p: number) {
   if (!G.solo || G.round !== 2 || G.r2.res) return;
@@ -611,12 +618,11 @@ function r4Read(si: number) {
 // sentences that were read to their end. Once per set: R.paid[set] is the lock, and it is saved with the game.
 function r4Close() {
   const R = G.r4;
-  if (!G.solo || !R || R.paid[R.set]) return;
-  const m = R.models[R.set];
-  if (!m || (R.readDone[R.set] === 0 && m.found === 0)) return; // nothing read, nothing caught: the set stays open
-  const miss = soloMissedIdx(m, R.readDone[R.set]);
-  R.paid[R.set] = { n: miss.length, miss };
-  if (miss.length) { G.scores = soloAward(G.scores, 4, 'missed', miss.length); T.bump = 1; G.den = { m: 'yum', p: 5 * miss.length, w: '' }; audio.bonk(); }
+  if (!G.solo || !R) return;
+  const m = R.models[R.set], c = soloCloseSet(G.scores, R.paid, R.set, m, R.readDone[R.set]); // the lock and the sum live in the engine
+  if (!c.done) return;
+  R.paid = c.paid; G.scores = c.scores;
+  if (c.n) { T.bump = 1; G.den = { m: 'yum', p: 5 * c.n, w: '' }; audio.bonk(); }
   else if (m.found >= m.errs.length) G.den = { m: 'ouch', p: 0, w: '' };
 }
 function r4Stop() {
