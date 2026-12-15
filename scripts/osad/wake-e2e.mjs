@@ -458,7 +458,7 @@ async function doubletap(vb, base) {
 
 // B3: page hidden while the book speaks in round 1
 async function hidden(vb, base) {
-  const sv = makeSv({ say: (n, f) => ({ delay: n === 1 ? 1500 : 0, body: sayBody(f, 'pass') }) }), h = await newPage(vb, base, sv);
+  const sv = makeSv({ say: (n, f) => ({ delay: n === 1 ? 3500 : 0, body: sayBody(f, 'pass') }) }), h = await newPage(vb, base, sv);
   await open(h); await h.page.click('[data-act=go]');
   await poll(h.page, () => window.__state().screen === 'listen', null, 20000);
   const vis = hide => h.page.evaluate(x => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')); }, hide);
@@ -472,9 +472,10 @@ async function hidden(vb, base) {
   ok('B3 hidden then back on "listen": the book starts again');
   await poll(h.page, () => window.__state().screen === 'rec', null, 30000);
   ok('B3 ...and then the mic opens by itself');
-  await h.page.click('[data-act=stoptake]');
+  // the take ends by itself (the voice, then 1.2 s of quiet); an early tap would be "nothing heard"
   // the answer arrives while the page is hidden: the result still shows, nothing plays
-  await poll(h.page, () => window.__state().screen === 'think', null, 15000); await vis(true);
+  await poll(h.page, () => ['think', 'result', 'cant'].includes(window.__state().screen), null, 15000);
+  assert.equal((await st(h.page)).screen, 'think', 'the answer is awaited on the think screen: ' + JSON.stringify(await st(h.page))); await vis(true);
   await poll(h.page, () => window.__state().screen === 'result', null, 15000);
   assert.equal((await st(h.page)).playing, null); await vis(false);
   ok('B3 an answer that comes while the page is hidden still shows its result and plays nothing');
