@@ -1,0 +1,144 @@
+// POST /api/read2lead-homework-say  multipart {code, task_id, panel, round, unit, audio}  (R2L-OSAD-SAY-SOLO, spec 3.1-3.4)
+//
+// "Wake the Story": the machine scores one take of one sentence (rounds 1-2) or one picture (round 3).
+// The kid's words come from the approved pack on the server, never from the request. The audio is listened to once and dropped:
+// no audio, transcript, name or code is stored or logged, and the transcript is never returned.
+// 200 rounds 1-2: { ok, pass, stars, correct, total, weak, words:[{t, s:'ok'|'near'|'none'}] }
+// 200 round 3:    { ok, pass, stars, correct, total, weak, keys:[{t, on}] }
+// Errors { ok:false, error, message }: 400 invalid_form | audio_invalid | panel_invalid | game_invalid, 403 task_not_assigned,
+// 404 game_not_ready, 413 audio_too_large, 429 too_many, 503 scorer_unavailable, plus what authorizeParentCode returns.
+//
+// Split like the speaking check, so the slow part never holds the account queue:
+//   readHomeworkSayForm   (outside the queue)  size + type limits, form fields
+//   prepareHomeworkSay    (ONE short account run) code, assignment, rate counter. Nothing else is written.
+//   completeHomeworkSay   (outside the queue)  switch, approved pack, speech engine (7 s cap), scoring.
+// RATE COUNTER (the only write): KV `hwsay-rl:{CODE}` = { m:{k:minute index, n}, d:{k:Vietnam date, n} }, written only when the call is
+// accepted (so it also counts a call that later fails with 400/404/503 in complete). A refused call writes nothing.
+import { authorizeParentCode, json } from './parent/portfolio.js';
+import { findKidAssignment, loadHomeworkAccount, loadWakeStories } from '../lib/read2lead/osad-homework.mjs';
+import { resolveNow, vietnamToday } from '../lib/read2lead/osad-listen.mjs';
+import { gamePackKey, validateGamePack } from '../lib/read2lead/osad-games.mjs';
+import { properWordsOf, scoreSay } from '../lib/read2lead/homework-say.mjs';
+import { buildPictures } from '../../src/lib/osad-games/wake.mjs';
+import { transcribeAudio } from './read2lead-speaking-check.js';
+
+export const SAY_MAX_BYTES = 1_600_000;
+export const SAY_MIN_BYTES = 3_000;
+export const SAY_PER_MINUTE = 30;
+export const SAY_PER_DAY = 300;
+export const SAY_ENGINE_CAP_MS = 7000;
+export const SAY_RATE_PREFIX = 'hwsay-rl:';
+const RATE_TTL_SECONDS = 172_800;
+
+const fail = (status, error, message) => json({ ok: false, error, message }, status);
+const invalidForm = () => fail(400, 'invalid_form', 'Dữ liệu gửi lên không hợp lệ.');
+const unavailable = () => fail(503, 'scorer_unavailable', 'Minny chưa nghe được. Con đi tiếp nhé!');
+const whole = (value) => (typeof value === 'string' && /^\d{1,6}$/.test(value.trim()) ? Number(value.trim()) : null);
+
+/** Step 1 (outside the account queue). -> { response } or { form:{code, taskId, panel, round, unit, blob} }. */
+export async function readHomeworkSayForm(request) {
+  const tooLarge = () => fail(413, 'audio_too_large', 'Bản ghi quá dài. Con nói ngắn hơn nhé.');
+  const declared = Number(request.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > SAY_MAX_BYTES) return { response: tooLarge() };
+  let data;
+  try { data = await request.formData(); } catch { return { response: invalidForm() }; }
+  const code = data.get('code');
+  const taskId = data.get('task_id');
+  const panel = whole(data.get('panel'));
+  const round = whole(data.get('round'));
+  const rawUnit = data.get('unit');
+  const unit = round === 3 && (rawUnit === null || whole(rawUnit) === null) ? 0 : whole(rawUnit);
+  if (typeof code !== 'string' || !code.trim() || typeof taskId !== 'string' || !taskId.trim()
+    || panel === null || ![1, 2, 3].includes(round) || unit === null) return { response: invalidForm() };
+  const blob = data.get('audio');
+  if (!blob || typeof blob === 'string' || typeof blob.arrayBuffer !== 'function') return { response: fail(400, 'audio_invalid', 'Bản ghi không hợp lệ.') };
+  if (blob.size > SAY_MAX_BYTES) return { response: tooLarge() };
+  if (blob.size < SAY_MIN_BYTES) return { response: fail(400, 'audio_invalid', 'Bản ghi không hợp lệ.') };
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const text = (from, to) => String.fromCharCode(...head.slice(from, to));
+  if (head.length < 12 || text(0, 4) !== 'RIFF' || text(8, 12) !== 'WAVE') return { response: fail(400, 'audio_invalid', 'Bản ghi không hợp lệ.') };
+  return { form: { code: code.trim(), taskId: taskId.trim(), panel, round, unit, blob } };
+}
+
+/** The rate counter's next state, or null when the call is refused. Pure. */
+export function nextRateState(stored, nowMs, today) {
+  const minute = Math.floor(nowMs / 60_000);
+  const m = stored?.m?.k === minute && Number.isInteger(stored.m.n) ? stored.m.n : 0;
+  const d = stored?.d?.k === today && Number.isInteger(stored.d.n) ? stored.d.n : 0;
+  if (m >= SAY_PER_MINUTE || d >= SAY_PER_DAY) return null;
+  return { m: { k: minute, n: m + 1 }, d: { k: today, n: d + 1 } };
+}
+
+/**
+ * Step 2: ONE short account run. context = { request, env, now }. Returns a Response (refused, nothing written for 403/429)
+ * or { code, classId, storyKey, panel, round, unit, blob }.
+ */
+export async function prepareHomeworkSay(context, form) {
+  const { env } = context;
+  try {
+    const auth = await authorizeParentCode(context, form.code);
+    if (auth.response) return auth.response;
+    const account = await loadHomeworkAccount(env, auth.code, auth.codeRecord);
+    const entry = findKidAssignment(account, form.taskId);
+    if (!entry) return fail(403, 'task_not_assigned', 'Bài này chưa được giao cho lớp của con.');
+    const now = resolveNow(context.now);
+    const key = `${SAY_RATE_PREFIX}${auth.code}`;
+    const next = nextRateState(await env.READ2LEAD_CODES.get(key, { type: 'json' }), now.getTime(), vietnamToday(now));
+    if (!next) return fail(429, 'too_many', 'Hôm nay con nói nhiều lắm rồi, nghỉ một chút nhé!');
+    await env.READ2LEAD_CODES.put(key, JSON.stringify(next), { expirationTtl: RATE_TTL_SECONDS });
+    return { code: auth.code, classId: account.class_id, storyKey: entry.story_key, panel: form.panel, round: form.round, unit: form.unit, blob: form.blob };
+  } catch {
+    return unavailable();
+  }
+}
+
+/** The speech engine with a hard cap. A late answer is dropped; a throw or a missing engine is an error. */
+async function listen(env, blob) {
+  if (!env.AI) throw Error('no_engine');
+  let timer;
+  const work = Promise.resolve().then(() => transcribeAudio(blob, { ai: env.AI }));
+  work.catch(() => {});
+  const cap = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Error('engine_timeout')), SAY_ENGINE_CAP_MS); });
+  try { return await Promise.race([work, cap]); } finally { clearTimeout(timer); }
+}
+
+/** Step 3 + 4 + 5, outside the account queue. context = { env } with R2L_MEDIA (read) and AI. */
+export async function completeHomeworkSay(context, prepared) {
+  const { env } = context;
+  const wakeStories = await loadWakeStories(env, prepared.classId);
+  if (!wakeStories.has(prepared.storyKey)) return fail(400, 'game_invalid', 'Trò chơi không hợp lệ.');
+  let pack = null;
+  try {
+    const object = await env.R2L_MEDIA.get(gamePackKey(prepared.storyKey, 'data.json'));
+    if (object) pack = typeof object.json === 'function' ? await object.json() : JSON.parse(await object.text());
+  } catch { pack = null; }
+  if (!pack || !validateGamePack(pack).ok) {
+    return fail(404, 'game_not_ready', 'Thầy Felix đang chuẩn bị trò chơi cho truyện này. Con nghe truyện và quay video trước nhé!');
+  }
+  const picture = buildPictures(pack.sentences)[prepared.panel];
+  if (!picture || picture.free || !picture.units.length || (prepared.round < 3 && !picture.units[prepared.unit])) {
+    return fail(400, 'panel_invalid', 'Bức tranh không hợp lệ.');
+  }
+  let transcript;
+  try { transcript = await listen(env, prepared.blob); } catch { return unavailable(); }
+  try {
+    const result = scoreSay({
+      round: prepared.round,
+      units: picture.units,
+      unit: prepared.unit,
+      transcript: typeof transcript === 'string' ? transcript : '',
+      properWords: properWordsOf(pack.sentences),
+    });
+    return json({ ok: true, ...result });
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function onRequestPost(context) {
+  const read = await readHomeworkSayForm(context.request);
+  if (read.response) return read.response;
+  const prepared = await prepareHomeworkSay(context, read.form);
+  if (prepared instanceof Response) return prepared;
+  return completeHomeworkSay(context, prepared);
+}

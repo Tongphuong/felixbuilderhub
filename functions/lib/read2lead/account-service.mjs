@@ -6,6 +6,7 @@ import { createAccountStoryApi } from './account-story-api.mjs';
 import { accountMinnyVoice } from './account-minny-voice.mjs';
 import { prepareRead2LeadVoice, renderRead2LeadVoice } from '../../api/read2lead-voice.js';
 import { accountSpeakingCheck } from './account-speaking-check.mjs';
+import { accountHomeworkSay } from './account-homework-say.mjs';
 import { accountMediaEffects } from './account-media-effects.mjs';
 
 /** The read-only R2 capability a media-read route gets: get() and list() only (put/delete are absent). */
@@ -66,6 +67,8 @@ export function createRead2LeadAccountService({ db, transaction, now, progressIn
       ...(route.pattern === '/api/read2lead-voice' ? { prepare: prepareRead2LeadVoice, render: renderRead2LeadVoice } : {}),
     });
     if (route.state === 'speaking') return accountSpeakingCheck({ request, infrastructure, run, scheduleBackground });
+    if (route.state === 'homework-say') return accountHomeworkSay({ request, infrastructure, run, now,
+      media: infrastructure.R2L_MEDIA ? mediaReadBinding(infrastructure.R2L_MEDIA) : null });
     if (route.state !== 'transactional') return json({ ok: false, error: 'account_route_not_integrated' }, 503);
     const name = 'onRequest' + method[0] + method.slice(1).toLowerCase();
     const handler = route.handlers[name] || route.handlers.onRequest;
