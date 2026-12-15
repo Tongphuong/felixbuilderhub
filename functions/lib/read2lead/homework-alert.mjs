@@ -30,6 +30,16 @@ export function buildHomeworkAlert({ alert, chatId, origin }) {
   };
 }
 
+/** The short message for when the details could not be looked up: the video IS saved, so the teacher still hears.
+ * No names, no class; the button opens the waiting list. */
+export function buildFallbackAlert({ chatId, origin }) {
+  return {
+    chat_id: chatId,
+    text: '🎬 Có video bài tập mới\nChưa đọc được tên và lớp.',
+    reply_markup: { inline_keyboard: [[{ text: '👉 Mở danh sách chờ chấm', url: `${String(origin ?? '').replace(/\/+$/, '')}/admin/osad-inbox` }]] },
+  };
+}
+
 /** One try. Resolves { ok } or { status } (a number, 'network' or 'timeout'). Never rejects. */
 async function attempt(fetchImpl, url, body, timeoutMs) {
   const controller = new AbortController();
@@ -47,14 +57,50 @@ async function attempt(fetchImpl, url, body, timeoutMs) {
   try { return await Promise.race([sent, timedOut]); } finally { clearTimeout(timer); }
 }
 
-/** Sends the alert. Resolves true/false and NEVER rejects. A failure logs 'homework-alert' and a status only:
+const LOOKUP_TRIES = 3; // the first call + 2 retries on account_changed_retry
+const LOOKUP_TIMEOUT_MS = 5000;
+
+/** Asks the account (phase `alert`) for the teacher's details. Resolves the alert object, or null for ANY failure
+ * (throw, bad receipt, 4xx/5xx, bad body, 5 s cap). Never rejects. */
+async function lookupAlert(callAccount, { code, id, replaced }, timeoutMs) {
+  const work = (async () => {
+    for (let tryNumber = 0; tryNumber < LOOKUP_TRIES; tryNumber++) {
+      const response = await callAccount('alert', { code, id });
+      if (!response) return null;
+      let data = null;
+      try { data = await response.json(); } catch { data = null; }
+      if (response.status === 409 && data?.error === 'account_changed_retry') continue;
+      if (response.status === 200 && data?.ok === true && data.alert && typeof data.alert === 'object') return { ...data.alert, replaced: replaced === true };
+      return null;
+    }
+    return null;
+  })().catch(() => null);
+  let timer;
+  const capped = new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+  try { return await Promise.race([work, capped]); } finally { clearTimeout(timer); }
+}
+
+/** After a saved video: look up the details, then send ONE message: the full one, or the short one when the
+ * lookup failed. Resolves true/false, never rejects. Nothing is looked up when the Telegram keys are missing.
+ * `callAccount(phase, body)` is the gateway's own account call (receipt checks included). */
+export async function lookupAndSendHomeworkAlert({ env, callAccount, saved, origin, fetchImpl, log = console.error, timeoutMs = TIMEOUT_MS, lookupTimeoutMs = LOOKUP_TIMEOUT_MS }) {
+  try {
+    if (!env?.TELEGRAM_BOT_TOKEN || !env?.TELEGRAM_CHAT_ID) return await sendHomeworkAlert({ env, origin, fetchImpl, log, timeoutMs });
+    const alert = await lookupAlert(callAccount, saved ?? {}, lookupTimeoutMs);
+    return await sendHomeworkAlert({ env, alert, origin, fetchImpl, log, timeoutMs });
+  } catch {
+    return false;
+  }
+}
+
+/** Sends the alert (or the short message when `alert` is missing). Resolves true/false and NEVER rejects. A failure logs 'homework-alert' and a status only:
  * no token, name, code or URL. Missing keys -> false without a call. One more try on network/timeout, 429, 5xx. */
 export async function sendHomeworkAlert({ env, alert, origin, fetchImpl, log = console.error, timeoutMs = TIMEOUT_MS }) {
   let status = 'error';
   try {
     const token = env?.TELEGRAM_BOT_TOKEN, chatId = env?.TELEGRAM_CHAT_ID;
     if (!token || !chatId) { try { log('homework-alert', 'keys_missing'); } catch { /* logging must not matter */ } return false; }
-    const body = JSON.stringify(buildHomeworkAlert({ alert, chatId, origin }));
+    const body = JSON.stringify(alert ? buildHomeworkAlert({ alert, chatId, origin }) : buildFallbackAlert({ chatId, origin }));
     const url = `https://api.telegram.org/bot${token}/sendMessage`;
     for (let tryNumber = 0; tryNumber < 2; tryNumber++) {
       const result = await attempt(fetchImpl, url, body, timeoutMs);

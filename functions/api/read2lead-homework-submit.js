@@ -255,26 +255,26 @@ async function handleUploadPhase(context, phase, clock) {
   if (prep.response) return prep.response;
   const nowMs = resolveNow(clock).getTime();
   const submission = newSubmission({ id, taskId: prep.taskId, task: prep.task, nowMs, videoKey, size, contentType });
-  const saved = await commitSubmission(context, { ...prep, submission, videoKey, rollbackKey: null, clock });
-  return withAlert(context.env, saved, { code: prep.code, codeRecord: prep.auth.codeRecord, submission });
+  return commitSubmission(context, { ...prep, submission, videoKey, rollbackKey: null, clock });
 }
 
-/** Finish only, after the record is saved: the teacher's `alert` rides on the 200/201 answer. The gateway hands it
- * to the sender and removes it before the kid sees anything. Wrapped end to end: a saved homework can never turn
- * into an error because of the alert, so any problem returns the answer untouched. */
-async function withAlert(env, response, { code, codeRecord, submission }) {
-  try {
-    if (response.status !== 200 && response.status !== 201) return response;
-    const answer = await response.clone().json();
-    if (!answer || answer.ok !== true || answer.already_submitted !== false) return response;
-    const alert = await buildSavedAlert(env, { code, codeRecord, submission, replaced: answer.replaced === true });
-    if (!alert) return response;
-    const headers = new Headers(response.headers);
-    headers.delete('content-length');
-    return new Response(JSON.stringify({ ...answer, alert }), { status: response.status, headers });
-  } catch {
-    return response;
-  }
+/** Trusted phase `alert` (R2L-HW-ALERT): the teacher's details for a saved video. READ-ONLY: no rate-limit counter,
+ * no write. Runs in its own transaction after the kid already has her answer. */
+async function handleAlertPhase(context) {
+  const notFound = () => json({ ok: false, error: 'submission_not_found' }, 404);
+  let body;
+  try { body = await context.request.json(); } catch { return invalidForm(); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return invalidForm();
+  const code = String(body.code ?? body.access_code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,64}$/.test(code)) return json({ ok: false, error: 'code_invalid', message: 'Mã học sinh không hợp lệ.' }, 400);
+  const id = typeof body.id === 'string' ? body.id : '';
+  const kv = classKv(context.env);
+  const codeRecord = id && kv ? await kv.get(code, { type: 'json' }) : null;
+  if (!codeRecord) return notFound();
+  const submission = (await loadOsadRecord(kv, code)).submissions.find((s) => s.id === id);
+  if (!submission) return notFound();
+  const alert = await buildSavedAlert(context.env, { code, codeRecord, submission });
+  return alert ? json({ ok: true, alert }, 200) : notFound();
 }
 
 /** `context.now` (a Date, ms, ISO string or function) is the test clock seam; production never sets it. */
@@ -287,6 +287,7 @@ export async function handleSubmit(context, { now = () => Date.now() } = {}) {
 
   const phase = request.headers?.get?.(HOMEWORK_UPLOAD_HEADER);
   if (phase) {
+    if (phase === 'alert') return handleAlertPhase(context);
     if (phase !== 'begin' && phase !== 'finish') return invalidForm();
     return handleUploadPhase(context, phase, clock);
   }

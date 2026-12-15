@@ -55,9 +55,9 @@ export async function countWaiting(env) {
   return total;
 }
 
-/** The `alert` object for the finish answer of a saved homework video, or null when it cannot be built.
- * NEVER throws: a saved homework must not turn into an error because of this. No access code inside. */
-export async function buildSavedAlert(env, { code, codeRecord, submission, replaced }) {
+/** The teacher's details for a saved homework video (the `alert` phase), or null when they cannot be built.
+ * No access code inside. Read-only. */
+export async function buildSavedAlert(env, { code, codeRecord, submission }) {
   try {
     const classId = await findClassIdForCode(env, code);
     if (!classId) return null;
@@ -72,7 +72,6 @@ export async function buildSavedAlert(env, { code, codeRecord, submission, repla
       class_name: klass?.name || '',
       title,
       sub_id: submission.id,
-      replaced: replaced === true,
       waiting,
     };
   } catch {

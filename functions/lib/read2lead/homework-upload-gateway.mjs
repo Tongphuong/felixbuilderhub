@@ -47,8 +47,8 @@ async function peek(response) {
  * @param bucket      env.R2L_MEDIA (put/delete)
  * @param callAccount async (phase, jsonBody) => Response | null. null = receipt check failed. May throw.
  * @param unavailable () => Response, the gateway's own 503
- * @param onSaved     optional (alert) => void. Called once with the `alert` a saved finish answer carries; a throw
- *                    is swallowed. The kid's browser never receives `alert`.
+ * @param onSaved     optional ({code, id, replaced}) => void, called once after a real save (a throw or rejection
+ *                    is swallowed, nothing waits for it). `final` is returned untouched either way.
  */
 export async function streamHomeworkVideo({ request, url, bucket, callAccount, unavailable, onSaved }) {
   const drop = () => { try { request.body?.cancel().catch(() => {}); } catch { /* nothing to cancel */ } };
@@ -105,22 +105,10 @@ export async function streamHomeworkVideo({ request, url, bucket, callAccount, u
   const notCommitted = (status >= 200 && status < 300 && data?.already_submitted === true) ||
     (status >= 400 && status < 500) || (status === 502 && data?.error === 'storage_error');
   if (notCommitted) await discard();
-  return data && Object.hasOwn(data, 'alert') ? withoutAlert(final, data, onSaved) : final;
-}
-
-/** The finish answer carries `alert` for the teacher, never for the kid: hand it over, then answer without it
- * (same status and headers, content-length/-encoding dropped because the body changes). */
-function withoutAlert(final, data, onSaved) {
-  const { alert, ...answer } = data;
-  const saved = (final.status === 200 || final.status === 201) && data.ok === true && data.already_submitted !== true;
-  if (saved && alert && typeof alert === 'object' && typeof onSaved === 'function') {
-    try { Promise.resolve(onSaved(alert)).catch(() => {}); } catch { /* the teacher's alert never costs the kid an answer */ }
+  if (typeof onSaved === 'function' && (status === 200 || status === 201) && data?.ok === true && data.already_submitted !== true) {
+    try { Promise.resolve(onSaved({ code, id: upload.id, replaced: data.replaced === true })).catch(() => {}); } catch { /* the teacher's alert never costs the kid an answer */ }
   }
-  const headers = new Headers(final.headers);
-  headers.delete('content-length');
-  headers.delete('content-encoding');
-  final.body?.cancel().catch(() => {});
-  return new Response(JSON.stringify(answer), { status: final.status, statusText: final.statusText, headers });
+  return final;
 }
 
 export { MAX_VIDEO_BYTES };

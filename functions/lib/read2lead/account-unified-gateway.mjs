@@ -2,7 +2,7 @@ import { ACCOUNT_ROUTES } from './account-routes.mjs';
 import { EXISTING_TEST_OBJECT, VERIFIED_ADMIN_HEADER } from './account-gateway.mjs';
 import { verifyTurnstile, turnstileRefusal, turnstileTokenProblem, signTurnstileMarker, TURNSTILE_VERIFIED_HEADER } from '../../api/signup.js';
 import { getClientIp } from '../../api/_rate-limit.js';
-import { sendHomeworkAlert } from './homework-alert.mjs';
+import { lookupAndSendHomeworkAlert } from './homework-alert.mjs';
 import { HOMEWORK_UPLOAD_HEADER, isHomeworkVideoUpload, oversizedLegacyMultipart, streamHomeworkVideo } from './homework-upload-gateway.mjs';
 
 export const UNIFIED_MODE = 'unified-v1';
@@ -106,18 +106,18 @@ export async function unifiedAccountGateway(context) {
     if (tooBig) return tooBig;
     if (isHomeworkVideoUpload(request,url.pathname)) {
       const accountUrl=url.origin+url.pathname;
-      // The teacher's Telegram alert runs after the kid's answer is ready; nothing here waits for it.
-      const onSaved=alert=>{
-        const sending=sendHomeworkAlert({env,alert,origin:url.origin,fetchImpl:context.fetchImpl||fetch});
+      const phaseCall=(phase,payload)=>{
+        const forward=new Headers(headers);
+        for (const name of ['content-length','content-type','transfer-encoding','content-encoding','range']) forward.delete(name);
+        forward.set('content-type','application/json');forward.set(HOMEWORK_UPLOAD_HEADER,phase);
+        return callAccount(namespace,new Request(accountUrl,{method:'POST',headers:forward,body:JSON.stringify(payload)}),pin);
+      };
+      // The teacher's Telegram alert (details lookup, then send) runs after the kid's answer is ready; nothing waits for it.
+      const onSaved=saved=>{
+        const sending=lookupAndSendHomeworkAlert({env,callAccount:phaseCall,saved,origin:url.origin,fetchImpl:context.fetchImpl||fetch});
         if (typeof context.waitUntil==='function') { try { context.waitUntil(sending); } catch { /* still sending on its own */ } }
       };
-      return await streamHomeworkVideo({request,url,bucket:env.R2L_MEDIA,unavailable,onSaved,
-        callAccount:(phase,payload)=>{
-          const forward=new Headers(headers);
-          for (const name of ['content-length','content-type','transfer-encoding','content-encoding','range']) forward.delete(name);
-          forward.set('content-type','application/json');forward.set(HOMEWORK_UPLOAD_HEADER,phase);
-          return callAccount(namespace,new Request(accountUrl,{method:'POST',headers:forward,body:JSON.stringify(payload)}),pin);
-        }});
+      return await streamHomeworkVideo({request,url,bucket:env.R2L_MEDIA,unavailable,onSaved,callAccount:phaseCall});
     }
     const response=await callAccount(namespace,new Request(request,{headers}),pin);
     if (!response) return unavailable();

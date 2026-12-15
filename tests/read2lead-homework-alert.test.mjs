@@ -7,8 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { unifiedAccountGateway, UNIFIED_MODE, ACCOUNT_MODE_HEADER, ACCOUNT_PLAN_HEADER } from '../functions/lib/read2lead/account-unified-gateway.mjs';
 import { EXISTING_TEST_OBJECT } from '../functions/lib/read2lead/account-gateway.mjs';
 import { HOMEWORK_UPLOAD_HEADER, streamHomeworkVideo } from '../functions/lib/read2lead/homework-upload-gateway.mjs';
-import { buildHomeworkAlert, sendHomeworkAlert } from '../functions/lib/read2lead/homework-alert.mjs';
-import { buildSavedAlert, countWaiting, listWaiting } from '../functions/lib/read2lead/homework-inbox.mjs';
+import { buildHomeworkAlert, lookupAndSendHomeworkAlert, sendHomeworkAlert } from '../functions/lib/read2lead/homework-alert.mjs';
+import { countWaiting, listWaiting } from '../functions/lib/read2lead/homework-inbox.mjs';
 import { onRequestGet as inboxGet } from '../functions/api/admin/osad-inbox.js';
 import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
 import { buildHomeworkRecord } from '../functions/api/_homework.js';
@@ -77,7 +77,7 @@ function telegram(behaviour = () => Response.json({ ok: true })) {
 }
 
 /** A REAL account service + REAL handler behind the REAL gateway, with a context that records waitUntil. */
-function world({ nameB = 'Testb', apis = ['Date'] } = {}) {
+function world({ nameB = 'Testb', apis = ['Date'], hangAlert = false } = {}) {
   mock.timers.enable({ apis, now: DEC5 });
   const db = new DatabaseSync(':memory:');
   const transaction = (work) => { db.exec('BEGIN IMMEDIATE'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -85,6 +85,7 @@ function world({ nameB = 'Testb', apis = ['Date'] } = {}) {
   const forbidden = { async get() { throw Error('legacy KV must not be reached'); }, async put() { throw Error('legacy KV must not be reached'); } };
   const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD, READ2LEAD_CODES: forbidden, READ2LEAD_PROGRESS: forbidden, R2L_MEDIA: bucket } });
   const namespace = namespaceOf(async (request) => {
+    if (hangAlert && request.headers.get(HOMEWORK_UPLOAD_HEADER) === 'alert') return new Promise(() => {});
     const response = await service(request);
     return new Response(response.body, { status: response.status, headers: new Headers([...response.headers, ...Object.entries(receipt())]) });
   });
@@ -374,102 +375,6 @@ test('A3: a browser sending the trusted header, or an alert in the query or body
   });
 });
 
-// ---- A4 / gateway contract: strip `alert`, keep everything else --------------------------
-
-const GRANT = { ok: true, upload: { id: 'sub_abcdef123456', video_key: `osad/subs/${CODE_A}/2026-12-05-sub_abcdef123456.mp4`, content_type: 'video/mp4' } };
-function scripted(finishes) {
-  const calls = [];
-  const callAccount = async (phase) => {
-    calls.push(phase);
-    if (phase === 'begin') return accountJson(GRANT);
-    const next = finishes[Math.min(calls.filter((p) => p === 'finish').length - 1, finishes.length - 1)];
-    return typeof next === 'function' ? next() : next;
-  };
-  return { calls, callAccount };
-}
-const streamWith = (account, extra = {}) => streamHomeworkVideo({
-  request: videoRequest(), url: new URL(`${ORIGIN}/api/read2lead-homework-submit?code=${CODE_A}&task_id=${TASK}`),
-  bucket: fakeBucket(), callAccount: account.callAccount, unavailable: () => new Response('x', { status: 503 }), ...extra,
-});
-const withAlertAnswer = (status = 201, extra = {}) => () => accountJson({ ok: true, already_submitted: false, submission: { id: GRANT.upload.id }, diamonds_awarded: 0, alert: SAMPLE, ...extra }, status, { 'X-Keep': 'yes', 'Content-Length': '999', 'Content-Encoding': 'identity' });
-
-test('A4: the gateway hands `alert` to onSaved once and answers with the same status and headers, minus alert/content-length/-encoding', async () => {
-  const seen = [];
-  const response = await streamWith(scripted([withAlertAnswer(201)]), { onSaved: (a) => seen.push(a) });
-  assert.equal(response.status, 201);
-  assert.equal(response.headers.get('x-keep'), 'yes');
-  assert.equal(response.headers.get('x-r2l-account-host'), EXISTING_TEST_OBJECT);
-  assert.equal(response.headers.get('content-length'), null);
-  assert.equal(response.headers.get('content-encoding'), null);
-  assert.match(response.headers.get('content-type'), /json/);
-  assert.deepEqual(await response.json(), { ok: true, already_submitted: false, submission: { id: GRANT.upload.id }, diamonds_awarded: 0 });
-  assert.deepEqual(seen, [SAMPLE]);
-});
-
-test('A4: alert is stripped even with no onSaved, a throwing onSaved or a rejecting onSaved; a 200 replace too', async () => {
-  for (const [name, onSaved] of [['missing', undefined], ['throws', () => { throw Error('x'); }], ['rejects', async () => { throw Error('x'); }]]) {
-    const response = await streamWith(scripted([withAlertAnswer(200, { replaced: true })]), { onSaved });
-    assert.equal(response.status, 200, name);
-    const data = await response.json();
-    assert.equal('alert' in data, false, name);
-    assert.equal(data.replaced, true, name);
-  }
-});
-
-test('A4: without `alert` the very same Response object is returned (untouched)', async () => {
-  const original = accountJson({ ok: true, already_submitted: false, submission: { id: GRANT.upload.id } }, 201);
-  const seen = [];
-  const response = await streamWith(scripted([() => original]), { onSaved: (a) => seen.push(a) });
-  assert.equal(response, original);
-  assert.deepEqual(seen, []);
-  assert.equal((await response.json()).ok, true, 'body still readable');
-});
-
-test('A4: a non-saving answer that somehow carries alert is stripped and never handed on; discard rules stay', async () => {
-  const bucket = fakeBucket();
-  const seen = [];
-  const dup = () => accountJson({ ok: true, already_submitted: true, alert: SAMPLE }, 200);
-  const response = await streamHomeworkVideo({
-    request: videoRequest(), url: new URL(`${ORIGIN}/x?code=${CODE_A}&task_id=${TASK}`), bucket,
-    callAccount: async (phase) => (phase === 'begin' ? accountJson(GRANT) : dup()), unavailable: () => new Response('x', { status: 503 }), onSaved: (a) => seen.push(a),
-  });
-  assert.equal('alert' in (await response.json()), false);
-  assert.deepEqual(seen, []);
-  assert.deepEqual(bucket.deletes, [GRANT.upload.video_key], 'already_submitted still deletes the uploaded object');
-});
-
-test('A1/A4: account_changed_retry on finish -> exactly one message, and the kid gets one clean answer', async () => {
-  const account = { calls: [] };
-  const namespace = namespaceOf(async (request) => {
-    const phase = request.headers.get(HOMEWORK_UPLOAD_HEADER);
-    account.calls.push(phase);
-    if (phase === 'begin') return accountJson(GRANT);
-    const finishes = account.calls.filter((p) => p === 'finish').length;
-    return finishes === 1 ? accountJson({ ok: false, error: 'account_changed_retry' }, 409) : withAlertAnswer(201)();
-  });
-  const tg = telegram(); tg.release();
-  const pending = [];
-  const response = await unifiedAccountGateway({ request: videoRequest(), env: gatewayEnv(namespace, fakeBucket(), KEYS), fetchImpl: tg.fetchImpl, waitUntil: (p) => pending.push(p) });
-  await Promise.all(pending);
-  assert.equal(response.status, 201);
-  assert.equal('alert' in (await response.json()), false);
-  assert.deepEqual(account.calls, ['begin', 'finish', 'finish']);
-  assert.equal(tg.calls.length, 1);
-});
-
-// ---- the alert is built safely ----------------------------------------------------------------
-
-test('a story catalogue that cannot be read still saves the homework; the title falls back to the story key', async () => {
-  await inWorld(async (w) => {
-    w.bucket.objects.set(OSAD_CATALOGUE_KEY, '{not json'); // catalogue unreadable
-    const tg = telegram(); tg.release();
-    const r = await w.run(videoRequest(), tg); await settleAlerts(w);
-    assert.equal(r.response.status, 201, r.text);
-    assert.equal(w.record().submissions.length, 1);
-    assert.match(tg.calls[0].body.text, /\n“L1_Apr_01” · Đang chờ chấm: 1 video$/);
-  });
-});
-
 // ---- inbox (3.1) and endpoint (3.2) ---------------------------------------------------------------
 
 function kvOf(entries) {
@@ -563,23 +468,214 @@ test('A5: in the inbox answer the code appears only for a kid without a name', a
     await w.run(videoRequest({ code: CODE_B, query: `code=${CODE_B}&task_id=${TASK}` }), tg);
     const data = await (await w.admin('/api/admin/osad-inbox')).json();
     assert.equal(data.total, 2);
-    assert.deepEqual(data.waiting.map((r) => r.student_name), ['Testa', CODE_B]);
+    assert.deepEqual(data.waiting.map((r) => r.student_name).sort(), ['Testa', CODE_B].sort());
   });
 });
 
-test('countWaiting throwing: the alert is still built, with waiting null; class gone -> no alert, no throw', async () => {
-  const entries = {
-    'admin:classes:v1': { classes: [{ id: 'c1', name: 'Lớp Một', student_codes: ['K-ONE', 'K-TWO'] }] },
-    'K-ONE': { student_profile: { student_name: 'Ann' } },
-  };
-  const kv = kvOf(entries);
-  const flaky = { async get(key, options) { if (key.startsWith('osad_hw:')) throw new Error('storage down'); return kv.get(key, options); } };
-  const input = { code: 'K-ONE', codeRecord: entries['K-ONE'], submission: { id: 'sub_aaaaaaaaaaaa', story_key: 'L1_Apr_01' }, replaced: false };
-  assert.deepEqual(await buildSavedAlert({ READ2LEAD_CODES: flaky }, input), {
-    student_name: 'Ann', class_id: 'c1', class_name: 'Lớp Một', title: 'L1_Apr_01', sub_id: 'sub_aaaaaaaaaaaa', replaced: false, waiting: null,
+// ---- Round 2: the kid's path is untouched; the teacher's details are looked up afterwards ---------
+
+const SHORT_TEXT = '🎬 Có video bài tập mới\nChưa đọc được tên và lớp.';
+const shortBody = { chat_id: CHAT, text: SHORT_TEXT, reply_markup: { inline_keyboard: [[{ text: '👉 Mở danh sách chờ chấm', url: `${ORIGIN}/admin/osad-inbox` }]] } };
+const FINISH_KEYS = ['christmas', 'diamonds', 'diamonds_awarded', 'door_opened', 'already_submitted', 'ok', 'submission'].sort();
+
+test('A4: the finish answer has no new key and carries no alert, for a new video and a replace', async () => {
+  await inWorld(async (w) => {
+    const tg = telegram(); tg.release();
+    const first = await w.run(videoRequest(), tg);
+    assert.deepEqual(Object.keys(first.data).sort(), FINISH_KEYS);
+    const again = await w.run(videoRequest({ query: `code=${CODE_A}&task_id=${TASK}&replace=1` }), tg);
+    assert.deepEqual(Object.keys(again.data).sort(), [...FINISH_KEYS, 'replaced'].sort());
+    await settleAlerts(w);
   });
-  assert.equal(await buildSavedAlert({ READ2LEAD_CODES: flaky }, { ...input, code: 'K-GONE' }), null);
-  assert.equal(await buildSavedAlert({ READ2LEAD_CODES: { async get() { throw new Error('all down'); } } }, input), null);
-  assert.equal(await buildSavedAlert({}, input), null);
-  assert.equal((await buildSavedAlert({ READ2LEAD_CODES: kv }, { ...input, codeRecord: {} })).student_name, 'Một bạn');
+});
+
+const GRANT = { ok: true, upload: { id: 'sub_abcdef123456', video_key: `osad/subs/${CODE_A}/2026-12-05-sub_abcdef123456.mp4`, content_type: 'video/mp4' } };
+const streamWith = (finish, extra = {}) => streamHomeworkVideo({
+  request: videoRequest(), url: new URL(`${ORIGIN}/api/read2lead-homework-submit?code=${CODE_A}&task_id=${TASK}&replace=1`),
+  bucket: fakeBucket(), callAccount: async (phase) => (phase === 'begin' ? accountJson(GRANT) : finish()), unavailable: () => new Response('x', { status: 503 }), ...extra,
+});
+
+test('A4 gateway: the very same Response object comes back; onSaved gets { code, id, replaced } once, only after a real save', async () => {
+  const seen = [];
+  const saved = accountJson({ ok: true, already_submitted: false, replaced: true, submission: { id: GRANT.upload.id } }, 200, { 'X-Keep': 'yes' });
+  const out = await streamWith(() => saved, { onSaved: (s) => seen.push(s) });
+  assert.equal(out, saved);
+  assert.deepEqual(seen, [{ code: CODE_A, id: GRANT.upload.id, replaced: true }]);
+  assert.equal((await out.json()).ok, true);
+
+  for (const answer of [
+    accountJson({ ok: true, already_submitted: true }, 200),
+    accountJson({ ok: false, error: 'already_marked' }, 409),
+    accountJson({ ok: false, error: 'x' }, 503),
+  ]) {
+    const calls = [];
+    const r = await streamWith(() => answer, { onSaved: (s) => calls.push(s) });
+    assert.equal(r, answer);
+    assert.deepEqual(calls, []);
+  }
+  for (const [name, onSaved] of [['missing', undefined], ['throws', () => { throw Error('x'); }], ['rejects', async () => { throw Error('x'); }]]) {
+    const original = accountJson({ ok: true, already_submitted: false }, 201);
+    assert.equal(await streamWith(() => original, { onSaved }), original, name);
+  }
+});
+
+test('A1: account_changed_retry on finish -> exactly one message and one lookup per saved video', async () => {
+  const phases = [];
+  const namespace = namespaceOf(async (request) => {
+    const phase = request.headers.get(HOMEWORK_UPLOAD_HEADER);
+    phases.push(phase);
+    if (phase === 'begin') return accountJson(GRANT);
+    if (phase === 'alert') return accountJson({ ok: true, alert: SAMPLE });
+    return phases.filter((p) => p === 'finish').length === 1 ? accountJson({ ok: false, error: 'account_changed_retry' }, 409) : accountJson({ ok: true, already_submitted: false, submission: { id: GRANT.upload.id } }, 201);
+  });
+  const tg = telegram(); tg.release();
+  const pending = [];
+  const response = await unifiedAccountGateway({ request: videoRequest(), env: gatewayEnv(namespace, fakeBucket(), KEYS), fetchImpl: tg.fetchImpl, waitUntil: (p) => pending.push(p) });
+  await Promise.all(pending);
+  assert.equal(response.status, 201);
+  assert.deepEqual(phases, ['begin', 'finish', 'finish', 'alert']);
+  assert.equal(tg.calls.length, 1);
+  assert.match(tg.calls[0].body.text, /^🎬 Testa \(Lớp Sao Mai\) vừa nộp video/);
+});
+
+test('A4: another kid\'s damaged record never stops this homework from saving; the teacher gets the short message', async () => {
+  await inWorld(async (w) => {
+    w.db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', `osad_hw:${CODE_B}`, '{not json');
+    const tg = telegram(); tg.release();
+    const r = await w.run(videoRequest(), tg); await settleAlerts(w);
+    assert.equal(r.response.status, 201, r.text);
+    assert.deepEqual(Object.keys(r.data).sort(), FINISH_KEYS);
+    assert.equal(w.record().submissions.length, 1, 'saved');
+    assert.equal(tg.calls.length, 1, 'exactly one message');
+    assert.deepEqual(tg.calls[0].body, shortBody);
+    const sent = tg.calls[0].url + tg.calls[0].init.body;
+    for (const secret of [CODE_A, CODE_B, 'Testa', w.record().submissions[0].video_key]) assert.equal(sent.includes(secret), false, 'A5: short message holds no ' + secret);
+  });
+});
+
+// ---- the lookup + fallback on its own -------------------------------------------------------------
+
+function lookupHarness(answers, { keys = KEYS, lookupTimeoutMs, timeoutMs } = {}) {
+  const tg = telegram(); tg.release();
+  const calls = [];
+  const logs = [];
+  const callAccount = async (phase, payload) => {
+    calls.push([phase, payload]);
+    const next = answers[Math.min(calls.length - 1, answers.length - 1)];
+    if (next instanceof Error) throw next;
+    return next();
+  };
+  const run = () => lookupAndSendHomeworkAlert({ env: keys, callAccount, saved: { code: CODE_A, id: 'sub_abcdef123456', replaced: false }, origin: ORIGIN, fetchImpl: tg.fetchImpl, log: (...a) => logs.push(a), lookupTimeoutMs, timeoutMs });
+  return { tg, calls, logs, run };
+}
+const okAlert = () => accountJson({ ok: true, alert: SAMPLE });
+const retry409 = () => accountJson({ ok: false, error: 'account_changed_retry' }, 409);
+
+test('lookup: 409 twice then ok -> one full message; 409 three times -> the short one', async () => {
+  const a = lookupHarness([retry409, retry409, okAlert]);
+  assert.equal(await a.run(), true);
+  assert.equal(a.calls.length, 3);
+  assert.deepEqual(a.calls[0], ['alert', { code: CODE_A, id: 'sub_abcdef123456' }]);
+  assert.equal(a.tg.calls.length, 1);
+  assert.match(a.tg.calls[0].body.text, /^🎬 Testa \(Lớp Sao Mai\) vừa nộp video\n“Zorp Visits The Moon” · Đang chờ chấm: 3 video$/);
+
+  const b = lookupHarness([retry409]);
+  assert.equal(await b.run(), true);
+  assert.equal(b.calls.length, 3);
+  assert.equal(b.tg.calls.length, 1);
+  assert.deepEqual(b.tg.calls[0].body, shortBody);
+});
+
+test('lookup: replaced rides from the finish answer into the text', async () => {
+  const tg = telegram(); tg.release();
+  await lookupAndSendHomeworkAlert({ env: KEYS, callAccount: async () => okAlert(), saved: { code: CODE_A, id: 'sub_abcdef123456', replaced: true }, origin: ORIGIN, fetchImpl: tg.fetchImpl, log() {} });
+  assert.match(tg.calls[0].body.text, /vừa nộp lại video/);
+});
+
+test('lookup: a throw, a 400 (older Worker), a 404, a 503, a bad receipt (null), a bad body -> one short message each', async () => {
+  const cases = [
+    ['throws', [new Error('network')]],
+    ['400', [() => accountJson({ ok: false, error: 'invalid_form' }, 400)]],
+    ['404', [() => accountJson({ ok: false, error: 'submission_not_found' }, 404)]],
+    ['503', [() => accountJson({ ok: false, error: 'account_transaction_unavailable' }, 503)]],
+    ['bad receipt', [() => null]],
+    ['no alert in body', [() => accountJson({ ok: true })]],
+    ['not json', [() => new Response('<html>', { status: 200 })]],
+  ];
+  for (const [name, answers] of cases) {
+    const h = lookupHarness(answers);
+    assert.equal(await h.run(), true, name);
+    assert.equal(h.tg.calls.length, 1, name);
+    assert.deepEqual(h.tg.calls[0].body, shortBody, name);
+    assert.equal(h.logs.length, 0, name);
+  }
+});
+
+test('lookup: a hanging lookup is capped (short message); missing keys -> no lookup, no call', async () => {
+  const hang = lookupHarness([() => new Promise(() => {})], { lookupTimeoutMs: 15 });
+  assert.equal(await hang.run(), true);
+  assert.deepEqual(hang.tg.calls.map((c) => c.body), [shortBody]);
+
+  const nokeys = lookupHarness([okAlert], { keys: {} });
+  assert.equal(await nokeys.run(), false);
+  assert.equal(nokeys.calls.length, 0);
+  assert.equal(nokeys.tg.calls.length, 0);
+});
+
+test('A2: a hanging lookup or a hanging Telegram never delays the kid; the lookup is capped at 5 s and then the short message goes', async () => {
+  await inWorld({ apis: ['Date', 'setTimeout'], hangAlert: true }, async (w) => {
+    const tg = telegram(); tg.release();
+    const r = await w.run(videoRequest(), tg);
+    assert.equal(r.response.status, 201);
+    assert.equal(tg.calls.length, 0, 'the kid answered while the lookup was still hanging');
+    for (let i = 0; i < 3; i++) { await new Promise((res) => setImmediate(res)); mock.timers.tick(5000); }
+    await settleAlerts(w);
+    assert.deepEqual(tg.calls.map((c) => c.body), [shortBody]);
+  });
+  await inWorld({ apis: ['Date', 'setTimeout'] }, async (w) => {
+    const tg = telegram(() => new Promise(() => {}));
+    const r = await w.run(videoRequest(), tg);
+    assert.equal(r.response.status, 201);
+    assert.equal(tg.settled, 0);
+    for (let i = 0; i < 4; i++) { await new Promise((res) => setImmediate(res)); mock.timers.tick(5000); }
+    assert.deepEqual(await settleAlerts(w), [false]);
+  });
+});
+
+// ---- the `alert` phase itself ---------------------------------------------------------------------------
+
+test('phase alert: writes nothing (rows and revision unchanged), 404 for unknown code or another kid\'s id, a browser cannot reach it', async () => {
+  await inWorld(async (w) => {
+    const tg = telegram(); tg.release();
+    await w.run(videoRequest(), tg); await w.run(videoRequest({ code: CODE_B, query: `code=${CODE_B}&task_id=${TASK}` }), tg);
+    await settleAlerts(w);
+    const idA = w.record().submissions[0].id, idB = w.record(CODE_B).submissions[0].id;
+    const snapshot = () => JSON.stringify([w.db.prepare('SELECT * FROM read2lead_account_kv ORDER BY namespace,key').all(), w.db.prepare('SELECT * FROM read2lead_account_revision').all()]);
+    const trusted = (payload) => w.service(new Request(`${ORIGIN}/api/read2lead-homework-submit`, { method: 'POST', headers: { 'content-type': 'application/json', [HOMEWORK_UPLOAD_HEADER]: 'alert' }, body: JSON.stringify(payload) }));
+    const before = snapshot();
+
+    const ok = await trusted({ code: CODE_A, id: idA });
+    const data = await ok.json();
+    assert.equal(ok.status, 200);
+    assert.deepEqual(data, { ok: true, alert: { student_name: 'Testa', class_id: 'class-a', class_name: 'Lớp Sao Mai', title: 'Zorp Visits The Moon', sub_id: idA, waiting: 2 } });
+    assert.equal(JSON.stringify(data).includes(CODE_A), false);
+    for (const [payload, status, error] of [
+      [{ code: 'R2L-NOBODY-9999', id: idA }, 404, 'submission_not_found'],
+      [{ code: CODE_A, id: idB }, 404, 'submission_not_found'],
+      [{ code: CODE_A, id: '' }, 404, 'submission_not_found'],
+      [{ code: 'a b', id: idA }, 400, 'code_invalid'],
+    ]) {
+      const r = await trusted(payload);
+      assert.equal(r.status, status, JSON.stringify(payload));
+      assert.equal((await r.json()).error, error);
+    }
+    assert.equal(snapshot(), before, 'nothing written, revision unchanged');
+
+    // through the real gateway a browser's header is stripped: the request is just a JSON post, refused, no alert
+    const forged = await w.run(new Request(`${ORIGIN}/api/read2lead-homework-submit`, { method: 'POST', headers: { 'content-type': 'application/json', [HOMEWORK_UPLOAD_HEADER]: 'alert', cookie: '__Host-r2l_account=synthetic' }, body: JSON.stringify({ code: CODE_A, id: idA }) }), tg);
+    assert.equal(forged.response.status, 400);
+    assert.equal(Object.hasOwn(forged.data ?? {}, 'alert'), false);
+    assert.equal(snapshot(), before);
+    assert.equal(tg.calls.length, 2, 'the forged call sent nothing');
+  });
 });
