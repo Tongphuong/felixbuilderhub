@@ -422,6 +422,24 @@ test('B1/B3 page wiring: compare does not capture a stale generation; listen scr
   assert.match(ts, /document\.hidden\) return; audio\.ding/, 'no mic while the page is hidden');
 });
 
+test('R2L-OSAD-SAY-SCORE page wiring: self-judging is gone everywhere; the scorer is the only audio endpoint; a late answer is dropped', () => {
+  const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  for (const f of ['src/lib/osad-games/wake.mjs', 'src/scripts/osad-homework-wake.ts', 'src/styles/osad-wake.css']) {
+    const src = read(f);
+    assert.ok(!/Giống rồi|giống chưa|compare|wk-wave|WAVE_|sayAgainLine|data-act="same"/i.test(src), f + ': no compare step, waves or "Giống rồi"');
+  }
+  const ts = read('src/scripts/osad-homework-wake.ts');
+  assert.ok(!/NOTHING is uploaded/.test(ts), 'the header no longer says nothing is uploaded');
+  assert.match(ts, /sent to .*read2lead-homework-say|\/api\/read2lead-homework-say/, 'the header says the take is sent to be scored');
+  assert.match(ts, /if \(!gate\.ok\(t\) \|\| W\.screen !== 'think'\) return;/, 'a late answer never lands on another screen');
+  assert.match(ts, /function show\(screen: string\) \{ gate\.bump\(\)/, 'every new screen drops the requests of the old one');
+  assert.match(ts, /ONCE = new Set\(\[[^\]]*'next'[^\]]*'goon'/, 'two taps on Tiếp / Đi tiếp never pass two steps');
+  assert.match(ts, /navigator\.onLine === false\) \{ W\.blob = blob; return showResult\(null/, 'offline = the "not scored" screen at once');
+  assert.match(ts, /X\.story\.open !== false && \(W\.paidBefore \+ W\.awarded\) === 0/, '💎 is promised only while it can be had');
+  assert.match(ts, /card\.kind === 'pass' && !document\.hidden\) audio\.ding/, 'a pass dings, never while the page is hidden');
+  assert.equal(SAY_TIMEOUT_MS, 8000);
+});
+
 test('page wiring: strict-CSP safe, no Math.random, 44px targets, Live/other games untouched', () => {
   const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   for (const f of ['src/lib/osad-games/wake.mjs', 'src/lib/osad-games/wake-capture.mjs', 'src/scripts/osad-homework-wake.ts']) {
