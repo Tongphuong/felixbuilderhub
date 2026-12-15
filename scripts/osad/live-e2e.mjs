@@ -928,7 +928,7 @@ async function dumpJourney(browser, assets, base, dir, name, n, { surprises, tim
   fs.mkdirSync(dir, { recursive: true });
   const { context, page, errors } = await newPage(browser, assets, base, { init: fixNow });
   let k = 0;
-  const snap = async label => { const s = await st(page); fs.writeFileSync(path.join(dir, `${name}-${String(++k).padStart(2, '0')}-${label}.html`), (await page.locator('#app').innerHTML()) + '\n<!-- ' + JSON.stringify({ r: s.round, sc: s.scores, t: s.turn, u: s.tilesUsed, f: s.found, st: s.stage }) + ' -->\n'); };
+  const snap = async label => { const s = await st(page); fs.writeFileSync(path.join(dir, `${name}-${String(++k).padStart(2, '0')}-${label}.html`), (await page.locator('#app').innerHTML()).replace(/blob:http:\/\/[^'")\s]+/g, 'blob:PICTURE') + '\n<!-- ' + JSON.stringify({ r: s.round, sc: s.scores, t: s.turn, u: s.tilesUsed, f: s.found, st: s.stage }) + ' -->\n'); };
   await page.goto(base + '/admin/live');
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); await sleep(200);
   await snap('setup');
