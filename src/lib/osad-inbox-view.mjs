@@ -21,6 +21,7 @@ export const T = {
   replaced: 'Bài này đã được nộp lại hoặc không còn.',
   replacedTail: 'Đây là các bài đang chờ.',
   noClass: 'Không tìm thấy lớp này.',
+  unsaved: 'Bài này chưa lưu. Thoát luôn?',
 };
 export const DAY_MS = 24 * 3600 * 1000;
 export const TAG_FROM_DAYS = 3;
@@ -45,8 +46,8 @@ export const ageTag = (iso, now) => { const n = ageDays(iso, now); return n >= T
 export function rowView(row, now) {
   return {
     name: String(row.student_name || '').trim() || 'Một bạn',
-    className: String(row.class_name || ''),
-    title: String(row.title || ''),
+    className: String(row.class_name || '').trim(),
+    title: String(row.title || '').trim(),
     when: submittedLabel(row.submitted_at),
     tag: ageTag(row.submitted_at, now),
     href: markHref(row),
@@ -111,4 +112,12 @@ export function resolveMarkTarget({ rows, assignments, sub }) {
     if (open.length) return { taskId: w, selId: open[0].id, tab: 'unmarked', notice: `${T.replaced} ${T.replacedTail}` };
   }
   return { taskId: weeks[0] || '', selId: null, tab: 'unmarked', notice: T.replaced };
+}
+
+/** Is there a typed note or a picked diamond number that is not saved yet? (row = the selected row, with its saved mark if any) */
+export function hasUnsavedMark({ row, d, note }) {
+  if (!row) return false;
+  const savedNote = row.mark && row.mark.note ? String(row.mark.note) : '';
+  const savedD = row.mark ? row.mark.diamonds : null;
+  return String(note || '').trim() !== savedNote.trim() || (d !== null && d !== undefined && d !== savedD);
 }

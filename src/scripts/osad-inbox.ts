@@ -21,11 +21,14 @@ export function drawInbox(doc: Document, state: any, now: number = Date.now()) {
     const name = doc.createElement('span'); name.className = 'inbox__name'; name.textContent = v.name;
     const sub = doc.createElement('span'); sub.className = 'inbox__sub';
     const story = doc.createElement('span'); story.className = 'inbox__story'; story.lang = 'en'; story.textContent = v.title;
-    sub.append(doc.createTextNode(v.className + ' · '), story);
+    if (v.className) sub.append(doc.createTextNode(v.title ? v.className + ' · ' : v.className));   // only the parts that exist: no dangling " · "
+    if (v.title) sub.append(story);
     const meta = doc.createElement('span'); meta.className = 'inbox__meta';
-    meta.append(doc.createTextNode(v.when));
+    if (v.when) meta.append(doc.createTextNode(v.when));
     if (v.tag) { const t = doc.createElement('span'); t.className = 'inbox__tag'; t.textContent = v.tag; meta.append(t); }
-    main.append(name, sub, meta);
+    main.append(name);
+    if (v.className || v.title) main.append(sub);
+    if (v.when || v.tag) main.append(meta);
     const go = doc.createElement('span'); go.className = 'inbox__go'; go.textContent = v.cta;
     a.append(main, go); li.append(a);
     return li;

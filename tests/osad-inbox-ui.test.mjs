@@ -167,6 +167,11 @@ test('deep link: a replaced video falls back to the newest week with an unmarked
   assert.deepEqual([t.taskId, t.selId, t.tab], ['w1', 'y', 'unmarked']);   // w2 is all marked: the newest week WITH a waiting video is w1; its oldest is selected
   assert.equal(t.notice, 'Bài này đã được nộp lại hoặc không còn. Đây là các bài đang chờ.');
 });
+test('deep link: a replaced video with waiting videos in two weeks falls back to the NEWEST week', () => {
+  const rows = [sub('a', 'w1'), sub('c', 'w2', { submitted_at: '2026-12-14T01:00:00Z' }), sub('d', 'w2', { submitted_at: '2026-12-13T01:00:00Z' })];
+  const t = V.resolveMarkTarget({ rows, assignments: ASSIGN, sub: 'gone' });
+  assert.deepEqual([t.taskId, t.selId], ['w2', 'd']);   // newest week, its oldest waiting video
+});
 test('deep link: replaced and nothing unmarked at all -> the normal first week, the line without the second sentence', () => {
   const rows = [sub('z', 'w2', { mark: { diamonds: 5, note: '' } })];
   assert.deepEqual(V.resolveMarkTarget({ rows, assignments: ASSIGN, sub: 'gone' }), { taskId: 'w2', selId: null, tab: 'unmarked', notice: 'Bài này đã được nộp lại hoặc không còn.' });
@@ -179,7 +184,7 @@ test('classes.astro: the deep link, the back button and the unknown class are wi
   assert.match(cls, /deepLink\.get\('sub'\)/);
   assert.match(cls, /get\('from'\) === 'inbox'/);
   assert.match(cls, /hwmFromInbox \? INBOX_T\.backLabel/);
-  assert.match(cls, /if \(hwmFromInbox\) \{ location\.assign\(INBOX_PATH\); return; \}/);   // Escape runs closeHwm too
+  assert.match(cls, /location\.assign\(INBOX_PATH\); return;/);   // Escape runs closeHwm too
   assert.match(cls, /document\.addEventListener\('keydown', \(e\) => \{ if \(e\.key === 'Escape' && !\$hwm\('hwm'\)\.hidden\) closeHwm\(\); \}\)/);
   assert.match(cls, /INBOX_T\.noClass/);
   assert.match(cls, /deepLink\.get\('mark'\) === '1'/);
@@ -199,4 +204,42 @@ test('pages: the list page, its reload hooks and the home card', () => {
   assert.ok(home.indexOf('id="inbox-card"') < home.indexOf('navCards.map'), 'the inbox card is the first card');
   const css = page;
   assert.match(css, /min-height: 64px/); assert.match(css, /\.inbox__row:focus-visible/); assert.match(css, /min-height: 44px/);
+});
+
+// ---------- round 2 ----------
+test('F1: "Không tìm thấy lớp này." only when the class list loaded AND the link carries sub or from; it never replaces a load error', () => {
+  const cls = read('src/pages/admin/classes.astro');
+  const at = cls.indexOf("deepLink.get('mark') === '1'");
+  const tail = cls.slice(at);
+  assert.match(tail, /else if \(classState\.classes\.length > 0 && \(deepLink\.has\('sub'\) \|\| deepLink\.has\('from'\)\)\)/);
+  assert.ok(!/class-status/.test(tail), 'the class-list status (where a load error shows) is never overwritten');
+});
+
+test('F2: leaving to the inbox asks first only when something is unsaved', () => {
+  const row = { id: 'a', mark: null }, marked = { id: 'b', mark: { diamonds: 10, note: 'Giỏi' } };
+  assert.equal(V.hasUnsavedMark({ row, d: null, note: '' }), false);
+  assert.equal(V.hasUnsavedMark({ row, d: null, note: '  ' }), false);
+  assert.equal(V.hasUnsavedMark({ row, d: null, note: 'Hay' }), true);   // typed comment
+  assert.equal(V.hasUnsavedMark({ row, d: 5, note: '' }), true);          // picked number
+  assert.equal(V.hasUnsavedMark({ row: marked, d: 10, note: 'Giỏi' }), false);   // shows the saved mark: nothing to lose
+  assert.equal(V.hasUnsavedMark({ row: marked, d: 20, note: 'Giỏi' }), true);
+  assert.equal(V.hasUnsavedMark({ row: marked, d: 10, note: 'Khác' }), true);
+  assert.equal(V.hasUnsavedMark({ row: null, d: 5, note: 'x' }), false);
+  assert.equal(V.T.unsaved, 'Bài này chưa lưu. Thoát luôn?');
+  const cls = read('src/pages/admin/classes.astro');
+  assert.match(cls, /if \(hwmFromInbox\) \{[^]*?hasUnsavedMark\([^]*?!window\.confirm\(INBOX_T\.unsaved\)\) return;[^]*?location\.assign\(INBOX_PATH\)/);
+  assert.ok(cls.indexOf('hwmFromInbox) {   // leaving') < cls.indexOf("$hwm('hwm').hidden = true; document.body.style.overflow = ''; }"), 'the question sits inside the from=inbox branch only');
+});
+
+test('F3: a row without class name or title draws no dangling " · " and no empty date line', () => {
+  const doc = fakeDoc(INBOX_IDS);
+  const rows = [row(1, { class_name: '' }), row(2, { title: '' }), row(3, { class_name: '', title: '', submitted_at: 'bad' })];
+  drawInbox(doc, { status: 'ok', total: 3, waiting: rows, loadedOnce: true }, NOW);
+  const [a, b, c] = doc.nodes['inbox-list'].children.map((li) => li.children[0].children[0]);
+  const sub = (x) => find(x, (n) => n.className === 'inbox__sub')[0];
+  assert.equal(sub(a).textContent, 'The Little Fox 1');
+  assert.equal(sub(b).textContent, 'Lớp Sao 2');
+  assert.ok(!sub(c), 'no empty sub line');
+  assert.equal(find(c, (n) => n.className === 'inbox__meta').length, 0, 'no empty date line');
+  for (const x of [a, b, c]) assert.ok(!/(^| )· ?$|^ ?·/.test(x.textContent));
 });
