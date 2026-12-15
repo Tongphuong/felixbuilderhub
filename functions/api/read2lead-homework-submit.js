@@ -28,6 +28,7 @@ import { classKv } from './admin/_classes.js';
 import { christmasView, openChristmasDoor, resolveNow } from '../lib/read2lead/osad-listen.mjs';
 import { loadProgressState } from './_read2lead-v2-state.js';
 import { HOMEWORK_UPLOAD_HEADER, VIDEO_ERRORS_VI } from '../lib/read2lead/homework-upload-gateway.mjs';
+import { buildSavedAlert } from '../lib/read2lead/homework-inbox.mjs';
 import {
   findKidAssignment,
   findSubmission,
@@ -254,7 +255,26 @@ async function handleUploadPhase(context, phase, clock) {
   if (prep.response) return prep.response;
   const nowMs = resolveNow(clock).getTime();
   const submission = newSubmission({ id, taskId: prep.taskId, task: prep.task, nowMs, videoKey, size, contentType });
-  return commitSubmission(context, { ...prep, submission, videoKey, rollbackKey: null, clock });
+  const saved = await commitSubmission(context, { ...prep, submission, videoKey, rollbackKey: null, clock });
+  return withAlert(context.env, saved, { code: prep.code, codeRecord: prep.auth.codeRecord, submission });
+}
+
+/** Finish only, after the record is saved: the teacher's `alert` rides on the 200/201 answer. The gateway hands it
+ * to the sender and removes it before the kid sees anything. Wrapped end to end: a saved homework can never turn
+ * into an error because of the alert, so any problem returns the answer untouched. */
+async function withAlert(env, response, { code, codeRecord, submission }) {
+  try {
+    if (response.status !== 200 && response.status !== 201) return response;
+    const answer = await response.clone().json();
+    if (!answer || answer.ok !== true || answer.already_submitted !== false) return response;
+    const alert = await buildSavedAlert(env, { code, codeRecord, submission, replaced: answer.replaced === true });
+    if (!alert) return response;
+    const headers = new Headers(response.headers);
+    headers.delete('content-length');
+    return new Response(JSON.stringify({ ...answer, alert }), { status: response.status, headers });
+  } catch {
+    return response;
+  }
 }
 
 /** `context.now` (a Date, ms, ISO string or function) is the test clock seam; production never sets it. */
