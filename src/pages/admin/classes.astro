@@ -199,6 +199,7 @@ import '../../styles/r2l-fonts.css';
     import { renderMonster } from '../../lib/monster-avatar';
     import { copyStudentLink, LINK_TEXT } from '../../lib/student-link.mjs';
     import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
+    import { INBOX_PATH, T as INBOX_T, hasUnsavedMark, resolveMarkTarget } from '../../lib/osad-inbox-view.mjs';
     import {
       fireRewardCannon,
       fireLevelUpConfetti,
@@ -902,6 +903,8 @@ import '../../styles/r2l-fonts.css';
     };
     const $hwm = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
     const wide = () => window.matchMedia('(min-width: 1024px)').matches;
+    // Opened from the "Chờ chấm" list (?from=inbox): the back button and Escape go back there. Without it, nothing changes.
+    const hwmFromInbox = new URLSearchParams(location.search).get('from') === 'inbox';
     const nameOf = (r: { code: string; student_name?: string }) => r.student_name || r.code;
     const markTitle = (taskId: string) => {
       const a = hwm.assignments.find((x) => String(x.task_id) === taskId);
@@ -916,7 +919,7 @@ import '../../styles/r2l-fonts.css';
 
     function renderHwm() {
       const klass = currentClass();
-      $hwm('hwm-class').textContent = klass?.name || 'Lớp';
+      $hwm('hwm-class').textContent = hwmFromInbox ? INBOX_T.backLabel : klass?.name || 'Lớp';
       const opts = weekOptions(hwm.assignments, (a: any) => markTitle(String(a.task_id)));
       const sel = $hwm<HTMLSelectElement>('hwm-week');
       sel.replaceChildren(...opts.map((o: any) => { const op = document.createElement('option'); op.value = o.taskId; op.textContent = `${o.date} · ${o.title}`; return op; }));
@@ -1015,7 +1018,7 @@ import '../../styles/r2l-fonts.css';
       finally { hwm.saving = false; renderQuick(); }
     }
 
-    async function loadOsadSubmissions() {
+    async function loadOsadSubmissions(deepSub = '') {
       const klass = currentClass();
       const statusEl = document.getElementById('osad-submissions-status') as HTMLElement;
       if (!klass) { statusEl.textContent = 'Thầy chọn một lớp trước nhé.'; return; }
@@ -1036,13 +1039,24 @@ import '../../styles/r2l-fonts.css';
         hwm.assignments = assignments; hwm.loaded = true;
         statusEl.textContent = `${hwm.rows.length} bài nộp`;
         $hwm('hwm').hidden = false; document.body.style.overflow = 'hidden';
-        hwmSay(''); chooseWeek(String(assignments[0]?.task_id ?? ''));
+        hwmSay('');
+        const target = deepSub ? resolveMarkTarget({ rows: hwm.rows, assignments, sub: deepSub }) : null;
+        if (target && target.selId) {   // the link's video (or the fallback week): week first, then its tab, then select it
+          hwm.taskId = target.taskId; hwm.tab = target.tab; hwm.d = null;
+          selectRow(String(target.selId), false);
+        } else chooseWeek(String(target ? target.taskId : assignments[0]?.task_id ?? ''));
+        if (target && target.notice) hwmSay(target.notice);
         $hwm('hwm-title').focus({ preventScroll: true });
       } catch (err) {
         statusEl.textContent = '⚠ ' + (err as Error).message;
       }
     }
-    function closeHwm() { $hwm('hwm').hidden = true; document.body.style.overflow = ''; }
+    function closeHwm() {
+      if (hwmFromInbox) {   // leaving the page: ask first when a note or a diamond number is typed but not saved
+        const row = selected();
+        if (hasUnsavedMark({ row, d: hwm.d, note: $hwm<HTMLTextAreaElement>('hwm-note').value }) && !window.confirm(INBOX_T.unsaved)) return;
+        location.assign(INBOX_PATH); return;
+      } $hwm('hwm').hidden = true; document.body.style.overflow = ''; }
     document.getElementById('osad-open-mark')?.addEventListener('click', () => void loadOsadSubmissions());
     $hwm('hwm-back').addEventListener('click', closeHwm);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$hwm('hwm').hidden) closeHwm(); });
@@ -1473,7 +1487,12 @@ import '../../styles/r2l-fonts.css';
     const deepClass = deepLink.get('class') || '';
     if (deepClass) classState.selectedId = deepClass;
     loadClasses().then(() => {
-      if (deepClass && deepLink.get('mark') === '1' && currentClass()?.id === deepClass) void loadOsadSubmissions();
+      if (deepClass && deepLink.get('mark') === '1') {
+        if (currentClass()?.id === deepClass) void loadOsadSubmissions(deepLink.get('sub') || '');
+        else if (classState.classes.length > 0 && (deepLink.has('sub') || deepLink.has('from'))) {   // unknown class id from an inbox link: the board shows as today, and says so (never over a failed class list)
+          (document.getElementById('osad-submissions-status') as HTMLElement).textContent = INBOX_T.noClass;
+        }
+      }
     });
   </script>
 </AdminLayout>
