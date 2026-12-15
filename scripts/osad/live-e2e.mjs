@@ -901,6 +901,10 @@ async function soloTour(browser, assets, base, dir, [w, h]) {
     await page.keyboard.press('abcd'[ws[0]]); await snap('8-r3-first-wrong');
     await page.keyboard.press('abcd'[ws[1]]); await snap('9-r3-wrong-twice');
     await page.keyboard.press('Enter');
+    const nq = b.find(t => t.kind === 'q' && t.qi === 6), nc = plan.correct(6), nws = range(4).filter(i => i !== nc); // a question of normal length, wrong twice (the picture l3)
+    await page.locator(`.tile[data-no="${nq.no}"]`).click(); await page.waitForSelector('.q');
+    await page.keyboard.press('abcd'[nws[0]]); await page.keyboard.press('abcd'[nws[1]]); await snap('9b-r3-wrong-twice-normal-question');
+    await page.keyboard.press('Enter');
     await page.locator(`.tile[data-no="${b.find(t => t.kind === 'sp').no}"]`).click(); await page.waitForSelector('.note-big'); await snap('10-r3-surprise');
     await page.keyboard.press('Enter');
     await click(page, 'next-round');
