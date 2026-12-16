@@ -31,6 +31,7 @@
   - 2026-12-16: on LOCAL main 9c6e8c9, not pushed: server (Buffet approved 0ba9922) and screens (Buffet approved ea92db3). Full `npm test` on 9c6e8c9: 4783 passed, 0 failed, 4 skipped.
   - 2026-12-16: trial candidate `~/work/r2l-candidates/game-results-trial1` (built from 9c6e8c9, NOT the release) in a local copy of the real Worker, `~/work/r2l-workshop/real-worker-check/run-results.sh`: the message, the results route, the marking box and the board pop-up pass at 390 and 1280, with Wake the Story off and on. The real release candidate must be checked again.
   - Found by that run, older than this task: one damaged kid row makes osad-submissions and osad-board answer 503 for the whole class. Offered to Phương as a separate session; not fixed here.
+  - 2026-12-16: RELEASED together with step C on Phương's "deploy to production": 5084855 = Pages 8858ddea, then Worker bf676502 @100%. Candidate `~/work/r2l-candidates/say-solo-results-rc1` = NEW BASE. Before: `npm test` 4807 passed, 0 failed, 4 skipped; run-say, run-results (Wake off and on) and live-e2e pass; release gate PASS. After: the routes answer as expected; the live files equal the build except 5 that differ by the known V3 flag. NOT seen live yet: a real kid's voice, a real message with games.
 - Owner: Elon (spec, pictures, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_GAME_RESULTS.md`; pictures `_ops/outbox/osad-game-results/shots/g1..g5.png`.
 - Lane:
@@ -52,11 +53,11 @@
 - State inventory: {not played / locked / 0–3 stars} × {Wake on / off} × {1 / 2 stories} × {game ready / not} × {video todo / submitted / marked / replaced / owed} × {results ok / slow / failing / older Worker / damaged row or pack} × 360, 390, 768, 1280.
 - Operational reality: released together with step C or after it, Pages first, then the Worker, same commit. Seen by Phương only.
 - Design self-verification: g2–g5 compared side by side with the built screens by Elon on 2026-12-16: match. Looked at again in the local copy of the real Worker (marking 390 and 1280, board 390): match.
-- Founder handoff: pending.
-- Verified commit: pending.
+- Founder handoff: told in chat 2026-12-16 before and after the release, in plain words.
+- Verified commit: 5084855 (live Pages 8858ddea and Worker bf676502; rollback Pages c219e6a, Worker 1a1bd914).
 - Founder-operated surface check: pending (Phương gets one message with games, opens one box on the marking screen and one kid on the board).
 
-## Task in review — R2L-OSAD-SAY-SOLO (step C)
+## Previous task — R2L-OSAD-SAY-SOLO (step C, released 2026-12-16; Phương's own check still open)
 
 - Task ID: R2L-OSAD-SAY-SOLO (step C of the 2026-12-15 homework upgrade: C1 the machine scores the speaking in Wake the Story, C2 a Live class with 1 kid against a monster)
 - Status: active
@@ -65,6 +66,8 @@
   - Step A (R2L-HW-ALERT, below) was released on its own on 2026-12-15; live Pages = c219e6a, live Worker = 1a1bd914.
   - 2026-12-16: on LOCAL main, not pushed: C1 server (Buffet approved ecde17f, merge 0701594) and C2 1-player Live (Buffet approved 04aee33, merge 1bf0363). C1 screens at dde8dc6, in Buffet's review.
   - One reading of the plan, kept from today's game: a blocked or missing microphone lets the kid move on, but a picture without a voice pays no 💎 until it is said. Only a failure of our scoring or of the internet counts as spoken.
+  - 2026-12-16: C1 screens approved by Buffet at f6e745f after two rejects (low tries that survived a pass; one stale e2e line), merge 5084855.
+  - 2026-12-16: RELEASED on Phương's "deploy to production", together with R2L-GAME-RESULTS (details in that block).
 - Owner: Elon (specs, pictures, integration, release). Builders: Mark (C1 server), Steve (C1 screens), Steve (C2 Live). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_OSAD_SAY_SCORE.md` (C1), `_ops/specs/SPEC_R2L_OSAD_LIVE_SOLO.md` (C2); plan sections 2 and 3; pictures `_ops/outbox/osad-upgrade/shots/k1..k7.png`, `l1..l5.png`.
 - Lane:
@@ -91,9 +94,9 @@
   - C1: {pass / low 1 / low 2 / low 3+ / nothing heard / not scored} × {round 1, 2, 3} × {scorer ok / slow / hanging / refusing / missing, offline} × {mic ok / blocked / missing} × {first time / redo / already paid / week closed} × {left the screen while waiting} × 360, 390, 768, 1024.
   - C2: {1 / 2 / 3 / 4 players} × {right / wrong / too slow / skipped} per round × {surprises on / off} × {timer on / off} × {kid wins / Monster wins / draw} × {reload, rematch, offline} × 1024×768, 1280×720, 1920×1080.
 - Operational reality: release = Pages first, then the Worker, same commit. C1 is seen only by the class where Wake the Story is switched on (today: the test class). Rollback = the Pages and Worker versions live before the release.
-- Design self-verification: pending.
-- Founder handoff: pending.
-- Verified commit: pending.
+- Design self-verification: C1 k1–k7 compared with the built screens by Elon on 2026-12-16: match; the five result screens looked at again in the local copy of the real Worker. C2: live-e2e on the final build, 15 team + 20 solo checks at 1024×768, 1280×720 and 1920×1080.
+- Founder handoff: told in chat 2026-12-16, with one picture of the five speaking screens and what could not be tested (real voices, real devices).
+- Verified commit: 5084855 (live Pages 8858ddea and Worker bf676502; rollback Pages c219e6a, Worker 1a1bd914).
 - Founder-operated surface check: pending (Phương plays one story on an iPhone or iPad and one Android, and one 1-player round in Live).
 
 ## Previous task — R2L-HW-ALERT (step A, released 2026-12-15; Phương's own check still open)
