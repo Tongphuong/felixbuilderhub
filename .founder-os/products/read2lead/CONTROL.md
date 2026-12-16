@@ -8,7 +8,7 @@
   - Then FROZEN: fixes only, no features.
 - **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
 - Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
-- Last updated: 2026-12-15 (homework upgrade, steps A to E approved: see Current task).
+- Last updated: 2026-12-16 (R2L-SELF-READ: see Current task).
   - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
     - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
     - R2, the "story week" practice steps (ticks, not 💎): pictures next;
@@ -24,8 +24,41 @@
 
 ## Current task
 
-- Task ID: R2L-GAME-RESULTS (the teacher sees how each kid did in the games: Telegram message, marking screen, homework board)
+- Task ID: R2L-SELF-READ (self-reading with the three homework games, replays that pay, and the opening to the public)
 - Status: active
+- Status notes:
+  - 2026-12-16: Phương: "I want to release the full read2lead page to the public as soon as possible, so this is the utmost priority. Plan and build now". Plan approved the same day. It goes ahead of the new shop and the weekly game mix, which are paused.
+  - 2026-12-16: his answers: the publisher agreed in writing that anyone may use the books (his statement, the letter was not seen here); public sign-up is OFF; replays pay 💎 again, up to 200 a day.
+- Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_SELF_READ.md`; plan `~/.claude/plans/twinkling-booping-axolotl-of-2bfa65f8-be77-4bea-884a-abf9cb000074.md`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-self-read`, branch claude-bg/mark-self-read.
+  - Steve: worktree `.claude/worktrees/steve-self-read`, branch claude-bg/steve-self-read.
+  - Two packets in parallel: disjoint files, contracts fixed in spec §3. Integration order: Mark, then Steve.
+- Starting commit: local main at dispatch (this CONTROL commit); live Pages 8858ddea, live Worker bf676502.
+- Files owned: spec §6.
+- Acceptance criteria: A1–A10 (spec §5).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by workers. Stop and ask if a homework rule, a protected file or the pack schema would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime USD 0 new: the games use no AI.
+- Reuse survey:
+  - Our own homework games, pack checks and R2 streaming: ADOPTED, same code with a second way in.
+  - H5P (open-source learning games): rejected. It needs its own player and content format, and our 180 story packs already run in our games.
+  - Wordwall / Quizlet: rejected. Outside accounts for children and monthly fees.
+- Tradeoff watch: spec §7.
+  - SIGNAL: 💎 at the daily limit with one story in the week list. QUERY: class board "Tự đọc" next to the 💎 balance, two weeks after release. THRESHOLD: more than a third of active kids → fewer 💎 for same-day repeats.
+  - SIGNAL: public children slow the single account object. QUERY: Cloudflare observability, daily in the first week. THRESHOLD: any 503 account_host_unavailable or p95 above 2 s → lower the daily sign-up cap.
+- Runtime bindings/secrets: no new one. R2L_MEDIA and READ2LEAD_CODES as before.
+- State inventory: {class code / admin code without class / public code / expired} x {games ready / draft only / none} x {first / replay / limit reached / new day} x {self-stories ok / down} x {audio ok / failed} x 360, 390, 768, 1280.
+- Operational reality: Pages first, then the Worker, same commit, only on Phương's "Deploy to production", with sign-up still off. He opens sign-up himself after his phone check. Rollback = Worker bf676502 + Pages 8858ddea.
+- Design self-verification: pending. Built from the approved homework screens (`_ops/outbox/osad-homework/shots/`); Phương sees the finished screens before release (agreed in the plan).
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending (one story on his phone, then "Bật đăng ký").
+
+## Previous task — R2L-GAME-RESULTS (released 2026-12-16; founder surface check still open)
+
+- Task ID: R2L-GAME-RESULTS (the teacher sees how each kid did in the games: Telegram message, marking screen, homework board)
+- Status: released
 - Status notes:
   - 2026-12-16: Phương answered "Ok" to the message that said the game-results pictures were waiting for his OK. Elon took it as the go-ahead to BUILD and told him so. The release needs his own "Deploy to production".
   - 2026-12-16: on LOCAL main 9c6e8c9, not pushed: server (Buffet approved 0ba9922) and screens (Buffet approved ea92db3). Full `npm test` on 9c6e8c9: 4783 passed, 0 failed, 4 skipped.
