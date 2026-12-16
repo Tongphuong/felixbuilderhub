@@ -108,6 +108,11 @@ export function videoCell(video) {
   return { kind: 'todo', text: '—' };
 }
 export const listensClass = (n) => (Number(n) < LOW_LISTENS ? 'low' : '');
+/** R2L-SELF-READ: the library self-reading count of a kid row ("Tự đọc: n truyện"). A missing or damaged value reads as 0. */
+export function selfReadText(n) {
+  const v = Math.trunc(Number(n));
+  return 'Tự đọc: ' + (Number.isFinite(v) && v > 0 ? v : 0) + ' truyện';
+}
 
 // ---------- level / slots ----------
 /** 'L1_Feb_04' -> 1; null when the key has no L1_/L2_ prefix. */

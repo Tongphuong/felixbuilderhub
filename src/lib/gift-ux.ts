@@ -862,6 +862,16 @@ export function initGiftsPage(hooks: GiftsPageHooks): void {
     qs('#gifts-error')?.classList.add('hidden');
 
     const payload = await fetchGiftsList(accessCode);
+    if ((payload as { error?: string }).error === 'gifts_not_open') {
+      // Real gifts are for the class only (public children): the sentence and a way home, never a dead end.
+      const text = qs('#gifts-closed-text');
+      if (text) text.textContent = payload.message || 'Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.';
+      const homeBtn = qs('#gifts-closed-home') as HTMLAnchorElement | null;
+      if (homeBtn) homeBtn.href = `/read2lead?code=${encodeURIComponent(accessCode)}`;
+      qs('#gifts-entry')?.classList.add('hidden');
+      qs('#gifts-closed')?.classList.remove('hidden');
+      return;
+    }
     if (!payload.ok) {
       hooks.onError(payload.message || 'Không thể mở cửa hàng.');
       return;

@@ -112,3 +112,4 @@ td.nm{max-width:190px}
   .kv-c{border-radius:28px 28px 0 0;border-width:3px 0 0;box-shadow:none;padding:16px;max-height:92vh;max-height:92dvh;overflow-y:auto}
   .kv-g{grid-template-columns:minmax(0,1fr);gap:12px}
 }
+.selfread{display:block;font-weight:800;font-size:13px;color:var(--soft,#3D5268);margin-top:2px}

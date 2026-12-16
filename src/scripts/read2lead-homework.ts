@@ -230,7 +230,7 @@ function unavailable(title: string, text: string, retry = false, back = '') {
   el('hw-unavailable-title').textContent = title; el('hw-unavailable-text').textContent = text;
   el('hw-unavailable-retry').hidden = !retry;
   const homeLink = el<HTMLAnchorElement>('hw-unavailable-home');
-  homeLink.href = back || home(); homeLink.textContent = back ? 'Về đường truyện' : 'Về trang nhà';
+  homeLink.href = back || home(); homeLink.textContent = back ? (selfStory ? 'Về truyện' : 'Về đường truyện') : 'Về trang nhà';
   show('unavailable');
 }
 
@@ -241,6 +241,48 @@ const taskFromFocus = (f: any) => ({
 });
 const setWallet = (value: unknown) => { const balance = walletText(value); el('hw-wallet').hidden = !balance; el('hw-wallet-text').textContent = balance; };
 const goneText = 'Thầy Felix chưa giao bài này cho con. Con về trang nhà nhé.';
+
+// ---- Library self-reading (?story=<id>&play=<game>): the same three games, no homework on screen. ----
+// Everything that differs from homework lives in the ctx below, so the game code has one path.
+let selfStory = '', selfCarryCode = false;
+const SELF_ID = /^c[1-3]-b(0[1-9]|1[0-2])-s(0[1-9]|[12]\d|3[01])$/;
+const SELF_GAMES = ['pic', 'boss', 'fix_mem'];
+function selfUrl(extra: Record<string, string> = {}) {
+  const q = new URLSearchParams(); q.set('story', selfStory);
+  if (extra.play) q.set('play', extra.play);
+  if (selfCarryCode && code) q.set('code', code);
+  return (extra.play ? '/read2lead/homework?' : '/read2lead/library?') + q.toString();
+}
+async function selfPostPlay(body: any): Promise<any> {
+  try {
+    const payload: any = { code, story_id: selfStory, game: body.game, stars: body.stars };
+    if (Array.isArray(body.wrong) && body.wrong.length) payload.wrong = body.wrong;
+    const r = await fetch('/api/read2lead-self-play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), keepalive: true });
+    const j = await r.json().catch(() => null);
+    return r.ok && j && j.ok !== false ? j : null;
+  } catch { return null; }
+}
+async function startSelf(story: string, playId: string) {
+  document.title = 'Chơi với truyện | Read2Lead';
+  const bad = (vi: string) => Object.assign(Error('self'), { vi, title: 'Chưa mở được trò chơi', retry: false, back: selfUrl() });
+  if (!SELF_ID.test(story)) { selfStory = ''; throw Object.assign(Error('self'), { vi: 'Con về trang nhà và chọn truyện trong thư viện nhé.', title: 'Chưa mở được trò chơi', retry: false }); }
+  if (!SELF_GAMES.includes(playId)) throw bad('Trò chơi này chưa có. Con về truyện nhé.');
+  // The wallet is a nicety here: a failed progress call never blocks a game.
+  try {
+    const r = await fetch('/api/read2lead-progress?code=' + encodeURIComponent(code)); const d = await r.json();
+    if (r.ok && d && d.ok !== false) setWallet(d.read2lead_state?.diamonds ?? d.progress?.diamonds);
+  } catch { /* wallet stays hidden */ }
+  view = 'game'; main.dataset.game = playId; show('game');
+  const q = '?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(story);
+  const ctx = {
+    code, story: { open: false, title: '' }, taskId: story, game: playId, selfRead: true, setWallet, home, week: null,
+    pageUrl: (extra: Record<string, string> = {}) => selfUrl(extra),
+    assetUrl: (_id: string, name: string) => '/api/read2lead-self-asset' + q + '&name=' + name,
+    packUrl: () => '/api/read2lead-self-pack' + q,
+    postPlay: selfPostPlay,
+  };
+  const m = await import('./osad-homework-games'); await m.startGame(ctx);
+}
 
 async function load() {
   show('loading');
@@ -255,7 +297,9 @@ async function load() {
       if (!response.ok || !identity.access_code) throw Object.assign(Error('link'), { vi: 'Link này chưa mở được. Ba mẹ nhắn Coach Felix nhé.' });
       code = identity.access_code;
     } else if (!code) { try { code = sessionStorage.getItem('r2l_access_code') || ''; } catch { /* optional */ } }
-    if (!code) throw Object.assign(Error('code'), { vi: 'Con mở link riêng của con ở trang nhà để làm bài tập nhé.' });
+    selfStory = !taskId ? params.get('story') || '' : '';
+    if (!code) throw Object.assign(Error('code'), { vi: selfStory ? 'Con mở link riêng của con ở trang nhà để chơi nhé.' : 'Con mở link riêng của con ở trang nhà để làm bài tập nhé.' });
+    if (selfStory) { selfCarryCode = params.has('code') || params.has('t'); await startSelf(selfStory, playId); return; }
     const response = await fetch('/api/read2lead-progress?code=' + encodeURIComponent(code));
     const data = await response.json();
     if (!response.ok || data.ok === false) throw Object.assign(Error('progress'), { vi: 'Chưa mở được bài tập. Con thử lại nhé.', retry: true });
@@ -288,7 +332,7 @@ async function load() {
     if (taskId) { view = 'path'; renderPath(); show('path'); return; }
     view = 'list'; renderList(); show('list'); void loadLog();
   } catch (error: any) {
-    unavailable(error?.title || 'Chưa mở được bài tập', error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false, error?.back);
+    unavailable(error?.title || (selfStory ? 'Chưa mở được trò chơi' : 'Chưa mở được bài tập'),error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false, error?.back);
   }
 }
 

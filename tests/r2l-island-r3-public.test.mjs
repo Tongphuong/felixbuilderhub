@@ -15,11 +15,11 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 // ---------------------------------------------------------------- parents' page
 test('parents: hero copy is the approved wording at every width (no "10–15 phút", no "Read2Lead —" in the H1)', () => {
-  assert.match(entry, /<h1 id="home-entry-hero"[^>]*>Con đọc truyện và luyện nói cùng Minny<\/h1>/);
-  assert.ok(text(entry).includes('Read2Lead là góc đọc truyện tiếng Anh miễn phí, bổ trợ cho việc học tại nhà. Mỗi ngày 3 bước:'));
+  assert.match(entry, /<h1 id="home-entry-hero"[^>]*>Con nghe truyện tiếng Anh và chơi trò chơi<\/h1>/);
+  assert.ok(text(entry).includes('Read2Lead là góc đọc truyện tiếng Anh miễn phí, bổ trợ cho việc học tại nhà. Mỗi câu chuyện 3 bước:'));
   assert.doesNotMatch(home, /10–15|10-15 phút/);
   assert.doesNotMatch(entry, /qua các bức tranh/);
-  for (const s of ['Đọc', 'Con đọc truyện tranh từng trang.', 'Trả lời Minny', 'Minny hỏi, con trả lời bằng giọng nói.', 'Kể qua tranh', 'Con kể lại câu chuyện qua tranh.']) {
+  for (const s of ['Nghe truyện', 'Con đọc và nghe truyện tiếng Anh.', 'Chơi 3 trò chơi', 'Chọn tranh, đánh Boss, sửa truyện.', 'Nhận kim cương', 'Con chơi lại bao nhiêu lần cũng được.']) {
     assert.ok(entry.includes(s), s);
   }
 });

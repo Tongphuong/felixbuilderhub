@@ -173,7 +173,12 @@ const progressHref = '/ho-so';
       const refreshProgress = createProgressRefresh({
         load: async () => {
           const response = await fetch(`/api/read2lead-progress?code=${encodeURIComponent(code)}`, {cache:'no-store'});
-          return response.ok ? response.json() : {ok:false};
+          const data = response.ok ? await response.json() : {ok:false};
+          // Real gifts are for the class only: a missing gifts_open means open (old server).
+          const closed = data?.gifts_open === false || data?.read2lead_state?.gifts_open === false || data?.progress?.gifts_open === false;
+          const link = stateHeader.querySelector('[data-r2l-gifts-link]');
+          if (link instanceof HTMLElement) { link.hidden = closed; link.style.display = closed ? 'none' : ''; }
+          return data;
         },
         apply: (state: any) => {
           stateHeader.classList.remove('hidden');

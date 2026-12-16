@@ -329,3 +329,21 @@ footer{text-align:center;font-size:14px;padding:12px 16px 32px;max-width:1200px;
 [data-season="christmas"] .head h1{font-size:32px;margin:0}
 @media(min-width:768px){[data-season="christmas"] .head h1{font-size:40px}}
 [data-season="christmas"] .wrap{padding-bottom:40px}
+/* R2L-SELF-READ: "Chơi với truyện này" card (rows in the look of the approved homework path, hp-kid-path-390) + the list tag. */
+.play{display:flex;flex-direction:column;gap:10px}
+.play[hidden]{display:none}
+.play h3{margin:0;font-size:26px}
+.play-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.play-row{display:flex;align-items:center;gap:12px;padding:12px;min-height:78px;border:3px solid #17324D;border-radius:20px;background:#fff;color:#17324D;text-decoration:none}
+.play-row.now{background:#FFE7A8;box-shadow:0 5px 0 #17324D}
+.play-ic{flex:none;width:52px;height:52px;border-radius:50%;border:3px solid #17324D;display:flex;align-items:center;justify-content:center;font-size:26px;background:#fff}
+.play-row.now .play-ic{background:#FFC83D}
+.play-tx{min-width:0;flex:1}
+.play-tx b{display:block;font-family:'Baloo 2',system-ui,sans-serif;font-weight:800;font-size:21px;line-height:1.05}
+.play-tx small{display:block;margin-top:3px;font-weight:800;font-size:14px;line-height:1.25;color:#3D5268}
+.play-go{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.play-go .btn{min-height:52px;font-size:20px;border-radius:18px;box-shadow:0 4px 0 #17324D;padding:0 18px}
+.play-stars{display:inline-flex;gap:1px}
+.play-day{margin:0;font-weight:800;font-size:15px;text-align:center}
+.tag-game{background:#FFC83D;color:#17324D}
+@media(max-width:380px){.play-row{flex-wrap:wrap}.play-go{flex-direction:row;align-items:center;margin-left:auto}}

@@ -608,7 +608,9 @@ export function renderKidView(_container: Element, data: ProgressPayload, access
   renderBadges(badgesHost, state);
   renderSeason(seasonHost, state);
   extrasHost.innerHTML = renderDailyExtras(state, pack, data, name, shopHref);
-  void loadGiftGoalCard(accessCode, extrasHost, state);
+  // Real gifts are for the class only: a public child never sees the gift goal or its shop link. Missing gifts_open means open.
+  const giftsClosed = (data as any).gifts_open === false || state.gifts_open === false || progress.gifts_open === false;
+  if (!giftsClosed) void loadGiftGoalCard(accessCode, extrasHost, state);
 
   const ctaHtml = cta.action === 'lesson' && cta.href ? `<a class="fx-btn fx-btn--primary fx-btn--lg fx-btn--block" href="${escapeHtml(cta.href)}">${escapeHtml(cta.label)}</a>` : `<button id="ho-so-hero-cta" class="fx-btn fx-btn--primary fx-btn--lg fx-btn--block" type="button" ${cta.action === 'wait' ? 'disabled' : ''}>${escapeHtml(cta.label)}</button>`;
   const ctaCaption = pack?.schema_version === 'story-mission-v1'

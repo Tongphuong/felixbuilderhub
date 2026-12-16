@@ -2,7 +2,7 @@
 // Data: GET osad-board, GET/POST osad-week (spec 4.7), /api/admin/osad-catalogue, /api/admin/osad-games. Pure string rendering so
 // tests drive createBoard() with stubbed fetch, like osad-games-admin.ts.
 import {
-  boardTitle, weekPickerOptions, assignWeekChoices, weekLongLabel, weekEnd, vnDate, mondayOf, weekInRange, stationDots, videoCell, listensClass,
+  boardTitle, weekPickerOptions, assignWeekChoices, weekLongLabel, weekEnd, vnDate, mondayOf, weekInRange, stationDots, videoCell, listensClass, selfReadText,
   levelOf, slotCount, levelPill, saveLabel, gameStatus, owedBoxLines, OWED_BOX_TAIL, missedRows, missedStories, summaryTiles, markLabel,
   boardState, EMPTY_WEEK_VI, LEGEND, LISTEN_LEGEND, errorVi, keptMessage, MAX_SLOTS, weekRange,
 } from '../lib/osad-board-view.mjs';
@@ -205,7 +205,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
         return `<td class="gs${i ? ' sep' : ''}">${dots(c)}</td><td>${videoHtml(c.video)}</td>`;
       }).join('');
       const owed = (r.owed || []).map((o: any) => `<span class="pill pill-red" lang="en">${esc(o.title || o.story_key)}</span>`).join(' ');
-      return `<tr><td class="nm"><button type="button" class="kid" data-act="kid" data-i="${ri}" aria-haspopup="dialog">${esc(r.student_name || 'Bạn')}</button>${linkHtml(ri)}</td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
+      return `<tr><td class="nm"><button type="button" class="kid" data-act="kid" data-i="${ri}" aria-haspopup="dialog">${esc(r.student_name || 'Bạn')}</button>${linkHtml(ri)}<span class="selfread">${esc(selfReadText(r.self_read))}</span></td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
     }).join('');
     const legend = LEGEND.map((l) => `<span><span class="dt ${l.cls}"></span> ${esc(l.text)}</span>`).join('') + `<span>${esc(LISTEN_LEGEND)}</span>`;
     return `<div class="card card-w tablecard"><div class="scrollx"><table><tr><th></th>${head1}<th class="sep"></th><th></th></tr>

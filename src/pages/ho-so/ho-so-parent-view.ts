@@ -264,6 +264,13 @@ function attachTaskInteractions(root: Element, code: string, tasks: ParentTask[]
   }));
 }
 
+/** Real gifts are for the class only: false means no gift goal, no shop link. A missing gifts_open means open (old server). */
+function giftsClosed(data: ProgressPayload): boolean {
+  const state = (data.read2lead_state || {}) as Record<string, unknown>;
+  const progress = (data.progress || {}) as Record<string, unknown>;
+  return (data as any).gifts_open === false || state.gifts_open === false || progress.gifts_open === false;
+}
+
 function renderAll(data: ProgressPayload, code: string, lesson: Lesson | null, portfolio: PortfolioEntry[], taskState: Set<string>, failed: boolean, giftItem: GiftGoalItem | null) {
   const progress = (data.progress || {}) as Record<string, unknown>;
   const state = (data.read2lead_state || {}) as Record<string, unknown>;
@@ -274,7 +281,8 @@ function renderAll(data: ProgressPayload, code: string, lesson: Lesson | null, p
   session.innerHTML = renderSession(name, code, state.last_activity_at || progress.last_activity_at);
   header.innerHTML = `<div><p class="fx-eyebrow ho-so-accent-eyebrow">Báo cáo tuần</p><h1>${escapeHtml(firstName(name))} ${Number(growth.this_week_packs || 0) ? 'đang giữ nhịp học đều trong tuần này.' : 'chưa học tuần này — bắt đầu lại bằng một buổi ngắn nhé.'}</h1>${lesson?.parent_note_vi ? `<p class="ho-so-chart-note">${escapeHtml(lesson.parent_note_vi)}</p>` : ''}</div><button class="fx-btn fx-btn--ghost" type="button" data-ho-so-print>Tải báo cáo PDF →</button>`;
   stats.innerHTML = renderStats(data);
-  ensureGiftGoalHost(stats).innerHTML = renderGiftGoalSection(data, code, giftItem);
+  if (giftsClosed(data)) document.getElementById('ho-so-parent-gift-goal')?.remove();
+  else ensureGiftGoalHost(stats).innerHTML = renderGiftGoalSection(data, code, giftItem);
   charts.innerHTML = renderGrowth(data) + renderQuality(data);
   stories.innerHTML = renderStories(data);
   minnyHost.innerHTML = renderMinnyPractice(data);
@@ -315,7 +323,7 @@ function renderSavedParentSummary(container: Element, data: ProgressPayload, cod
     <section class="parent-next"><h2>Bước tiếp theo</h2><p>${escapeHtml(summary.next_step.text)}</p><a href="${home}">Cùng con tiếp tục →</a></section>
     <section class="parent-recent"><h2>Những truyện gần đây</h2>${cards || '<p class="parent-empty">Chưa có truyện được mở. Sau khi con bắt đầu, kết quả đã lưu sẽ hiện ở đây.</p>'}</section>
     <p class="parent-evidence-note">Mở truyện hoặc ghi âm chưa có nghĩa là con đã hiểu bài. Báo cáo chỉ hiển thị kết quả đã được lưu.</p>
-    <nav class="parent-secondary" aria-label="Thông tin khác"><a href="/read2lead/gifts?code=${encodeURIComponent(code)}">Shop đổi quà của con</a><button type="button" data-ho-so-change-code>Đổi mã học sinh</button></nav>
+    <nav class="parent-secondary" aria-label="Thông tin khác">${giftsClosed(data) ? '' : `<a href="/read2lead/gifts?code=${encodeURIComponent(code)}">Shop đổi quà của con</a>`}<button type="button" data-ho-so-change-code>Đổi mã học sinh</button></nav>
   </div>`;
 
 }
@@ -329,7 +337,7 @@ export async function renderParentView(_container: Element, data: ProgressPayloa
   // read2lead_state only carries the goal's id (see gift-goal-card.ts's doc
   // comment) — fetch the same catalogue endpoint the shop uses to get its
   // name/photo/price, only when a goal is actually set.
-  const giftGoalId = typeof state.gift_goal === 'string' && state.gift_goal ? state.gift_goal : null;
+  const giftGoalId = !giftsClosed(data) && typeof state.gift_goal === 'string' && state.gift_goal ? state.gift_goal : null;
   const [lessonResult, portfolioResult, tasksResult, giftItemResult, homeworkResult] = await Promise.all([
     pack?.pack_id && pack.status !== 'generation_in_progress' ? fetch(`/api/read2lead-lesson?code=${encodeURIComponent(accessCode)}&pack_id=${encodeURIComponent(String(pack.pack_id))}`).then((response) => response.ok ? response.json() : null).then((payload) => payload?.lesson || null).catch(() => null) : Promise.resolve(null),
     fetch(`/api/parent/portfolio?code=${encodeURIComponent(accessCode)}`).then(async (response) => { const payload = await response.json(); return response.ok && payload.ok ? { items: payload.items || [], failed: false } : { items: [], failed: true }; }).catch(() => ({ items: [], failed: true })),

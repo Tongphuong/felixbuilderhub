@@ -16,6 +16,9 @@ export const audio = createAudio({ win: window });
 export const $ = (id: string) => document.getElementById(id) as HTMLElement;
 export const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const MSG_LOAD = 'Chưa tải được truyện. Con thử lại nhé.';
+const MSG_NOT_READY_SELF = 'Truyện này chưa có trò chơi. Con về truyện và nghe tiếp nhé!';
+const MSG_LIMIT_SELF = 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!';
+const SELF_NEXT: Record<string, string | null> = { pic: 'boss', boss: 'fix_mem', fix_mem: null };
 const MSG_NOT_READY = 'Game chưa sẵn sàng. Thầy Felix đang chuẩn bị trò chơi cho truyện này. Con nghe truyện và quay video trước nhé!';
 const EAR = '<svg viewBox="0 0 24 24" width="28" height="28" style="vertical-align:-7px;margin-right:6px" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" stroke="#17324D" stroke-width="2.2" fill="none"></path><rect x="3" y="13" width="5" height="8" rx="2" fill="#FF7A3D"></rect><rect x="16" y="13" width="5" height="8" rx="2" fill="#FF7A3D"></rect></svg>';
 const HEART = (on: boolean) => `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z" fill="${on ? '#ff4d6d' : '#ffffff'}" stroke="#17324D" stroke-width="1.4"></path></svg>`;
@@ -37,7 +40,9 @@ async function fetchOk(url: string) {
 }
 export async function loadStory(ctx: any, step: () => void) {
   let pack: any;
-  try { pack = await (await fetchOk('/api/read2lead-homework-pack?code=' + encodeURIComponent(ctx.code) + '&task=' + encodeURIComponent(ctx.taskId))).json(); }
+  // Library self-reading (?story=) sets ctx.packUrl; homework (?task=) builds the same URL it always did.
+  const packUrl = ctx.packUrl ? ctx.packUrl() : '/api/read2lead-homework-pack?code=' + encodeURIComponent(ctx.code) + '&task=' + encodeURIComponent(ctx.taskId);
+  try { pack = await (await fetchOk(packUrl)).json(); }
   catch (e: any) { if (e.status === 404 || e.body?.error === 'game_not_ready') throw Object.assign(new Error('not_ready'), { kind: 'not_ready' }); throw e; }
   if (!pack || !Array.isArray(pack.sentences) || !pack.sentences.length || !pack.extra) throw Object.assign(new Error('not_ready'), { kind: 'not_ready' });
   step();
@@ -62,7 +67,8 @@ export async function prepare(ctx: any, run: (loaded: any) => void) {
     catch (e: any) {
       $('hp-gload-bar').hidden = true;
       $('hp-gback').hidden = false; ($('hp-gback') as HTMLAnchorElement).href = ctx.pageUrl({ task: ctx.taskId });
-      if (e && e.kind === 'not_ready') { $('hp-gload-text').textContent = MSG_NOT_READY; win.__state = () => ({ view: 'game', game: ctx.game, stage: 'not_ready', ready: false }); }
+      if (ctx.selfRead) $('hp-gback').textContent = 'Về truyện';
+      if (e && e.kind === 'not_ready') { $('hp-gload-text').textContent = ctx.selfRead ? MSG_NOT_READY_SELF : MSG_NOT_READY; win.__state = () => ({ view: 'game', game: ctx.game, stage: 'not_ready', ready: false }); }
       else { $('hp-gload-text').textContent = MSG_LOAD; $('hp-gretry').hidden = false; win.__state = () => ({ view: 'game', game: ctx.game, stage: 'load_error', ready: false }); }
       return;
     }
@@ -148,7 +154,7 @@ function header() {
   const info: any = (S.GAME_INFO as any)[X.game];
   $('hp-gmain').hidden = false; $('hp-gsay').hidden = true;
   $('hp-gtitle').textContent = info.title; setAsk(info.vi);
-  $('hp-step').textContent = info.station ? `Trạm ${info.station} · ${info.title}` : 'Trò chơi thêm';
+  $('hp-step').textContent = X.selfRead ? info.title : info.station ? `Trạm ${info.station} · ${info.title}` : 'Trò chơi thêm';
   $('hp-mid').textContent = ''; $('hp-hearts').hidden = true; $('hp-ctl').innerHTML = ''; $('hp-tbox').hidden = true;
   ($('hp-exit') as HTMLAnchorElement).href = X.pageUrl({ task: X.taskId });
 }
@@ -211,9 +217,16 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   $('hp-wline').innerHTML = `<span lang="en">${esc(info.title)}</span>${hearts !== null ? ` · còn ${Array.from({ length: S.HEARTS }, (_, k) => HEART(k < hearts)).join('')}` : ''}`;
   $('hp-wgem').hidden = true; $('hp-whint').hidden = true; $('hp-wretry').hidden = true;
   $('hp-wsave').textContent = 'Đang lưu điểm…';
-  const next = stars > 0 ? (S.NEXT_STATION as any)[X.game] : null;
+  const next = stars > 0 ? (X.selfRead ? SELF_NEXT[X.game] : (S.NEXT_STATION as any)[X.game]) : null;
   const a = $('hp-wnext') as HTMLAnchorElement;
-  a.textContent = next ? 'Trạm tiếp →' : 'Đường truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
+  if (X.selfRead) {
+    // Library self-reading: next game when there is one, and always a way back to the story.
+    a.textContent = next ? 'Trò tiếp →' : 'Về truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
+    const back = $('hp-wback') as HTMLAnchorElement; back.hidden = !next; back.href = X.pageUrl({ task: X.taskId });
+    $('hp-wretry').textContent = 'Thử lại';
+  } else {
+    a.textContent = next ? 'Trạm tiếp →' : 'Đường truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
+  }
   $('hp-wagain').textContent = 'Chơi lại';
   confetti();
   $('hp-win').hidden = false; $('hp-wtitle').focus({ preventScroll: true });
@@ -221,11 +234,12 @@ export function showWin(stars: number, hearts: number | null, body: any) {
     $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
     const resp = await X.postPlay(body);
     const v = S.winView({ game: X.game, stars, hearts, resp, weekOpen: X.story.open !== false });
-    if (!resp) { $('hp-wsave').textContent = 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; return; }
+    if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; return; }
     $('hp-wsave').textContent = 'Đã lưu điểm.';
     $('hp-wgem').hidden = !v.gemBox;
     if (v.gemBox) { $('hp-wgem-n').textContent = '+' + v.awarded; $('hp-wgem-t').textContent = `Con nhận ${v.awarded} kim cương!`; }
     $('hp-whint').hidden = !(v.hint && v.gemBox) && !v.hint; $('hp-whint').textContent = v.hint ? v.hint + (v.hint.includes('+5') ? ' kim cương' : '') : '';
+    if (X.selfRead && resp.daily_limit_reached) { $('hp-whint').hidden = false; $('hp-whint').textContent = MSG_LIMIT_SELF; }
     if (typeof resp.diamonds === 'number') X.setWallet(resp.diamonds);
     win.__lastPlay = { body, resp };
   };
@@ -252,7 +266,7 @@ function detPlay() {
 function detRound() {
   if (G.k >= G.queue.length) { finish(S.heartStars(G.hearts)); return; }
   G.lock = true; G.panels = S.panelOrder(L.np, G.seed, G.k); drawPanels(); setFb('');
-  $('hp-step').textContent = `Trạm 1 · Câu ${G.k + 1}/${G.queue.length}`;
+  $('hp-step').textContent = `${X.selfRead ? 'Trò chơi' : 'Trạm 1'} · Câu ${G.k + 1}/${G.queue.length}`;
   const g = G; flash(EAR + 'Nghe nhé!', 700); setTimeout(() => { if (alive(g)) detPlay(); }, 600);
 }
 function detWrong(el: HTMLElement | null) {
