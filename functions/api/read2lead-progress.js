@@ -81,6 +81,8 @@ export async function onRequestGet(context) {
 
   return json({
     ok: true,
+    // R2L-SELF-READ: real gifts are for the teacher's own students; a self-serve code has no gift shop.
+    gifts_open: codeData.origin !== 'self_serve',
     homework_week,
     ...(isUnfinishedOriginalPack(codeData.progress?.current_pack) ? { original_pack_retired: true } : {}),
     ...(christmas ? { christmas } : {}),

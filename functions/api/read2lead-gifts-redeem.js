@@ -5,6 +5,12 @@ import { loadProgressState, saveProgressState } from './_read2lead-v2-state.js';
 import { loadGiftStore, saveGiftStore } from './admin/_gifts.js';
 import { executeRedeem, PENDING_STATUSES } from './_gifts-v2.js';
 
+const GIFTS_NOT_OPEN = {
+  ok: false,
+  error: 'gifts_not_open',
+  message: 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.',
+};
+
 const GIFT_QUEUE_KEY = 'admin:gift-redemptions:v1';
 
 // No inventory/"hết hàng" language — gift_unavailable reads the same as
@@ -53,6 +59,9 @@ export async function onRequestPost(context) {
     await recordCodeFailure(env.READ2LEAD_CODES, clientIp);
     return json({ ok: false, error: 'code_not_found', message: 'Mã học sinh không tồn tại.' }, 404);
   }
+
+  // R2L-SELF-READ: real gifts are only for the teacher's own students. Checked before anything is read or written.
+  if (codeData.origin === 'self_serve') return json(GIFTS_NOT_OPEN, 403);
 
   const state = await loadProgressState(env, accessCode, codeData);
 

@@ -2,7 +2,7 @@
 //
 //   GET /api/admin/classes/{id}/osad-board?week=YYYY-MM-DD   (default: the current Vietnam week)
 //     -> { ok, week_start, due_date, weeks:[week_start...], stories:[{task_id, story_key, title, mode, game_ready}],
-//          rows:[{code, student_name, stories:{[task_id]:{stations:{pic,boss,fix_mem,say:{best,plays,state}},
+//          rows:[{code, student_name, self_read, stories:{[task_id]:{stations:{pic,boss,fix_mem,say:{best,plays,state}},
 //                 video:{status, sub_id?, mark?}}}, listens, owed:[{task_id, story_key, title, week_start}]}],
 //          missed:[{task_id, story_key, item, text, answer, kids, of}], summary:{students, passed_all, submitted, unmarked} }
 //
@@ -28,6 +28,7 @@ import { gamePackKey, validateGamePack } from '../../../../lib/read2lead/osad-ga
 import { storedTries } from '../../../../lib/read2lead/osad-wake.mjs';
 import { itemText } from '../../../../lib/read2lead/game-results.mjs';
 import { resolveNow, vietnamToday } from '../../../../lib/read2lead/osad-listen.mjs';
+import { loadSelfReadCount } from '../../../../lib/read2lead/osad-self-read.mjs';
 
 const MAX_WEEKS = 12;
 const MAX_MISSED_ROWS = 6;
@@ -124,6 +125,8 @@ export async function onRequestGet(context) {
         student_name: codeData?.student_profile?.student_name || codeData?.progress?.student_name || '',
         stories: cells,
         listens: view.listens.count,
+        // R2L-SELF-READ: distinct library stories read on their own that week; a damaged or missing record is 0.
+        self_read: await loadSelfReadCount(kv, code, week_start),
         owed: owedFor({ assignments: history, record, code, catalogue, today }).map(({ mode, ...rest }) => rest),
       });
     }

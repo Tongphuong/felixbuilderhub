@@ -1,13 +1,16 @@
 // R2L-XMAS-OSAD Lane B: "Con nghe xong rồi!" in the One Story a Day library.
-// POST { code, story_id } -> pays 10 diamonds ONCE per story, credits completed_packs and the
-// weekly reading board like one finished book, and opens the next Christmas door in season.
+// POST { code, story_id } -> every full listen pays 10 diamonds inside the shared 200 a day (R2L-SELF-READ).
+// The FIRST listen of a story also credits completed_packs and the weekly reading board like one finished
+// book, and opens the next Christmas door in season; a replay answers already_completed with what it paid.
 // Runs inside the account transaction (state: "transactional"); the account store is the
 // Durable Object SQL, so this never touches the fenced legacy KV.
 import { checkCodeRateLimit, getClientIp, rateLimitedResponse, recordCodeFailure } from './_rate-limit.js';
 import { loadProgressState, saveProgressState } from './_read2lead-v2-state.js';
+import { loadSelfRecord, saveSelfRecord } from '../lib/read2lead/osad-self-read.mjs';
 import { applyLibraryCompletion, christmasView, isLibraryStoryId, openChristmasDoor } from '../lib/read2lead/osad-listen.mjs';
 
 const LIBRARY_URL = 'https://preview-assets.invalid/__private/book-library.json';
+const LIMIT_VI = 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!';
 const libraries = new WeakMap(); // one parse per ASSETS binding (per isolate)
 
 async function loadStory(assets, storyId) {
@@ -59,19 +62,27 @@ export async function onRequestPost(context) {
 
   const now = context.now;
   const state = await loadProgressState(env, code, account);
-  const done = applyLibraryCompletion({ account, state, story: { id: story.id, title: story.title }, now });
+  const self = await loadSelfRecord(env.READ2LEAD_CODES, code);
+  const done = applyLibraryCompletion({ account, state, story: { id: story.id, title: story.title }, now, self });
+  const limitedFields = done.limited ? { daily_limit_reached: true, message: LIMIT_VI } : {};
   if (done.already) {
-    return json({ ok: true, already_completed: true, story_id: story.id, diamonds_awarded: 0,
-      diamonds: state.diamonds, christmas: christmasView(account, { now }), door_opened: null });
+    if (done.self !== self) {
+      await saveSelfRecord(env.READ2LEAD_CODES, code, done.self);
+      if (done.paid > 0) await saveProgressState(env, code, done.state);
+      await env.READ2LEAD_CODES.put(code, JSON.stringify(done.account));
+    }
+    return json({ ok: true, already_completed: true, story_id: story.id, diamonds_awarded: done.paid,
+      diamonds: done.state.diamonds, day: done.day, christmas: christmasView(done.account, { now }), door_opened: null, ...limitedFields });
   }
   // One door per finished activity (date-limited by §1.6, so the daily pay cap does not apply to doors).
   const door = openChristmasDoor(done.account, { now });
   const nextAccount = door.account;
+  await saveSelfRecord(env.READ2LEAD_CODES, code, done.self);
   await saveProgressState(env, code, done.state);
   await env.READ2LEAD_CODES.put(code, JSON.stringify(nextAccount));
   return json({ ok: true, already_completed: false, story_id: story.id, diamonds_awarded: done.paid,
-    diamonds: done.state.diamonds, christmas: christmasView(nextAccount, { now }), door_opened: door.ok ? door.door : null,
-    ...(done.limited ? { daily_limit_reached: true, message: 'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!' } : {}) });
+    diamonds: done.state.diamonds, day: done.day, christmas: christmasView(nextAccount, { now }), door_opened: door.ok ? door.door : null,
+    ...limitedFields });
 }
 
 function json(body, status = 200) {

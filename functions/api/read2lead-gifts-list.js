@@ -4,6 +4,12 @@ import { loadProgressState } from './_read2lead-v2-state.js';
 import { loadGiftStore, publicGift } from './admin/_gifts.js';
 import { buildGiftView } from './_gifts-v2.js';
 
+const GIFTS_NOT_OPEN = {
+  ok: false,
+  error: 'gifts_not_open',
+  message: 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.',
+};
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   if (!env.READ2LEAD_CODES) {
@@ -33,6 +39,9 @@ export async function onRequestPost(context) {
     await recordCodeFailure(env.READ2LEAD_CODES, clientIp);
     return json({ ok: false, error: 'code_not_found', message: 'Mã học sinh không tồn tại.' }, 404);
   }
+
+  // R2L-SELF-READ: real gifts are only for the teacher's own students. Checked before anything is read or written.
+  if (codeData.origin === 'self_serve') return json(GIFTS_NOT_OPEN, 403);
 
   const state = await loadProgressState(env, accessCode, codeData);
 
