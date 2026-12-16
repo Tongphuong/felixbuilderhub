@@ -28,6 +28,9 @@
 - Status: active
 - Status notes:
   - 2026-12-16: Phương answered "Ok" to the message that said the game-results pictures were waiting for his OK. Elon took it as the go-ahead to BUILD and told him so. The release needs his own "Deploy to production".
+  - 2026-12-16: on LOCAL main 9c6e8c9, not pushed: server (Buffet approved 0ba9922) and screens (Buffet approved ea92db3). Full `npm test` on 9c6e8c9: 4783 passed, 0 failed, 4 skipped.
+  - 2026-12-16: trial candidate `~/work/r2l-candidates/game-results-trial1` (built from 9c6e8c9, NOT the release) in a local copy of the real Worker, `~/work/r2l-workshop/real-worker-check/run-results.sh`: the message, the results route, the marking box and the board pop-up pass at 390 and 1280, with Wake the Story off and on. The real release candidate must be checked again.
+  - Found by that run, older than this task: one damaged kid row makes osad-submissions and osad-board answer 503 for the whole class. Offered to Phương as a separate session; not fixed here.
 - Owner: Elon (spec, pictures, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_GAME_RESULTS.md`; pictures `_ops/outbox/osad-game-results/shots/g1..g5.png`.
 - Lane:
@@ -48,7 +51,7 @@
 - Runtime bindings/secrets: no new one. TELEGRAM keys on Pages Production, R2L_MEDIA and READ2LEAD_CODES as before.
 - State inventory: {not played / locked / 0–3 stars} × {Wake on / off} × {1 / 2 stories} × {game ready / not} × {video todo / submitted / marked / replaced / owed} × {results ok / slow / failing / older Worker / damaged row or pack} × 360, 390, 768, 1280.
 - Operational reality: released together with step C or after it, Pages first, then the Worker, same commit. Seen by Phương only.
-- Design self-verification: pending.
+- Design self-verification: g2–g5 compared side by side with the built screens by Elon on 2026-12-16: match. Looked at again in the local copy of the real Worker (marking 390 and 1280, board 390): match.
 - Founder handoff: pending.
 - Verified commit: pending.
 - Founder-operated surface check: pending (Phương gets one message with games, opens one box on the marking screen and one kid on the board).
