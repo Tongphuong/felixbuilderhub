@@ -39,7 +39,7 @@ const IDS = TITLES.map((_, i) => 'c1-b01-s0' + (i + 1));
 const catalogue = {
   counts: { stories: 5, books: 1 },
   books: [{ id: 'c1-b01', collection: 1, month: 1, pdf: '/nope.pdf' }],
-  stories: TITLES.map((title, i) => ({ id: IDS[i], bookId: 'c1-b01', number: i + 1, title, pages: [], audio: ['/api/read2lead-library-media/a' + (i + 1) + '.mp3'] })),
+  stories: TITLES.map((title, i) => ({ id: IDS[i], bookId: 'c1-b01', number: i + 1, title, pages: i >= 2 ? [1] : [], audio: ['/api/read2lead-library-media/a' + (i + 1) + '.mp3'] })),
 };
 
 // ---------- a tiny model of the server (spec section 3), only to make the stubbed screens move ----------
@@ -112,7 +112,7 @@ async function stubApi(context, sv) {
       return json(route, play(sv, body));
     }
     if (p === '/api/read2lead-library-complete' && method === 'POST') return json(route, complete(sv, JSON.parse(route.request().postData() || '{}').story_id));
-    if (p === '/api/read2lead-gifts-list') return json(route, { ok: false, error: 'gifts_not_open', message: 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.' }, 403);
+    if (p === '/api/read2lead-gifts-list') return json(route, { ok: false, error: 'gifts_not_open', message: 'Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.' }, 403);
     if (p === '/api/read2lead-boards' || p === '/api/read2lead-leaderboard') return json(route, { ok: true, boards: {} });
     if (p.startsWith('/api/admin/classes') && p.endsWith('/osad-board')) return json(route, boardReply());
     if (p === '/api/admin/classes') return json(route, { ok: true, classes: [{ id: 'c1', name: 'Lớp Sao Mai', students: [] }] });
@@ -230,6 +230,7 @@ try {
     const firstPlain = order.findIndex(o => !o.tag), lastTag = order.map(o => o.tag).lastIndexOf(true);
     assert.ok(lastTag < firstPlain || firstPlain < 0, 'ready stories come first: ' + ids.join(','));
     const rest = order.filter(o => !o.tag).map(o => o.id); assert.deepEqual(rest, [...rest].sort(), 'book order kept inside each group');
+    assert.equal(today, IDS[3], '"Truyện hôm nay" comes from the stories with games (s03 has pages but no games)');
     ok('library list: ready stories first, tagged "Có trò chơi", book order kept');
     await shot(h.page, 'sr-library-list-390');
     await layoutOk(h.page, 'list 390'); noErrors(h, 'list'); await h.context.close();
@@ -347,10 +348,13 @@ try {
   {
     const sv = makeSv({ failPlay: 1 }); const h = await newPage(browser, base, sv);
     await startAndFinish(h, IDS[1], 'pic'); let wv = await winView(h.page);
+    const lay = await h.page.evaluate(() => { const r = document.getElementById('hp-wretry'), b = document.querySelector('.hp-win__btns'); return { before: !!(r.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), sun: r.classList.contains('hp-btn--sun'), nextSun: document.getElementById('hp-wnext').classList.contains('hp-btn--sun'), h: r.getBoundingClientRect().height }; });
+    assert.deepEqual([lay.before, lay.sun, lay.nextSun], [true, true, false], 'failed send: "Thử lại" is the yellow button on top, the way out is plain'); assert.ok(lay.h >= 44);
     assert.ok(wv.retry, '"Thử lại" offered'); assert.match(wv.save, /Sao của con vẫn ở đây/); assert.ok(wv.stars >= 1, 'the stars stay on screen');
     assert.equal(await h.page.$eval('#hp-wretry', b => b.textContent), 'Thử lại'); await shot(h.page, 'sr-win-sendfail-390');
     await h.page.click('#hp-wretry'); await h.page.waitForFunction(() => /Đã lưu/.test(document.getElementById('hp-wsave').textContent));
     wv = await winView(h.page); assert.ok(!wv.retry && wv.stars >= 1); assert.ok(wv.gem, 'diamonds shown after the retry');
+    assert.ok(await h.page.$eval('#hp-wnext', a => a.classList.contains('hp-btn--sun')), 'after a good retry the normal pop-up is back (yellow next)');
     ok('sending fails at the end: stars stay, "Thử lại" works'); await h.context.close();
   }
   {
@@ -363,7 +367,7 @@ try {
   {
     const h = await newPage(browser, base, makeSv());
     await h.page.goto(`${base}/read2lead/gifts?code=${CODE}`); await h.page.waitForSelector('#gifts-closed:not(.hidden)', { timeout: 15000 });
-    assert.equal(await h.page.$eval('#gifts-closed-text', e => e.textContent), 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.');
+    assert.equal(await h.page.$eval('#gifts-closed-text', e => e.textContent), 'Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.');
     assert.match(await h.page.$eval('#gifts-closed-home', a => a.getAttribute('href')), /^\/read2lead\?code=/);
     assert.ok(await h.page.$eval('#gifts-shell', e => e.classList.contains('hidden')), 'no shop shown'); await shot(h.page, 'sr-gifts-closed-390'); await layoutOk(h.page, 'gifts closed 390');
     ok('gifts page for a public child: the sentence and a button home'); noErrors(h, 'gifts'); await h.context.close();
@@ -374,7 +378,13 @@ try {
     const t = await h.page.$eval('#home-entry', e => e.innerText);
     for (const s of ['Mỗi câu chuyện 3 bước:', 'Nghe truyện', 'Con đọc và nghe truyện tiếng Anh.', 'Chơi 3 trò chơi', 'Chọn tranh, đánh Boss, sửa truyện.', 'Nhận kim cương', 'Con chơi lại bao nhiêu lần cũng được.']) assert.ok(t.includes(s), s);
     assert.ok(!/Trả lời Minny|Kể qua tranh|luyện nói/i.test(t), 'no old Minny steps on the public page');
-    await shot(h.page, 'sr-public-390'); await layoutOk(h.page, 'public 390', { ignore: '.ph-gender-opt input, #signup-turnstile *, label.r2l-lab' }); noErrors(h, 'public'); ok('public page: the new steps, the old promises gone'); await h.context.close();
+    const hasKey = await h.page.$('#signup-card') !== null, jumps = await h.page.$$eval('.ph-jump a, a.ph-jump', as => as.map(a => ({ t: a.textContent.trim(), href: a.getAttribute('href'), sun: a.classList.contains('r2l-btn-sun') })));
+    if (hasKey) {
+      assert.deepEqual(jumps, [{ t: 'Tạo mã miễn phí ↓', href: '#signup-card', sun: true }, { t: 'Nhập mã ↓', href: '#home-code', sun: false }], 'sign-up first and yellow, code second and plain');
+      assert.ok(await h.page.$eval('#signup-card', e => !e.closest('[hidden]')));
+    } else assert.deepEqual(jumps, [{ t: 'Nhập mã ↓', href: '#home-code', sun: true }], 'without the key: as today');
+    console.log('   (public hero built ' + (hasKey ? 'WITH' : 'WITHOUT') + ' the sign-up card)');
+    await shot(h.page, 'sr-public-390' + (hasKey ? '-signup' : '')); await layoutOk(h.page, 'public 390', { ignore: '.ph-gender-opt input, #signup-turnstile *, label.r2l-lab' }); noErrors(h, 'public'); ok('public page: the new steps, the old promises gone'); await h.context.close();
   }
   {
     const h = await newPage(browser, base, makeSv());

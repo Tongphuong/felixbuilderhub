@@ -228,13 +228,22 @@ export function showWin(stars: number, hearts: number | null, body: any) {
     a.textContent = next ? 'Trạm tiếp →' : 'Đường truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
   }
   $('hp-wagain').textContent = 'Chơi lại';
+  // Self-reading, sending failed: "Thử lại" is the yellow main button on top and the way out is plain, so the child keeps the result.
+  const failLayout = (fail: boolean) => {
+    if (!X.selfRead) return;
+    const retry = $('hp-wretry'), btns = document.querySelector('.hp-win__btns') as HTMLElement;
+    if (fail) { btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); }
+    else { $('hp-wback').after(retry); retry.className = 'hp-btn hp-btn--dash'; retry.style.marginTop = '12px'; retry.style.marginBottom = ''; $('hp-wnext').classList.add('hp-btn--sun'); }
+  };
+  failLayout(false);
   confetti();
   $('hp-win').hidden = false; $('hp-wtitle').focus({ preventScroll: true });
   const send = async () => {
     $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
     const resp = await X.postPlay(body);
     const v = S.winView({ game: X.game, stars, hearts, resp, weekOpen: X.story.open !== false });
-    if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; return; }
+    if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; failLayout(true); return; }
+    failLayout(false);
     $('hp-wsave').textContent = 'Đã lưu điểm.';
     $('hp-wgem').hidden = !v.gemBox;
     if (v.gemBox) { $('hp-wgem-n').textContent = '+' + v.awarded; $('hp-wgem-t').textContent = `Con nhận ${v.awarded} kim cương!`; }

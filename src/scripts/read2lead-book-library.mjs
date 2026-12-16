@@ -141,7 +141,10 @@ async function fetchAssignedTitle(){
 }
 function todayStory(){
  const assigned=assignedTitle&&catalogue.stories.find(s=>s.pages.length&&s.title.trim().toLowerCase()===assignedTitle);if(assigned)return assigned;
- const readable=catalogue.stories.filter(s=>s.pages.length),pool=readable.filter(s=>s.audio.length).length?readable.filter(s=>s.audio.length):readable;
+ const pick=list=>{const readable=list.filter(s=>s.pages.length);return readable.filter(s=>s.audio.length).length?readable.filter(s=>s.audio.length):readable;};
+ /* R2L-SELF-READ: when the ready list is available, today's story comes from stories that have games (an assigned story still wins above); otherwise exactly as before */
+ let pool=selfOk&&selfReady.size?pick(catalogue.stories.filter(s=>selfReady.has(s.id))):[];
+ if(!pool.length)pool=pick(catalogue.stories);
  if(!pool.length)return null;const now=new Date(),day=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5);return pool[day%pool.length];
 }
 function storyTags(s){const box=el('div','tags');box.append(el('span',s.audio.length?'tag':'tag tag-white',s.audio.length?'Có bài nghe':'Chưa có bài nghe'));if(!s.pages.length)box.append(el('span','tag tag-white','Chưa có trang truyện'));if(selfOk&&selfReady.has(s.id))box.append(el('span','tag tag-game','Có trò chơi'));return box;}

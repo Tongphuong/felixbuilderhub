@@ -88,3 +88,33 @@ test('board: "Tự đọc: n truyện", a missing or damaged count reads 0', () 
   for (const v of [undefined, null, 'x', -3, NaN]) assert.equal(selfReadText(v), 'Tự đọc: 0 truyện');
   assert.match(board, /selfReadText\(r\.self_read\)/);
 });
+
+test('round 2: a failed send makes "Thử lại" the yellow main button above the plain way out; homework mode never runs it', () => {
+  assert.match(games, /const failLayout = \(fail: boolean\) => \{\s*if \(!X\.selfRead\) return;/);
+  assert.match(games, /btns\.before\(retry\); retry\.className = 'hp-btn hp-btn--sun hp-btn--xl'/);
+  assert.match(games, /\$\('hp-wnext'\)\.classList\.remove\('hp-btn--sun'\)/);
+  assert.match(games, /failLayout\(true\); return; \}\s*failLayout\(false\);/, 'a good retry restores the normal pop-up');
+});
+
+test('round 2: "Truyện hôm nay" prefers stories with games when the ready list is there; an assigned story still wins', () => {
+  assert.match(lib, /selfOk&&selfReady\.size\?pick\(catalogue\.stories\.filter\(s=>selfReady\.has\(s\.id\)\)\):\[\]/);
+  assert.match(lib, /if\(!pool\.length\)pool=pick\(catalogue\.stories\)/);
+  assert.ok(lib.indexOf('const assigned=assignedTitle') < lib.indexOf('let pool=selfOk'), 'assigned story is checked first');
+});
+
+test('round 2: public hero has sign-up first only when the card is rendered; the form itself is untouched', () => {
+  assert.match(home, /TURNSTILE_SITE_KEY\s*\? <div class="ph-jump ph-jumps" data-design="parents\.jump">/);
+  assert.match(home, /r2l-btn-sun r2l-btn-w" href="#signup-card">Tạo mã miễn phí/);
+  assert.match(home, /<a class="r2l-btn r2l-btn-w" href="#home-code">Nhập mã/);
+  assert.match(home, /: <a class="r2l-btn r2l-btn-sun r2l-btn-w ph-jump" href="#home-code" data-design="parents\.jump">Nhập mã/, 'without the key: as today');
+  assert.equal((home.match(/data-design="parents\.jump"/g) || []).length, 2, 'one per branch, one rendered');
+});
+
+test('round 2: page meta, gifts spacing and the 403 wording', () => {
+  assert.match(read('src/pages/read2lead.astro'), /description="Read2Lead: nghe truyện tiếng Anh One Story a Day, chơi 3 trò chơi và nhận kim cương\. Miễn phí cho mọi bạn nhỏ\."/);
+  assert.match(gifts, /id="gifts-closed-text" class="r2l-b-l" style="margin:0 0 20px"/);
+  for (const f of ['read2lead-gifts-list', 'read2lead-gifts-redeem', 'read2lead-gift-goal']) {
+    const src = read(`functions/api/${f}.js`);
+    assert.ok(src.includes('Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.'), f); assert.doesNotMatch(src, /Quà thật chỉ/, f);
+  }
+});

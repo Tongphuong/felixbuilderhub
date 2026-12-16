@@ -27,7 +27,12 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
           <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">2</span><span class="ph-step-text"><b>Chơi 3 trò chơi</b><span>Chọn tranh, đánh Boss, sửa truyện.</span></span></li>
           <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">3</span><span class="ph-step-text"><b>Nhận kim cương</b><span>Con chơi lại bao nhiêu lần cũng được.</span></span></li>
         </ol>
-        <a class="r2l-btn r2l-btn-sun r2l-btn-w ph-jump" href="#home-code" data-design="parents.jump">Nhập mã <span aria-hidden="true">↓</span></a>
+        {TURNSTILE_SITE_KEY
+          ? <div class="ph-jump ph-jumps" data-design="parents.jump">
+              <a class="r2l-btn r2l-btn-sun r2l-btn-w" href="#signup-card">Tạo mã miễn phí <span aria-hidden="true">↓</span></a>
+              <a class="r2l-btn r2l-btn-w" href="#home-code">Nhập mã <span aria-hidden="true">↓</span></a>
+            </div>
+          : <a class="r2l-btn r2l-btn-sun r2l-btn-w ph-jump" href="#home-code" data-design="parents.jump">Nhập mã <span aria-hidden="true">↓</span></a>}
       </div>
       <div class="ph-side">
         <div class="ph-minny" data-design="parents.minny"><img src="/assets/minny/vector/minny-face.svg" alt="Minny, robot đỏ" width="96" height="96" /></div>
@@ -299,6 +304,8 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
   <noscript><p>Con bật JavaScript trong trình duyệt để mở truyện, hoặc nhờ ba mẹ giúp nhé.</p></noscript>
 </main>
 <style>
+  .ph .ph-jump.ph-jumps { display: flex; flex-direction: column; gap: 12px; }
+  @media (min-width: 1024px) { .ph .ph-jump.ph-jumps { display: none; } }
   .hwc { position: fixed; inset: 0; z-index: 90; background: #1B3358; overflow-y: auto; color: #FFF8E7; }
   .hwc[hidden] { display: none; }
   .hwc__confetti { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(100%, 480px); height: 844px; max-height: 100%; pointer-events: none; }

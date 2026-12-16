@@ -7,7 +7,7 @@ import { buildGiftView } from './_gifts-v2.js';
 const GIFTS_NOT_OPEN = {
   ok: false,
   error: 'gifts_not_open',
-  message: 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.',
+  message: 'Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.',
 };
 
 export async function onRequestPost(context) {

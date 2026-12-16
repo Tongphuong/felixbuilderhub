@@ -307,6 +307,19 @@ test('A3 listen: a first listen over the limit is recorded, pays 0, says so, and
   assert.equal((await loadProgressState(env, KID, await kv.get(KID, { type: 'json' }))).completed_packs, 0);
 });
 
+test('A3 listen: 200 already paid today, then a replay of an old story over 20 seconds later pays 0 and says daily_limit_reached', async () => {
+  const { env, kv } = world();
+  const start = await diamondsOf(env);
+  assert.equal((await listen(env, ID)).body.diamonds_awarded, 10);
+  await seedPaid(kv, 200);
+  const replay = await listen(env, ID, dayStart + 60 * 1000);
+  assert.equal(replay.body.already_completed, true);
+  assert.equal(replay.body.diamonds_awarded, 0, 'a replay never pays past the limit');
+  assert.equal(replay.body.daily_limit_reached, true);
+  assert.equal(replay.body.diamonds, start + 10, 'the balance did not move');
+  assert.deepEqual(replay.body.day, { paid: 200, cap: 200 });
+});
+
 test('A3 listen: library-complete still has a small dependency set (no R2, no media streamer)', () => {
   const src = readFileSync(new URL('../functions/api/read2lead-library-complete.js', import.meta.url), 'utf8');
   const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
@@ -369,7 +382,7 @@ test('A6 gifts: a self-serve code is refused on list, redeem and goal with nothi
     const res = await handler({ request: req({ json: async () => body }), env });
     assert.equal(res.status, 403);
     const out = await res.json();
-    assert.equal(out.error, 'gifts_not_open'); assert.equal(out.message, 'Quà thật chỉ dành cho học sinh lớp thầy Felix nhé.');
+    assert.equal(out.error, 'gifts_not_open'); assert.equal(out.message, 'Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.');
   }
   assert.equal(JSON.stringify([...kv.values]), before);
 });

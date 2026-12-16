@@ -30,9 +30,11 @@ test('parents: every marker of the contract is present once, in contract order',
   const at = order.map(id => page.indexOf(`data-design="${id}"`));
   assert.ok(at.every(i => i >= 0), 'all markers: ' + at.join(','));
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'DOM order');
-  for (const id of ['parents.minny', 'parents.jump', 'parents.primary', 'parents.turnstile']) {
+  for (const id of ['parents.minny', 'parents.primary', 'parents.turnstile']) {
     assert.equal(page.split(`data-design="${id}"`).length - 1, 1, id);
   }
+  // R2L-SELF-READ: the hero jump has two variants (sign-up card rendered or not); exactly one is output
+  assert.equal(page.split('data-design="parents.jump"').length - 1, 2, 'parents.jump: one per variant');
   // exactly two layout columns are marked: the code card and the sign-up card
   assert.equal(page.split('data-design-col').length - 1, 2);
 });
@@ -41,7 +43,9 @@ test('parents: the 390 sun "Nhập mã ↓" is an in-page anchor to #home-code; 
   assert.match(entry, /<a class="[^"]*r2l-btn-sun[^"]*ph-jump"[^>]*href="#home-code"[^>]*data-design="parents\.jump">Nhập mã/);
   assert.match(entry, /<button id="home-entry-submit" class="r2l-btn r2l-btn-sun r2l-btn-w" type="submit" data-design="parents\.primary">Mở góc đọc sách/);
   assert.match(home, /<a id="ph-header-code" class="ph-header-code" href="#home-code">Nhập mã<\/a>/);
-  assert.equal(entry.split('r2l-btn-sun').length - 1, 2, 'only the jump anchor and the code button are sun');
+  // R2L-SELF-READ: with the sign-up card the yellow hero button is "Tạo mã miễn phí ↓" and "Nhập mã ↓" is plain
+  assert.match(entry, /r2l-btn-sun r2l-btn-w" href="#signup-card">Tạo mã miễn phí/);
+  assert.equal(entry.split('r2l-btn-sun').length - 1, 3, 'one yellow jump per variant, and the code button');
   assert.doesNotMatch(entry, /signup-submit" class="[^"]*sun/);
 });
 
