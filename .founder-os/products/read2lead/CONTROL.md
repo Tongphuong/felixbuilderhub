@@ -24,13 +24,43 @@
 
 ## Current task
 
+- Task ID: R2L-GAME-RESULTS (the teacher sees how each kid did in the games: Telegram message, marking screen, homework board)
+- Status: active
+- Status notes:
+  - 2026-12-16: Phương answered "Ok" to the message that said the game-results pictures were waiting for his OK. Elon took it as the go-ahead to BUILD and told him so. The release needs his own "Deploy to production".
+- Owner: Elon (spec, pictures, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_GAME_RESULTS.md`; pictures `_ops/outbox/osad-game-results/shots/g1..g5.png`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-game-results`, branch claude-bg/mark-game-results.
+  - Steve: worktree `.claude/worktrees/steve-game-results`, branch claude-bg/steve-game-results.
+  - Two packets in parallel: disjoint files, the answer shape is fixed in spec 2.1 and 2.2. Integration order: Mark, then Steve.
+- Starting commit: local main at dispatch (this CONTROL commit); live Pages = c219e6a, live Worker = 1a1bd914.
+- Files owned: spec §4.
+- Acceptance criteria: R1–R9 (spec §5).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy, real Telegram call or R2 write by workers. Stop and ask if a protected file, a 💎 rule or what a kid sees would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime USD 0 (a few more reads per video).
+- Reuse survey:
+  - Telegram Bot API message entities: adopted (already used by the alert).
+  - Google Classroom / ClassDojo reports: rejected. They can't read our game results, and parents and kids would need another account.
+  - Chart libraries (Chart.js): rejected. Four rows of stars need no chart.
+- Tradeoff watch:
+  - SIGNAL: the message is too long to read. QUERY: Phương's reply after the first 10 messages. THRESHOLD: one complaint → one line per story.
+- Runtime bindings/secrets: no new one. TELEGRAM keys on Pages Production, R2L_MEDIA and READ2LEAD_CODES as before.
+- State inventory: {not played / locked / 0–3 stars} × {Wake on / off} × {1 / 2 stories} × {game ready / not} × {video todo / submitted / marked / replaced / owed} × {results ok / slow / failing / older Worker / damaged row or pack} × 360, 390, 768, 1280.
+- Operational reality: released together with step C or after it, Pages first, then the Worker, same commit. Seen by Phương only.
+- Design self-verification: pending.
+- Founder handoff: pending.
+- Verified commit: pending.
+- Founder-operated surface check: pending (Phương gets one message with games, opens one box on the marking screen and one kid on the board).
+
+## Task in review — R2L-OSAD-SAY-SOLO (step C)
+
 - Task ID: R2L-OSAD-SAY-SOLO (step C of the 2026-12-15 homework upgrade: C1 the machine scores the speaking in Wake the Story, C2 a Live class with 1 kid against a monster)
 - Status: active
 - Status notes:
   - 2026-12-15: Phương approved the 12 pictures (step B): "all the screens are right, go ahead with step C". That is the go-ahead to build, not to release: the release needs his own "Deploy to production".
   - Step A (R2L-HW-ALERT, below) was released on its own on 2026-12-15; live Pages = c219e6a, live Worker = 1a1bd914.
-  - 2026-12-15 evening: C1 server approved at ecde17f (not merged yet); C1 screens being built; C2 in its fix round after Buffet's review of 2bc0788.
-  - New request, 2026-12-15: "i want to see how the kids do in the games as well, not just the video". His OK covers drawing it: a games line in the Telegram message, a games box on the marking screen, the same box from the kid's name on the board. Its own task block comes after his OK on the pictures.
+  - 2026-12-16: on LOCAL main, not pushed: C1 server (Buffet approved ecde17f, merge 0701594) and C2 1-player Live (Buffet approved 04aee33, merge 1bf0363). C1 screens at dde8dc6, in Buffet's review.
   - One reading of the plan, kept from today's game: a blocked or missing microphone lets the kid move on, but a picture without a voice pays no 💎 until it is said. Only a failure of our scoring or of the internet counts as spoken.
 - Owner: Elon (specs, pictures, integration, release). Builders: Mark (C1 server), Steve (C1 screens), Steve (C2 Live). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_OSAD_SAY_SCORE.md` (C1), `_ops/specs/SPEC_R2L_OSAD_LIVE_SOLO.md` (C2); plan sections 2 and 3; pictures `_ops/outbox/osad-upgrade/shots/k1..k7.png`, `l1..l5.png`.
