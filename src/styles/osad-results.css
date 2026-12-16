@@ -1,0 +1,27 @@
+/* R2L-GAME-RESULTS: the "Kết quả game" story box (marking screen + board dialog). Built to the approved pictures g2-g5. */
+.gr{margin-top:14px;border:3px solid #17324D;border-radius:18px;background:#F3FAFF;padding:10px 12px;color:#17324D;font-family:'Nunito',sans-serif;min-width:0}
+.gr *{box-sizing:border-box}
+.gr-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font:800 20px/1.1 'Baloo 2',sans-serif}
+.gr-t{margin:0;font:inherit;min-width:0;overflow-wrap:anywhere}
+.gr-ear{font:900 14px 'Nunito',sans-serif;color:#3D5268}.gr-ear.low{color:#B3122E}
+.gr-list{list-style:none;margin:6px 0 0;padding:0}
+.gr-row{display:flex;align-items:center;gap:8px;min-height:38px;border-top:2px solid #DCE9F2;font-weight:800;font-size:16px}
+.gr-row:first-child{border-top:0}
+.gr-ic{width:24px;text-align:center;flex:none}.gr-n{flex:1;min-width:0}
+.gr-stars{display:inline-flex;gap:1px;flex:none}.gr-p{width:46px;text-align:right;font-weight:900;font-size:14px;color:#3D5268;white-space:nowrap;flex:none}
+.gr-no,.gr-lock,.gr-wait,.gr-pill{font-weight:900;font-size:14px;border-radius:999px;padding:4px 10px;white-space:nowrap;flex:none}
+.gr-no{background:#FFE3E8;color:#B3122E}.gr-lock{border:2px dashed #9AA8B6;color:#3D5268;padding:2px 10px}
+.gr-wait{background:#FFE7A8;color:#17324D;border:2px solid #17324D;padding:2px 10px}.gr-pill{background:#237A41;color:#fff}
+.gr-extra{margin:4px 0 0;font-weight:800;font-size:14px;color:#3D5268}
+.gr-none{margin:6px 0 0;padding-top:8px;border-top:2px solid #DCE9F2;font-weight:900;font-size:15px;color:#237A41}
+.gr-info{color:#3D5268;border-top:0}
+.gr-state{margin:8px 0 0;font-weight:800;font-size:15px;color:#3D5268}
+.gr-retry{margin-top:6px;min-height:44px;padding:0 16px;border:3px solid #17324D;border-radius:14px;background:#fff;font:900 15px 'Nunito',sans-serif;color:#17324D;cursor:pointer}
+.gr-retry:focus-visible,.gr-miss summary:focus-visible{outline:3px solid #FFC83D;outline-offset:2px}
+.gr-miss{margin-top:4px;border-top:2px solid #DCE9F2}
+.gr-miss summary{min-height:44px;display:flex;align-items:center;gap:6px;font-weight:900;font-size:15px;color:#B3122E;cursor:pointer;list-style:none}
+.gr-miss summary::-webkit-details-marker{display:none}
+.gr-miss summary::after{content:'▾';font-size:18px}.gr-miss[open] summary::after{content:'▴'}
+.gr-q{padding:6px 0 8px;border-top:2px dashed #C9D3DE;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.gr-q b{display:block;font-weight:900}.gr-q span{font-weight:800;font-size:14px;color:#3D5268}.gr-q i{font-style:normal}
+.kv-v{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;padding-top:8px;border-top:2px solid #DCE9F2;font-weight:900;font-size:15px}

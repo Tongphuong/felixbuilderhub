@@ -7,11 +7,12 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as V from '../src/lib/osad-board-view.mjs';
 import * as SL from '../src/lib/student-link.mjs';
+import * as RV from '../src/lib/osad-results-view.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const code = ts.transpileModule(read('src/scripts/osad-board.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const mod = { exports: {} };
-vm.runInNewContext(code, { exports: mod.exports, module: mod, require: (p) => (/student-link/.test(p) ? SL : V), String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, Date, Map, encodeURIComponent });
+vm.runInNewContext(code, { exports: mod.exports, module: mod, require: (p) => (/student-link/.test(p) ? SL : /osad-results-view/.test(p) ? RV : V), String, Number, JSON, Promise, Set, Math, Array, Object, RegExp, Date, Map, encodeURIComponent });
 const { createBoard } = mod.exports;
 
 // ---------- pure helpers ----------
@@ -379,4 +380,136 @@ test('class link: kid A pending, week change, kid B tap is ignored and shows not
   assert.equal(b.st.link, null, 'the ignored tap changed nothing');
   assert.deepEqual(calls, ['A']);
   a(); await pa;
+});
+
+// ---------- R2L-GAME-RESULTS: the name opens the kid's results dialog ----------
+const resultsReply = (name, over = {}) => ({ ok: true, student_name: name, week_start: '2026-12-14', due_date: '2026-12-20', stories: [{
+  task_id: 't1', story_key: 'L1_Jan_02', title: 'Blue Boat', game_ready: true,
+  stations: [{ id: 'pic', title: 'Which picture?', best: 3, plays: 1, state: 'passed' }, { id: 'boss', title: 'Boss Battle', best: 0, plays: 0, state: 'open' }, { id: 'fix_mem', title: 'Fix the Story', best: 0, plays: 0, state: 'locked' }, { id: 'say', title: 'Say it like the book', best: 0, plays: 0, state: 'locked' }],
+  bonus: [], listens: 2, missed: [{ item: 'q', text: 'What floats?', answer: 'a boat' }], video: { status: 'submitted' } }], ...over });
+function withResults(handler) {
+  const s = stub(); const calls = [];
+  const fetch = async (url, init) => { if (/\/osad-results/.test(url)) { calls.push(url); return handler(url); } return s.fetch(url, init); };
+  return { fetch, calls };
+}
+
+test('board: the kid name is a 44px button that opens the dialog; the link button is unchanged', async () => {
+  const r = withResults(() => json(resultsReply('Na')));
+  const b = createBoard({ fetch: r.fetch, classId: 'c1', now: NOW, copyLink: async () => ({ copied: true, link: '' }) });
+  await b.init();
+  const h = b.render();
+  assert.match(h, /<button type="button" class="kid" data-act="kid" data-i="0" aria-haspopup="dialog">Na<\/button>/);
+  assert.match(h, /data-act="link" data-i="0"/);
+  assert.match(read('src/styles/osad-board.css'), /\.kid\{[^}]*min-height:44px[^}]*underline/);
+  assert.match(read('src/styles/osad-board.css'), /\.kv-x\{width:52px;height:52px/);
+  assert.ok(!/class="kv"/.test(h), 'closed: no dialog');
+});
+
+test('board: tap opens the dialog at once (loading), then shows the story box with the video row', async () => {
+  let release; const gate = new Promise((res) => { release = res; });
+  const r = withResults(async () => { await gate; return json(resultsReply('Na')); });
+  const b = createBoard({ fetch: r.fetch, classId: 'c1', now: NOW });
+  await b.init();
+  const p = b.openKid(0);
+  let h = b.render();
+  assert.match(h, /class="kv" data-act="kidbg"/); assert.match(h, /role="dialog" aria-modal="true" aria-label="Kết quả game của Na"/);
+  assert.match(h, /Đang tải…/); assert.match(h, /Tuần 14\/12 – 20\/12/); assert.match(h, /data-act="kidclose" aria-label="Đóng"/);
+  release(); await p;
+  h = b.render();
+  assert.match(h, /lang="en">Blue Boat/); assert.match(h, /3 trên 3 sao/); assert.match(h, /Chưa chơi/); assert.match(h, /Chưa mở/);
+  assert.match(h, /Câu con từng sai \(1\)/); assert.match(h, /🎬 Video/); assert.match(h, /Chờ chấm/);
+  assert.match(r.calls[0], /\/api\/admin\/classes\/c1\/osad-results\?code=A&week=2026-12-14$/);
+  assert.doesNotMatch(h, /osad-results/); assert.doesNotMatch(h, /code=A/);
+  b.closeKid();
+  assert.ok(!/class="kv"/.test(b.render()));
+  assert.equal(b.st.kid.pending, 'back', 'focus goes back to the name');
+});
+
+test('board: failure, 404, unreadable and an odd answer give a Vietnamese line + Thử lại (never English)', async () => {
+  for (const reply of [() => json({ ok: false, error: 'boom' }, 500), () => json({ ok: false, error_vi: 'x' }, 404), () => json({ ok: true, unreadable: true, stories: [] }), () => json({ ok: true, stories: [{ stations: 5 }, null] }), () => { throw new Error('offline'); }, () => ({ ok: true, status: 200, json: async () => { throw new Error('not json'); } })]) {
+    const b = createBoard({ fetch: withResults(reply).fetch, classId: 'c1', now: NOW });
+    await b.init(); await b.openKid(1);
+    const h = b.render();
+    assert.match(h, /Chưa đọc được kết quả của bạn này\./); assert.match(h, /data-act="kidretry"/);
+    assert.doesNotMatch(h, /boom|offline|undefined|NaN|object Object|not json/);
+  }
+});
+
+test('board: a late answer for a closed dialog or an older tap is dropped (red proof target: kidSeq)', async () => {
+  const gates = {};
+  const r = withResults((url) => { const code = /code=(\w+)/.exec(url)[1]; return new Promise((res) => { gates[code] = () => res(json(resultsReply(code === 'A' ? 'Na' : 'Bo', { stories: [{ task_id: 't1', title: code === 'A' ? 'Story of Na' : 'Story of Bo', stations: [], listens: 0, missed: [] }] }))); }); });
+  const b = createBoard({ fetch: r.fetch, classId: 'c1', now: NOW });
+  await b.init();
+  const pa = b.openKid(0); b.closeKid();
+  const pb = b.openKid(1);
+  gates.B(); await pb;
+  gates.A(); await pa;
+  const h = b.render();
+  assert.match(h, /Story of Bo/); assert.doesNotMatch(h, /Story of Na/);
+  assert.equal(b.st.kid.name, 'Bo');
+  // closed dialog + late answer: stays closed
+  const p2 = b.openKid(0); b.closeKid(); gates.A(); await p2;
+  assert.ok(!/class="kv"/.test(b.render()));
+});
+
+test('board: hostile kid name and story title are text inside the dialog', async () => {
+  const board = boardReply({ rows: [{ code: 'A', student_name: HOSTILE, stories: {}, listens: 1, owed: [] }] });
+  const s = stub({ board });
+  const fetch = async (url, init) => (/\/osad-results/.test(url) ? json(resultsReply(HOSTILE, { stories: [{ task_id: 't1', title: HOSTILE, stations: [{ id: 'pic', title: HOSTILE, best: 1, plays: 1, state: 'tried' }], missed: [{ text: HOSTILE, answer: HOSTILE }] }] })) : s.fetch(url, init));
+  const b = createBoard({ fetch, classId: 'c1', now: NOW });
+  await b.init(); await b.openKid(0);
+  const h = b.render();
+  const dialog = h.slice(h.indexOf('class="kv"'));
+  assert.ok(!/<img/i.test(dialog), 'no raw <img in the dialog');
+  assert.ok(dialog.includes('aria-label="Kết quả game của &lt;img src=x onerror=alert(1)&gt;"'), 'the name inside the attribute is escaped');
+  assert.ok(dialog.includes('<h2 class="d">&lt;img src=x onerror=alert(1)&gt;</h2>'));
+  assert.ok(dialog.includes('&lt;img src=x onerror=alert(1)&gt;</b>'));   // missed question text
+});
+
+test('board: wiring keeps focus, Escape, outside tap and the page lock', () => {
+  const src = read('src/scripts/osad-board.ts');
+  assert.match(src, /if \(a === 'kidbg'\) \{ if \(e\.target === t\)/);
+  assert.match(src, /e\.key === 'Escape'\) \{ app\.closeKid\(\)/);
+  assert.match(src, /document\.body\.style\.overflow = k\.open \? 'hidden' : ''/);
+  assert.match(src, /\[data-act="kid"\]\[data-i="\$\{k\.i\}"\]/);
+  assert.match(read('src/styles/osad-board.css'), /@media \(max-width:699px\)\{[^@]*\.kv\{padding:0;align-items:flex-end/);
+  assert.match(read('src/styles/osad-board.css'), /^@import '\.\/osad-results\.css';/m);
+});
+
+test('board: a call that hangs gets the failure line + Thử lại after the injected 20 s; close clears the timer; a late answer after the timeout is ignored', async () => {
+  const timers = []; const cleared = []; let changes = 0;
+  const setTimer = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  const clearTimer = (t) => cleared.push(t);
+  let release;
+  const r = withResults(() => new Promise((res) => { release = () => res(json(resultsReply('Na'))); }));
+  const b = createBoard({ fetch: r.fetch, classId: 'c1', now: NOW, setTimer, clearTimer, onChange: () => { changes++; } });
+  await b.init();
+  const p = b.openKid(0);
+  assert.equal(timers.length, 1); assert.equal(timers[0].ms, 20000);
+  assert.match(b.render(), /Đang tải…/);
+  timers[0].fn();
+  assert.equal(changes, 1);
+  let h = b.render();
+  assert.match(h, /Chưa đọc được kết quả của bạn này\./); assert.match(h, /data-act="kidretry"/);
+  release(); await p;
+  assert.match(b.render(), /Chưa đọc được kết quả của bạn này\./, 'the late answer did not flip the line');
+  // retry starts a fresh timer; a good answer clears it
+  const p2 = b.retryKid();
+  assert.equal(timers.length, 2);
+  release(); await p2;
+  assert.match(b.render(), /Blue Boat/);
+  assert.ok(cleared.includes(2), 'the timer is cleared when the answer comes');
+  // close clears the timer, and a timer that still fires after close does nothing
+  const p3 = b.openKid(1); b.closeKid();
+  assert.ok(cleared.includes(3), 'close clears the timer');
+  const before = changes; timers[2].fn(); assert.equal(changes, before);
+  release(); await p3;
+  assert.ok(!/class="kv"/.test(b.render()));
+});
+
+test('board: without an injected timer nothing changes (tests and old callers)', async () => {
+  const b = createBoard({ fetch: withResults(() => json(resultsReply('Na'))).fetch, classId: 'c1', now: NOW });
+  await b.init(); await b.openKid(0);
+  assert.match(b.render(), /Blue Boat/);
+  assert.match(read('src/scripts/osad-board.ts'), /setTimer: \(fn, ms\) => setTimeout\(fn, ms\), clearTimer: \(t\) => clearTimeout\(t\), onChange: \(\) => draw\(\)/);
 });

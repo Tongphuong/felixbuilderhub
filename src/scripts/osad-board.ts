@@ -4,8 +4,9 @@
 import {
   boardTitle, weekPickerOptions, assignWeekChoices, weekLongLabel, weekEnd, vnDate, mondayOf, weekInRange, stationDots, videoCell, listensClass,
   levelOf, slotCount, levelPill, saveLabel, gameStatus, owedBoxLines, OWED_BOX_TAIL, missedRows, missedStories, summaryTiles, markLabel,
-  boardState, EMPTY_WEEK_VI, LEGEND, LISTEN_LEGEND, errorVi, keptMessage, MAX_SLOTS,
+  boardState, EMPTY_WEEK_VI, LEGEND, LISTEN_LEGEND, errorVi, keptMessage, MAX_SLOTS, weekRange,
 } from '../lib/osad-board-view.mjs';
+import { storyBoxHtml, classifyAnswer, T as RESULTS_T } from '../lib/osad-results-view.mjs';
 import { copyStudentLink, LINK_TEXT } from '../lib/student-link.mjs';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -13,12 +14,13 @@ const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp
 const GENERIC_ERR = 'Chưa làm được, thầy bấm lại giúp em nhé.';
 const LOST_ERR = 'Mất kết nối, thầy thử lại nhé.';
 
-export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> | null }) {
+export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> | null; setTimer?: (fn: () => void, ms: number) => any; clearTimer?: (t: any) => void; onChange?: () => void; resultsTimeoutMs?: number }) {
   const api = `/api/admin/classes/${encodeURIComponent(deps.classId)}`;
   const today = () => vnDate(deps.now ? deps.now() : new Date());
   const st: any = {
     className: '', loadState: 'loading', board: null, week: '', error: '',
     link: null as any,
+    kid: { open: false, i: -1, name: '', week: '', due: '', state: 'idle', stories: [] as any[], pending: '' },   // the "Kết quả game" dialog of one kid
     m: { open: false, loadState: 'idle', week: '', slots: [{ key: '', mode: 'retell' }, { key: '', mode: 'retell' }], catalogue: [], games: [], saving: false, error: '', notice: '' },
   };
 
@@ -127,7 +129,59 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
   }
   const hideLink = () => { st.link = null; };
 
+  // ---------- a kid's game results (dialog) ----------
+  // Opens at once ("Đang tải…"); the answer of an older tap, or one that lands after the dialog was closed, is dropped (kidSeq).
+  let kidSeq = 0;
+  async function openKid(i: number) {
+    const row = st.board && st.board.rows && st.board.rows[i];
+    if (!row) return;
+    const mine = ++kidSeq;
+    const week = st.board.week_start;
+    st.kid = { open: true, i, name: row.student_name || '', week, due: st.board.due_date || '', state: 'loading', stories: [], pending: 'in' };
+    const k = st.kid;
+    // a call that hangs ends in the failure line + "Thử lại" after the same 20 s as the marking box (timer injected, so tests can drive it)
+    clearKidTimer();
+    if (deps.setTimer) kidTimer = deps.setTimer(() => {
+      kidTimer = null;
+      if (kidSeq !== mine || st.kid !== k || k.state !== 'loading') return;
+      k.state = 'error';
+      if (deps.onChange) deps.onChange();
+    }, deps.resultsTimeoutMs || 20000);
+    try {
+      const { r, d } = await getJson(`${api}/osad-results?code=${encodeURIComponent(row.code)}&week=${encodeURIComponent(week)}`);
+      if (kidSeq !== mine || st.kid !== k || k.state !== 'loading') return;   // closed, replaced by a newer tap, or already timed out
+      clearKidTimer();
+      const c: any = classifyAnswer(!!r.ok, d);
+      if (c.status === 'ok') { k.state = 'ok'; k.stories = c.stories; } else k.state = 'error';
+    } catch { if (kidSeq === mine && st.kid === k && k.state === 'loading') { clearKidTimer(); k.state = 'error'; } }
+  }
+  let kidTimer: any = null;
+  function clearKidTimer() { if (kidTimer !== null && deps.clearTimer) deps.clearTimer(kidTimer); kidTimer = null; }
+  function closeKid() {
+    if (!st.kid.open) return;
+    clearKidTimer();
+    kidSeq++;
+    st.kid.open = false; st.kid.pending = 'back';
+  }
+  const retryKid = () => openKid(st.kid.i);
+
   // ---------- rendering ----------
+  function kidHtml() {
+    const k = st.kid;
+    if (!k.open) return '';
+    let body: string;
+    if (k.state === 'loading') body = `<p class="status" role="status">${RESULTS_T.boardLoading}</p>`;
+    else if (k.state === 'error') body = `<div class="note-err" role="alert">${RESULTS_T.boardFailed} <button type="button" class="btn btn-sm" data-act="kidretry">${RESULTS_T.retry}</button></div>`;
+    else {
+      let boxes = '';
+      try { boxes = k.stories.map((s: any) => storyBoxHtml(s, { heading: 'story', open: true, video: true })).join(''); } catch { boxes = ''; }
+      body = boxes ? `<div class="kv-g" data-n="${k.stories.length}">${boxes}</div>`
+        : `<div class="note-err" role="alert">${RESULTS_T.boardFailed} <button type="button" class="btn btn-sm" data-act="kidretry">${RESULTS_T.retry}</button></div>`;
+    }
+    const range = weekRange(k.week, k.due);
+    return `<div class="kv" data-act="kidbg"><div class="kv-c" role="dialog" aria-modal="true" aria-label="${esc('Kết quả game của ' + k.name)}" tabindex="-1">
+      <div class="kv-h"><div><h2 class="d">${esc(k.name)}</h2>${range ? `<p class="kv-s">Tuần ${esc(range)}</p>` : ''}</div><button type="button" class="kv-x" data-act="kidclose" aria-label="Đóng">✕</button></div>${body}</div></div>`;
+  }
   function linkHtml(i: number) {
     const l = st.link && st.link.i === i ? st.link : null;
     const msg = !l ? '' : l.state === 'busy' ? LINK_TEXT.busy() : l.state === 'done' ? LINK_TEXT.done(l.name) : l.state === 'error' ? LINK_TEXT.error(l.name) : LINK_TEXT.manual(l.name);
@@ -151,7 +205,7 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
         return `<td class="gs${i ? ' sep' : ''}">${dots(c)}</td><td>${videoHtml(c.video)}</td>`;
       }).join('');
       const owed = (r.owed || []).map((o: any) => `<span class="pill pill-red" lang="en">${esc(o.title || o.story_key)}</span>`).join(' ');
-      return `<tr><td class="nm">${esc(r.student_name)}${linkHtml(ri)}</td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
+      return `<tr><td class="nm"><button type="button" class="kid" data-act="kid" data-i="${ri}" aria-haspopup="dialog">${esc(r.student_name || 'Bạn')}</button>${linkHtml(ri)}</td>${cells}<td class="sep listen ${listensClass(r.listens)}">${esc(r.listens)}</td><td>${owed}</td></tr>`;
     }).join('');
     const legend = LEGEND.map((l) => `<span><span class="dt ${l.cls}"></span> ${esc(l.text)}</span>`).join('') + `<span>${esc(LISTEN_LEGEND)}</span>`;
     return `<div class="card card-w tablecard"><div class="scrollx"><table><tr><th></th>${head1}<th class="sep"></th><th></th></tr>
@@ -215,10 +269,10 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
     return `<div class="ob"><div class="bar"><div><a class="back" href="/admin/classes">← ${esc(st.className ? 'Lớp ' + st.className.replace(/^Lớp\s+/i, '') : 'Lớp')}${level ? ' · Level ' + level : ''}</a>
       <h1 class="d title">${esc(b ? boardTitle(b.week_start, b.due_date) : 'Bài về nhà tuần')}</h1></div>
       <div class="barside">${picker}<button class="btn btn-sm" data-act="assign">📚 Giao bài tuần</button><a class="btn btn-sm btn-sun" href="${markHref}">${esc(markLabel(unmarked))}</a></div></div>
-      ${boardHtml()}</div>${modalHtml()}`;
+      ${boardHtml()}</div>${modalHtml()}${kidHtml()}`;
   }
 
-  return { st, init, loadBoard, openAssign, closeAssign, pickWeek, setStory, setMode, save, chosen, render, copyLink, hideLink, weekEnd, mondayOf, weekInRange, today };
+  return { st, init, openKid, closeKid, retryKid, loadBoard, openAssign, closeAssign, pickWeek, setStory, setMode, save, chosen, render, copyLink, hideLink, weekEnd, mondayOf, weekInRange, today };
 }
 
 // ---------- browser bootstrap (skipped under node tests) ----------
@@ -229,13 +283,34 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
     root.innerHTML = '<p class="status">Thiếu mã lớp. <a href="/admin/classes">← Về trang lớp</a></p>';
   } else {
     const app = createBoard({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), classId,
+      setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t), onChange: () => draw(),
       copyLink: (code) => copyStudentLink({ fetch: (u: string, i?: any) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob }) });
-    const draw = () => { const y = window.scrollY; root.innerHTML = app.render(); window.scrollTo(0, y); };
+    const draw = () => {
+      const y = window.scrollY;
+      const ae = document.activeElement as HTMLElement | null;
+      const keep = ae && root.contains(ae) && ae.closest('.kv-c') ? ae.dataset.act || '' : null;   // a redraw must not drop focus inside the open dialog
+      root.innerHTML = app.render(); window.scrollTo(0, y);
+      const k = app.st.kid;
+      document.body.style.overflow = k.open ? 'hidden' : '';   // the page behind the dialog does not scroll
+      if (k.open) {
+        const c = root.querySelector('.kv-c') as HTMLElement | null;
+        const target = (keep && c?.querySelector(`[data-act="${keep}"]`)) as HTMLElement | null;
+        if (k.pending === 'in' || keep !== null) (target || c)?.focus({ preventScroll: true });
+        k.pending = '';
+      } else if (k.pending === 'back') {
+        k.pending = '';
+        (root.querySelector(`[data-act="kid"][data-i="${k.i}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
+      }
+    };
     root.addEventListener('click', async (e) => {
       const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!t) return;
       const a = t.dataset.act;
-      if (a === 'assign') { const p = app.openAssign(); draw(); await p; }
+      if (a === 'kidbg') { if (e.target === t) { app.closeKid(); draw(); } return; }   // a tap on the dark area, not inside the dialog
+      if (a === 'kid') { const p = app.openKid(+(t.dataset.i as string)); draw(); await p; }
+      else if (a === 'kidretry') { const p = app.retryKid(); draw(); await p; }
+      else if (a === 'kidclose') app.closeKid();
+      else if (a === 'assign') { const p = app.openAssign(); draw(); await p; }
       else if (a === 'link') { const p = app.copyLink(+(t.dataset.i as string)); draw(); await p; }
       else if (a === 'linkhide') app.hideLink();
       else if (a === 'close') app.closeAssign();
@@ -255,7 +330,22 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
       draw();
     });
     root.addEventListener('error', (e) => { const img = e.target as HTMLElement; if (img && img.hasAttribute && img.hasAttribute('data-cover')) { img.outerHTML = '<div class="cover blank"></div>'; } }, true);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.st.m.open) { app.closeAssign(); draw(); } });
+    document.addEventListener('keydown', (e) => {
+      if (app.st.kid.open) {
+        if (e.key === 'Escape') { app.closeKid(); draw(); return; }
+        if (e.key === 'Tab') {   // keep Tab inside the dialog
+          const c = root.querySelector('.kv-c') as HTMLElement | null; if (!c) return;
+          const f = [...c.querySelectorAll<HTMLElement>('button, summary, a[href], [tabindex="0"]')].filter((n) => !(n as HTMLButtonElement).disabled);
+          if (!f.length) return;
+          const first = f[0], last = f[f.length - 1], cur = document.activeElement;
+          if (e.shiftKey && (cur === first || cur === c)) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
+          else if (!c.contains(cur)) { e.preventDefault(); first.focus(); }
+        }
+        return;
+      }
+      if (e.key === 'Escape' && app.st.m.open) { app.closeAssign(); draw(); }
+    });
     draw();
     void app.init().then(draw);
   }

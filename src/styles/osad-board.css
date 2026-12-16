@@ -1,5 +1,6 @@
 /* R2L-OSAD-HOMEWORK-PATH lane UB: built to _ops/outbox/osad-homework/mocks/hp-admin-board-1280.html and hp-admin-assign-1280.html.
    Tokens copied from the approved kit (hw2.css). Laptop first; below 1100px the side panel drops under the table. Targets >= 44px. */
+@import './osad-results.css';
 :root{--ink:#17324D;--ink-soft:#3D5268;--sun:#FFC83D;--leaf:#237A41;--leaf-tint:#DDF5E3;--cream:#FFF8E7;--sand:#FFE7A8;--red:#B3122E}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0}
@@ -93,3 +94,21 @@ td.nm{max-width:190px}
 .linkmsg:empty{display:none}
 .linkbox{display:flex;gap:6px;align-items:center;margin-top:4px}
 .linkin{flex:1;min-width:0;min-height:44px;border:2.5px solid var(--ink);border-radius:12px;padding:0 8px;font:700 13px 'Nunito',sans-serif;color:var(--ink);background:#fff}
+/* R2L-GAME-RESULTS: the kid's name is a button; it opens the results dialog (pictures g4 laptop, g5 phone: a bottom sheet under 700px) */
+.kid{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0;border:0;background:none;font:900 17px 'Nunito',sans-serif;color:var(--ink);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;cursor:pointer;text-align:left}
+.kv{position:fixed;inset:0;z-index:30;background:#17324DB8;display:flex;align-items:flex-start;justify-content:center;padding:64px 24px;overflow:auto;overscroll-behavior:contain}
+.kv-c{width:100%;max-width:880px;background:var(--cream);border:3px solid var(--ink);border-radius:28px;box-shadow:0 6px 0 var(--ink);padding:18px 20px;outline:none}
+.kv-h{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.kv-h h2{margin:0;font-size:32px}
+.kv-s{margin:0;font-weight:800;font-size:15px;color:var(--ink-soft)}
+.kv-x{width:52px;height:52px;border-radius:50%;border:3px solid var(--ink);background:#fff;font:900 22px 'Nunito',sans-serif;color:var(--ink);cursor:pointer;flex:none}
+.kv-x:focus-visible,.kid:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.kv-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px;align-items:start}
+.kv-g[data-n="1"]{grid-template-columns:minmax(0,1fr)}
+.kv-g .gr{margin:0;background:#fff}
+.kv .status{padding:1rem 0}
+@media (max-width:699px){
+  .kv{padding:0;align-items:flex-end;overflow:hidden}
+  .kv-c{border-radius:28px 28px 0 0;border-width:3px 0 0;box-shadow:none;padding:16px;max-height:92vh;max-height:92dvh;overflow-y:auto}
+  .kv-g{grid-template-columns:minmax(0,1fr);gap:12px}
+}
