@@ -232,7 +232,7 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   };
   const selfOpenNext = (played: any) => stars > 0 ? pathNextOpen(pathAfterPlay(X.selfMine, X.game, stars, played), X.game) : null;
   if (X.selfRead) {
-    selfLayout(selfOpenNext(null));
+    selfLayout(null);   // the next station is offered only once the server has the play (a tap before that would bounce back to the story)
     const back = $('hp-wback') as HTMLAnchorElement; back.hidden = false; back.href = X.pageUrl({ task: X.taskId });
     $('hp-wretry').textContent = 'Thử lại';
   } else {
@@ -245,14 +245,14 @@ export function showWin(stars: number, hearts: number | null, body: any) {
     const retry = $('hp-wretry'), btns = document.querySelector('.hp-win__btns') as HTMLElement;
     // "Chơi lại" would throw away the stars the message says are safe, so it waits until the result is saved.
     $('hp-wagain').hidden = fail;
-    if (fail) { btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); $('hp-wagain').classList.remove('hp-btn--sun'); }
+    if (fail) { $('hp-wnext').hidden = true; btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); $('hp-wagain').classList.remove('hp-btn--sun'); }
     else { $('hp-wback').after(retry); retry.className = 'hp-btn hp-btn--dash'; retry.style.marginTop = '12px'; retry.style.marginBottom = ''; selfLayout(selfNext); }
   };
   failLayout(false);
   confetti();
   $('hp-win').hidden = false; $('hp-wtitle').focus({ preventScroll: true });
   const send = async () => {
-    $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
+    $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true; if (X.selfRead) a.hidden = true;   // no next station while the save is in flight
     // Self-reading: "Chơi lại" waits until the reply arrives, so the result is never dropped in flight.
     if (X.selfRead) $('hp-wagain').hidden = true;
     const resp = await X.postPlay(body);

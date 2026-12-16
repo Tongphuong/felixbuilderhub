@@ -283,7 +283,11 @@ async function startSelf(story: string, playId: string) {
   } catch { /* wallet stays hidden */ }
   // The story's own state: the unlock rule (screens only) and the half-done retell. If it cannot be loaded the game simply opens (never a dead end).
   const info = await selfState();
-  const mine: any = info && info.mine && typeof info.mine === 'object' && info.mine[story] && typeof info.mine[story] === 'object' ? info.mine[story] : {};
+  let mine: any = info && info.mine && typeof info.mine === 'object' && info.mine[story] && typeof info.mine[story] === 'object' ? info.mine[story] : {};
+  // A listen whose 10💎 claim failed in this tab: the library remembered it for this tab, so the next station stays open. Local state only; the server is never told.
+  let heardHere = false;
+  try { heardHere = sessionStorage.getItem('r2l_vl:' + story) === '1'; } catch { /* optional */ }
+  if (heardHere) mine = { ...mine, listened: true };
   if (info && Array.isArray(info.ready) && info.ready.includes(story) && !pathIsOpen(mine, playId === 'wake' ? 'wake' : playId)) { location.replace(selfUrl()); return; }
   view = 'game'; main.dataset.game = playId; show('game');
   const q = '?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(story);

@@ -65,6 +65,11 @@ function renderPlayDay(){
  line.textContent=selfDay.paid>=selfDay.cap?`Hôm nay con đã nhận đủ ${selfDay.cap} 💎. Con vẫn chơi và nghe tiếp được nhé!`:`Hôm nay con đã nhận ${selfDay.paid}/${selfDay.cap} 💎`;
 }
 /* What this visit knows about the story: the server's `mine[story]` plus "listened on this visit" (so a failed claim never blocks station 2 now). */
+/* "listened, but the 10💎 claim did not go through": remembered for this tab only, so the next station stays open when the child comes back from a game (the server has not heard it). */
+const vlKey=id=>'r2l_vl:'+id;
+const vlGet=id=>{try{return sessionStorage.getItem(vlKey(id))==='1';}catch{return false;}};
+const vlSet=id=>{try{sessionStorage.setItem(vlKey(id),'1');}catch{/* optional */}};
+const vlClear=id=>{try{sessionStorage.removeItem(vlKey(id));}catch{/* optional */}};
 function pathMine(){const id=selected&&selected.id,m={...(id&&selfMine[id]&&typeof selfMine[id]==='object'?selfMine[id]:{})};if(visitListened)m.listened=true;return m;}
 const gamePays=best=>best>=3?15:best>=2?10:0;
 function paintWallet(){const chip=$('path-wallet');chip.hidden=!(pathMode&&Number.isFinite(wallet));if(!chip.hidden)$('path-wallet-n').textContent=String(Math.trunc(wallet));}
@@ -84,7 +89,8 @@ function renderPath(){
    const pay=r.id==='pic'||r.id==='boss'||r.id==='fix_mem'?gamePays(r.best):r.id==='wake'?(Number(rw.runs)>=1?10:0):(raw.listened===true||(raw.listened===undefined&&Number(raw.listens)>0)?10:0);
    const box=el('div','st-res');
    if(r.best){const s=el('span','play-stars');s.setAttribute('role','img');s.setAttribute('aria-label',r.best+' sao');s.innerHTML=[1,2,3].map(k=>STAR_SVG(r.best>=k)).join('');box.append(s);}
-   box.append(el('div','st-gem',(pay?'+'+pay+'💎 ':'')+'✓'));go.append(box);
+   const dayFull=!!selfDay&&selfDay.paid>=selfDay.cap;   /* a full day pays nothing more: no "+n💎" promised on any row */
+   box.append(el('div','st-gem',(pay&&!dayFull?'+'+pay+'💎 ':'')+'✓'));go.append(box);
    if(r.id==='wake'&&!pay)go.append(el('span','btn btn-sun btn-sm','Kể lại'));}
   else if(r.id==='listen'){const b=el('button','btn btn-sun btn-sm','Nghe');b.type='button';b.dataset.act='listen';go.append(b);}
   else{if(r.best){const s=el('span','play-stars');s.setAttribute('role','img');s.setAttribute('aria-label',r.best+' sao');s.innerHTML=[1,2,3].map(k=>STAR_SVG(r.best>=k)).join('');go.append(s);}
@@ -134,15 +140,25 @@ function onPathEnded(){
 function fmtTime(sec){const s=Math.max(0,Math.round(Number(sec)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;if(pathMode){const b=$('path-done');b.hidden=!enabled;b.textContent=claimFailed?'Thử lại':text;}}
 function say(text,kind){const box=pathMode?$('path-say'):finishResult;box.textContent=text;box.hidden=!text;if(kind)box.dataset.kind=kind;else delete box.dataset.kind;}
-function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;claimFailed=false;playedSincePay=0;lastTime=0;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
-function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':pathMode&&audioStage===2?'Con đọc xong rồi!':'Con nghe xong rồi!');}
+function resetFinish(){$('next-story').classList.remove('is-primary');stalled=false;clearStall();clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;claimFailed=false;playedSincePay=0;lastTime=0;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
+function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':pathMode&&(audioStage===2||stalled)?'Con đọc xong rồi!':'Con nghe xong rồi!');}
 function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
 audio.addEventListener('ended',()=>{if(pathMode){onPathEnded();return;}listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;const realPlay=!Number.isFinite(audio.duration)||!(audio.duration>0)||playedSincePay>=audio.duration*REPLAY_SHARE;
  if(selfOk&&finishDone&&!finishBusy&&realPlay){finishDone=false;playedSincePay=0;finishOpen=false;say('');}openFinish();});
 audio.addEventListener('timeupdate',()=>{const t=audio.currentTime||0,d=t-lastTime;if(d>0&&d<2)playedSincePay+=d;lastTime=t;});
 for(const name of ['seeked','play','loadedmetadata'])audio.addEventListener(name,()=>{lastTime=audio.currentTime||0;});
 audio.addEventListener('error',()=>{if(pathMode){onPathAudioError(srcSeq);return;}if(audio.getAttribute('src'))armFallback();});
-for(const name of ['play','pause','playing'])audio.addEventListener(name,()=>{if(pathMode){pathLabel();if(name!=='pause')$('path-bar').hidden=false;}});
+/* A sound that stalls for ever without an error: 60 s with no movement after the child asked to play offers "Con đọc xong rồi!" (no claim by itself; the sound is left alone). */
+const STALL_MS=60000;let stallTimer=0,stalled=false;
+function clearStall(){clearTimeout(stallTimer);stallTimer=0;}
+function armStall(){
+ clearStall();if(!pathMode||audio.paused||audio.ended||finishDone)return;
+ const id=selected&&selected.id,t=srcSeq;
+ stallTimer=setTimeout(()=>{stallTimer=0;if(pathMode&&selected&&selected.id===id&&t===srcSeq&&!audio.paused&&!audio.ended&&!finishDone&&!finishBusy){stalled=true;openFinish();}},STALL_MS);
+}
+for(const name of ['play','pause','playing'])audio.addEventListener(name,()=>{if(pathMode){pathLabel();if(name!=='pause')$('path-bar').hidden=false;if(name==='pause')clearStall();else armStall();}});
+audio.addEventListener('timeupdate',()=>{if(pathMode&&!audio.paused)armStall();});
+audio.addEventListener('error',clearStall);
 audio.addEventListener('timeupdate',()=>{if(!pathMode)return;const d=audio.duration,p=d>0?Math.min(100,Math.round(100*(audio.currentTime||0)/d)):0;$('path-fill').style.width=p+'%';$('path-bar').setAttribute('aria-valuenow',String(p));});
 /* The claim of the 10 diamonds: the finish button on a plain page, by itself at the end of the sound on a path page ("Thử lại" if it failed). */
 async function claimListen(){
@@ -150,11 +166,12 @@ async function claimListen(){
  if(!code){say('Con mở link riêng của con ở trang nhà để nhận kim cương nhé. Con vẫn đọc và nghe được.');return;}
  const id=selected.id,gen=generation,stale=()=>gen!==generation||!selected||selected.id!==id;
  finishBusy=true;finishBtn.disabled=true;setFinish(false,'Đang gửi…');say('');
- const failed=text=>{if(stale())return;say(text);finishBusy=false;if(pathMode){claimFailed=true;visitListened=true;}setFinish(true,'Con nghe xong rồi!');if(pathMode)renderPath();};
+ const failed=text=>{if(stale())return;say(text);finishBusy=false;if(pathMode){claimFailed=true;visitListened=true;vlSet(id);}setFinish(true,'Con nghe xong rồi!');if(pathMode)renderPath();};
  try{
   const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:id})});
   let body=null;try{body=await response.json();}catch{body=null;}
   if(!response.ok||!body||body.ok===false){failed(/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.');return;}
+  vlClear(id);
   const paid=Number(body.diamonds_awarded)>0?Math.trunc(Number(body.diamonds_awarded)):0;
   /* what the server now knows is kept for this library visit even if the child has already left the story (a late answer never writes into another story's screen) */
   if(selfOk&&selfDay){selfDay.paid=body.daily_limit_reached?selfDay.cap:Math.min(selfDay.cap,selfDay.paid+paid);}
@@ -306,6 +323,7 @@ async function openStory(id){
  selected=story;page=0;
  /* R2L-SELF-PATH: a ready story with a code gets the path page; everything else keeps today's page. The picture starts loading here, together with the scanned page below; the sound waits for a tap. */
  const path=selfOk&&selfReady.has(story.id)&&!!accessCode();visitListened=false;audioStage=0;srcSeq++;pathSpeed='slow';setPathMode(path);resetFinish();
+ if(path&&vlGet(story.id)){const m=selfMine[story.id];if(m&&(m.listened===true||(m.listened===undefined&&Number(m.listens)>0)))vlClear(story.id);else{visitListened=true;claimFailed=true;setFinish(true,'Con nghe xong rồi!');}}
  $('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
  if(path){
   $('path-title').textContent=story.title;const pic=$('path-pic');pic.hidden=false;pic.src=selfAudioUrl('pic.jpg');
@@ -314,13 +332,14 @@ async function openStory(id){
  }else $('story-title').focus({preventScroll:true});
  $('audio-variant').replaceChildren(...story.audio.map((_,i)=>new Option(i?`Bản ghi ${i+1}`:'Bản ghi chính',String(i))));$('audio-variants').hidden=story.audio.length<2;if(!path)chooseAudio();
  $('paper-content').hidden=!story.pages.length;$('missing-pages').hidden=!!story.pages.length;
- $('page-status').textContent='';$('pdf-page').width=0;$('pdf-page').removeAttribute('data-source-page');updateUrl();
+ $('page-status').textContent='';$('paper-panel').classList.remove('perr');$('pdf-page').width=0;$('pdf-page').removeAttribute('data-source-page');updateUrl();
  const siblings=catalogue.stories.filter(s=>s.bookId===book.id),position=siblings.findIndex(s=>s.id===id);
  for(const [button,offset] of [['previous-story',-1],['next-story',1]]){const target=siblings[position+offset];$(button).disabled=!target;$(button).onclick=()=>{if(target)openStory(target.id);};}
- status.textContent=story.pages.length?'Đang mở câu chuyện…':'';if(!story.pages.length)return;
+ /* a path story shows no line over the sky (dark on dark at Christmas, and it pushed the page down): its errors go inside the card instead */
+ status.textContent=story.pages.length&&!path?'Đang mở câu chuyện…':'';if(!story.pages.length)return;
  // Small pieces on purpose: the scans are 23-48 MB and pdf.js reads a small record beside every page before showing the first one; at 10 Mbit/s, 512 KB pieces took 30 s and 32 MB, 32 KB took 7 s and 3 MB.
  try{loading=getDocument({url:book.pdf,disableAutoFetch:true,disableStream:true,rangeChunkSize:32768,isEvalSupported:false,useWasm:false,standardFontDataUrl:'/read2lead/library-assets/pdfjs/standard_fonts/',cMapUrl:'/read2lead/library-assets/pdfjs/cmaps/',cMapPacked:true});const doc=await loading.promise;if(token!==generation)return;pdf=doc;status.textContent='';await renderPage();}
- catch{if(token===generation)status.textContent='Chưa mở được câu chuyện. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}
+ catch{if(token===generation){const msg='Chưa mở được câu chuyện. Con bấm “Mở lại câu chuyện” để thử lại nhé.';if(path){$('paper-panel').classList.add('perr');$('page-status').textContent=msg;}else status.textContent=msg;}}
 }
 $('search').oninput=()=>{if(!searching&&$('search').value.trim()){searching=true;activeBook='all';activeCollection='all';listBooks();}listStories();};
 $('back-library').onclick=()=>{const id=selected?.id;leaveReader();document.querySelector(`[data-story="${id}"]`)?.focus();};

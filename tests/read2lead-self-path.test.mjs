@@ -75,3 +75,15 @@ test('payout labels: only what was really paid (station 1 claim failed, station 
   const failed = lib.slice(lib.indexOf('const failed=text=>'), lib.indexOf('const failed=text=>') + 260);
   assert.doesNotMatch(failed, /selfMine/);
 });
+
+test('review round 1: the unclaimed listen is remembered per tab; the pop-up never offers a next station before the server has the play; stalls and labels', () => {
+  const lib = read('src/scripts/read2lead-book-library.mjs'), hw = read('src/scripts/read2lead-homework.ts'), games = read('src/scripts/osad-homework-games.ts');
+  assert.match(lib, /const vlKey=id=>'r2l_vl:'\+id;/); assert.match(hw, /sessionStorage\.getItem\('r2l_vl:' \+ story\) === '1'[\s\S]*if \(heardHere\) mine = \{ \.\.\.mine, listened: true \}/);
+  assert.match(lib, /vlSet\(id\)\}?/); assert.match(lib, /vlClear\(id\);\n/, 'a paid claim removes the key');
+  for (const f of ['getItem', 'setItem', 'removeItem']) assert.ok(lib.includes('sessionStorage.' + f), f + ' is wrapped in try/catch: ' + /const vl(Get|Set|Clear)/.test(lib));
+  assert.match(lib, /const vlGet=id=>\{try\{/); assert.match(lib, /const vlSet=id=>\{try\{/); assert.match(lib, /const vlClear=id=>\{try\{/);
+  assert.match(games, /selfLayout\(null\);/, 'next is hidden until the reply'); assert.match(games, /if \(X\.selfRead\) a\.hidden = true;/); assert.match(games, /if \(fail\) \{ \$\('hp-wnext'\)\.hidden = true;/);
+  assert.match(lib, /dayFull=!!selfDay&&selfDay\.paid>=selfDay\.cap/);
+  assert.match(lib, /const STALL_MS=60000/); assert.match(lib, /\(audioStage===2\|\|stalled\)\?'Con đọc xong rồi!'/);
+  assert.match(lib, /status\.textContent=story\.pages\.length&&!path\?'Đang mở câu chuyện…':''/);
+});

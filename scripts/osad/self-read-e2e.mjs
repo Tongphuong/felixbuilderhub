@@ -132,7 +132,7 @@ function serve() {
     // a made-up scanned book: every page is a few grey lines (no story text anywhere); counts how many times the book is opened
     if (p === '/read2lead/library-assets/pdfjs/pdf.mjs') {
       res.writeHead(200, { 'Content-Type': 'text/javascript' });
-      return res.end(`export const GlobalWorkerOptions={};export const getDocument=()=>{window.__pdfCalls=(window.__pdfCalls||0)+1;const doc={getPage:async()=>({getViewport:({scale})=>({width:600*scale,height:760*scale}),render:({canvasContext:c,viewport:v})=>({cancel(){},promise:(async()=>{c.fillStyle='#fffdf6';c.fillRect(0,0,v.width,v.height);c.fillStyle='#d9d2c0';for(let i=0;i<8;i++){c.fillRect(v.width*.08,v.height*(.1+i*.1),v.width*(i===0?.4:i%3===2?.6:.84),v.height*.025);}})()})})};return {promise:Promise.resolve(doc),destroy:async()=>{}};};`);
+      return res.end(`export const GlobalWorkerOptions={};export const getDocument=()=>{window.__pdfCalls=(window.__pdfCalls||0)+1;if(window.__pdfFail)return {promise:Promise.reject(new Error('x')),destroy:async()=>{}};const doc={getPage:async()=>({getViewport:({scale})=>({width:600*scale,height:760*scale}),render:({canvasContext:c,viewport:v})=>({cancel(){},promise:(async()=>{c.fillStyle='#fffdf6';c.fillRect(0,0,v.width,v.height);c.fillStyle='#d9d2c0';for(let i=0;i<8;i++){c.fillRect(v.width*.08,v.height*(.1+i*.1),v.width*(i===0?.4:i%3===2?.6:.84),v.height*.025);}})()})})};return {promise:Promise.resolve(doc),destroy:async()=>{}};};`);
     }
     let file = path.join(DIST, p);
     if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
@@ -171,6 +171,7 @@ async function stubApi(context, sv) {
     }
     if (p === '/api/read2lead-self-asset') {
       const n = q.get('name');
+      if ((sv.assetHang || []).includes(n)) return new Promise(() => {});   // a sound that never answers and never errors
       if (sv.assetFail.includes(n)) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' });
       return ranged(route, n === 'a100.mp3' ? A100 : n === 'a85.mp3' ? A85 : PIC, n === 'pic.jpg' ? 'image/jpeg' : 'audio/mpeg');
     }
@@ -277,7 +278,7 @@ async function openGame(h, id, game) {
   await h.page.goto(`${h.base}/read2lead/homework?story=${id}&play=${game}`);
   await poll(h.page, () => window.__state && ['intro', 'not_ready', 'load_error'].includes(window.__state().stage), null, 60000);
 }
-async function startAndFinish(h, id, game, { wrongN = 0 } = {}) {
+async function startAndFinish(h, id, game, { wrongN = 0, early = null } = {}) {
   await openGame(h, id, game);
   await poll(h.page, () => window.__state().stage === 'intro', null, 5000);
   await h.page.click('[data-start="0"]');
@@ -305,6 +306,7 @@ async function startAndFinish(h, id, game, { wrongN = 0 } = {}) {
     }
     await sleep(120);
   }
+  if (early) { await poll(h.page, () => !document.getElementById('hp-win').hidden, null, 15000); await early(); }
   await poll(h.page, () => !document.getElementById('hp-win').hidden && /Đã lưu|Chưa gửi/.test(document.getElementById('hp-wsave').textContent), null, 15000);
   return st(h.page);
 }
@@ -506,7 +508,7 @@ try {
     assert.match(await audioSrc(h.page), /name=a85\.mp3/, 'Chậm (a85) is the default'); assert.equal(await lab(), 'Dừng');
     assert.equal(h.reqs.filter(r => /a85/.test(r.q)).length, 1, 'the slow file is asked for once');
     await h.page.evaluate(() => { document.getElementById('story-audio').currentTime = 5; }); await sleep(500);
-    await h.page.click('#path-listen'); await h.page.waitForFunction(() => document.getElementById('story-audio').paused); assert.equal(await lab(), 'Nghe tiếp', 'pause keeps the place: "Nghe tiếp"');
+    await h.page.click('#path-listen'); await h.page.waitForFunction(() => document.getElementById('story-audio').paused && document.getElementById('path-listen-label').textContent === 'Nghe tiếp', null, { timeout: 5000 }).catch(() => {}); assert.equal(await lab(), 'Nghe tiếp', 'pause keeps the place: "Nghe tiếp"');
     const before = await h.page.evaluate(() => { const a = document.getElementById('story-audio'); return a.currentTime / a.duration; });
     await h.page.click('#path-speed [data-v="fast"]'); await h.page.waitForFunction(() => /a100/.test(document.getElementById('story-audio').getAttribute('src') || '') && document.getElementById('story-audio').readyState >= 1); await sleep(300);
     const after = await h.page.evaluate(() => { const a = document.getElementById('story-audio'); return a.currentTime / a.duration; });
@@ -882,6 +884,110 @@ try {
     const cv = await c.page.evaluate(() => ({ state: document.getElementById('home-ready').dataset.homeState, open: !document.getElementById('home-open').hidden, map: !document.getElementById('home-map').hidden, lead: document.getElementById('home-cal-lead').textContent }));
     assert.deepEqual({ state: cv.state, open: cv.open, map: cv.map }, { state: 'first-visit', open: true, map: true }, 'a class child keeps today\'s home'); await c.context.close();
     ok('child home: public child gets the library button, class child keeps today\'s home, bubble clears "Ngọc Anh" at 360/390/414/1280');
+  }
+  // ---- 12c. review round 1 (Buffet): five fixes, every step really TAPS ----
+  if (want('fix2')) {
+    // (1) listen claim fails: station 2 is tapped and opens; coming back it is still open with "Thử lại"; the retry pays and drops the memory
+    if (!process.env.E2E_SKIP_STEP1) {   // (the env switch exists only to run step 2 alone against the old code)
+      const sv = makeSv({ failComplete: 1 }); const h = await newPage(browser, base, sv, { season: XMAS });
+      await openPath(h, PG); await listenAll(h.page);
+      await h.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 15000 });
+      assert.equal(await states(h.page), 'done,now,lock,lock,lock'); assert.equal((await rowsOf(h.page))[0].gem.trim(), '✓');
+      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), '1', 'the unclaimed listen is remembered for this tab');
+      await h.page.click('#path-rows .st[data-station="pic"]');
+      await h.page.waitForURL(/\/read2lead\/homework/); await poll(h.page, () => window.__state && ['intro', 'not_ready', 'load_error'].includes(window.__state().stage) || /\/library/.test(location.pathname), null, 30000);
+      assert.equal(await h.page.evaluate(() => location.pathname), '/read2lead/homework', 'station 2 opens the game (it is not sent back to the story)');
+      assert.equal((await st(h.page)).stage, 'intro');
+      await h.page.goto(libUrl(base, `?story=${PG}`)); await h.page.waitForSelector('#path-rows .st'); await sleep(300);
+      assert.equal(await states(h.page), 'done,now,lock,lock,lock', 'back from the game: station 2 is still open');
+      assert.equal(await h.page.$eval('#path-done', b => b.hidden), false); assert.equal(await h.page.$eval('#path-done', b => b.textContent), 'Thử lại', '"Thử lại" for the unclaimed 10 is back');
+      assert.equal((await rowsOf(h.page))[0].gem.trim(), '✓', 'station 1 still shows only a tick');
+      await h.page.click('#path-done'); await h.page.waitForFunction(() => /\+10 kim cương/.test(document.getElementById('path-say').textContent), null, { timeout: 15000 });
+      assert.equal(sv.completes.length, 1); assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), null, 'the memory is removed once paid');
+      assert.equal((await rowsOf(h.page))[0].gem.trim(), '+10💎 ✓');
+      ok('failed listen claim: tap station 2 -> the game opens; back -> still open with "Thử lại"; the retry pays (+10), the memory key goes');
+      noErrors(h, 'fix2-1'); await h.context.close();
+      // storage that throws breaks nothing
+      const g = await newPage(browser, base, makeSv({ failComplete: 1 })); await g.context.addInitScript(() => { const orig = Storage.prototype.getItem, set = Storage.prototype.setItem; Storage.prototype.getItem = function (k) { if (/^r2l_vl:/.test(k)) throw new Error('no'); return orig.call(this, k); }; Storage.prototype.setItem = function (k, v) { if (/^r2l_vl:/.test(k)) throw new Error('no'); return set.call(this, k, v); }; });
+      await openPath(g, PG); await listenAll(g.page); await g.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 15000 });
+      assert.equal(await states(g.page), 'done,now,lock,lock,lock'); await g.context.close();
+      ok('sessionStorage reading throws: the page still works');
+    }
+    // (2) the save fails: no "Trạm tiếp →"; the retry works and brings it back; tapping it opens the next game
+    {
+      const sv = makeSv({ failPlay: 1 }); sv.mine[PG] = { listens: 1, pic: 0, boss: 0, fix_mem: 0, plays: { pic: 0, boss: 0, fix_mem: 0 }, listened: true };
+      const h = await newPage(browser, base, sv);
+      await startAndFinish(h, PG, 'pic'); let wv = await winView(h.page);
+      assert.ok(wv.retry, '"Thử lại" shown'); assert.equal(wv.next.show, false, 'a failed save offers no next station (it would bounce)'); assert.ok(wv.back, '"Về truyện" stays');
+      await shot(h.page, 'sp-win-savefail-390');
+      await h.page.click('#hp-wretry'); await h.page.waitForFunction(() => /Đã lưu/.test(document.getElementById('hp-wsave').textContent));
+      wv = await winView(h.page); assert.deepEqual([wv.next.show, wv.next.text], [true, 'Trạm tiếp →'], 'after a good retry the next station is back');
+      await h.page.click('#hp-wnext'); await poll(h.page, () => window.__state && window.__state().stage === 'intro', null, 30000);
+      assert.match(await h.page.$eval('#hp-step', e => e.textContent), /^Trạm 3/, 'tapping it opens the next game, not the story');
+      ok('save fails: no next button; "Thử lại" succeeds, "Trạm tiếp →" returns and a tap opens Boss Battle'); noErrors(h, 'fix2-2'); await h.context.close();
+    }
+    // (2b) a slow reply (3 s): the pop-up offers "Về truyện" at once and never a next button that would bounce
+    {
+      const sv = makeSv(); sv.mine[PG] = { listens: 1, pic: 0, boss: 0, fix_mem: 0, plays: { pic: 0, boss: 0, fix_mem: 0 }, listened: true };
+      const h = await newPage(browser, base, sv);
+      await h.context.route('**/api/read2lead-self-play', async r => { await sleep(3000); r.fallback(); });
+      let early = null;
+      await startAndFinish(h, PG, 'pic', { early: async () => { early = await winView(h.page); } });
+      assert.ok(early.save.includes('Đang lưu'), 'the reply had not come: ' + early.save); assert.equal(early.next.show, false, 'no next button while the save is in flight'); assert.ok(early.back, '"Về truyện" is there on a slow network');
+      assert.equal(early.again.show, false);
+      const late = await winView(h.page); assert.equal(late.next.show, true, 'the reply brings the next station');
+      ok('reply delayed 3 s: "Về truyện" at once, no next button until the reply, then "Trạm tiếp →"'); await h.context.close();
+    }
+    // (3) day full: no "+n💎" on any done station
+    {
+      const sv = makeSv({ paid: 200 }); presetDone(sv, PG, { wake: { awake: [], voiced: [], np: 4, runs: 1, plays: 4 } });
+      const h = await newPage(browser, base, sv); await openPath(h, PG);
+      const gems = (await rowsOf(h.page)).map(r => r.gem.trim()); assert.deepEqual(gems, ['✓', '✓', '✓', '✓', '✓'], 'day full: ticks only: ' + gems);
+      assert.ok((await rowsOf(h.page))[1].stars === 1, 'the stars still show');
+      await h.context.close();
+      const s2 = makeSv({ paid: 200 }); const g = await newPage(browser, base, s2); await openPath(g, PG); await listenAll(g.page);
+      await g.page.waitForFunction(() => /đủ 200/.test(document.getElementById('path-say').textContent), null, { timeout: 15000 });
+      assert.equal((await rowsOf(g.page))[0].gem.trim(), '✓', 'a claim at 200/200 pays nothing: no +10'); await g.context.close();
+      ok('day full (200/200): done stations show stars and "✓" without "+n💎"; a claim at the limit shows a tick only');
+    }
+    // (4) a sound that stalls without an error: 60 s later "Con đọc xong rồi!" (no claim by itself); pause / leaving clear the timer
+    {
+      const sv = makeSv({ assetHang: ['a85.mp3'] }); const h = await newPage(browser, base, sv);
+      await h.page.clock.install(); await openPath(h, PG);
+      await h.page.click('#path-listen'); await h.page.waitForFunction(() => document.getElementById('path-listen-label').textContent === 'Dừng'); await h.page.clock.fastForward(30000);
+      assert.equal(await h.page.$eval('#path-done', e => e.hidden), true, 'not before 60 s'); await h.page.clock.fastForward(31000);
+      await h.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 5000 });
+      assert.equal(await h.page.$eval('#path-done', e => e.textContent), 'Con đọc xong rồi!'); assert.equal(sv.completes.length, 0, 'no claim by itself');
+      assert.ok(await h.page.$eval('#path-done', e => e.getBoundingClientRect().height >= 44));
+      await h.page.click('#path-done'); await h.page.waitForFunction(() => /\+10 kim cương/.test(document.getElementById('path-say').textContent), null, { timeout: 10000 });
+      assert.equal(await states(h.page), 'done,now,lock,lock,lock'); await h.context.close();
+      const s2 = makeSv({ assetHang: ['a85.mp3'] }); const g = await newPage(browser, base, s2); await g.page.clock.install(); await openPath(g, PG);
+      const playing = () => g.page.waitForFunction(() => document.getElementById('path-listen-label').textContent === 'Dừng');
+      await g.page.click('#path-listen'); await playing(); await g.page.clock.fastForward(20000); await g.page.click('#path-listen'); await g.page.clock.fastForward(70000);
+      assert.equal(await g.page.$eval('#path-done', e => e.hidden), true, 'pausing clears the timer');
+      await g.page.click('#path-listen'); await playing(); await g.page.clock.fastForward(20000); await g.page.click('#path-back'); await g.page.clock.fastForward(70000);
+      assert.equal(await g.page.$eval('#path-done', e => e.hidden), true, 'leaving the story clears the timer'); await g.context.close();
+      ok('stalled sound (no error): after 60 s "Con đọc xong rồi!" with no claim by itself; pause and leaving clear the timer');
+    }
+    // (5) the status line: a path story never shows "Đang mở câu chuyện…" over the sky; a failed book shows its error inside the card; a plain story keeps today's line
+    {
+      const h = await newPage(browser, base, makeSv(), { season: XMAS });
+      await h.page.addInitScript(() => { window.__seen = []; new MutationObserver(() => { const t = (document.getElementById('library-status') || {}).textContent; if (t) window.__seen.push(t); }).observe(document, { subtree: true, childList: true, characterData: true }); });
+      await openLibrary(h); await h.page.evaluate(() => { window.__seen = []; });
+      await openStoryPage(h, PS); await h.page.waitForSelector('#path-rows .st'); await sleep(400);
+      assert.deepEqual(await h.page.evaluate(() => window.__seen.filter(t => /Đang mở/.test(t))), [], 'no loading line for a path story');
+      assert.equal(await h.page.$eval('#library-status', e => getComputedStyle(e).display), 'none'); await shot(h.page, 'sp-story-first-xmas-390b'); await h.context.close();
+      const g = await newPage(browser, base, makeSv(), { season: XMAS }); await g.context.addInitScript(() => { window.__pdfFail = true; });
+      await openPath(g, PS); await g.page.waitForSelector('#paper-panel.perr', { timeout: 10000 }).catch(() => {});
+      const e = await g.page.evaluate(() => { const s = document.getElementById('page-status'), b = s.getBoundingClientRect(), c = document.getElementById('path-card').getBoundingClientRect(); return { t: s.textContent, vis: getComputedStyle(s).display !== 'none', inside: b.top >= c.top && b.bottom <= c.bottom, lib: document.getElementById('library-status').textContent }; });
+      assert.ok(/Chưa mở được câu chuyện/.test(e.t) && e.vis && e.inside && e.lib === '', 'a book error is readable inside the card: ' + JSON.stringify(e));
+      assert.ok(await g.page.$eval('#retry-story', b => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().height >= 44), '"Mở lại câu chuyện" is visible');
+      await shot(g.page, 'sp-story-bookfail-xmas-390'); await g.context.close();
+      const p = await newPage(browser, base, makeSv()); await p.page.addInitScript(() => { window.__seen = []; new MutationObserver(() => { const t = (document.getElementById('library-status') || {}).textContent; if (t) window.__seen.push(t); }).observe(document, { subtree: true, childList: true, characterData: true }); });
+      await openLibrary(p); await openStoryPage(p, IDS[2]); await sleep(300);
+      assert.ok((await p.page.evaluate(() => window.__seen)).some(t => /Đang mở câu chuyện/.test(t)), 'a plain story keeps today\'s loading line'); await p.context.close();
+      ok('status line: none for a path story (Christmas 390), book error shown inside the card with "Mở lại câu chuyện", plain story unchanged');
+    }
   }
   // ---- 13. every width: no sideways scroll, tap targets >= 44 px ----
   if (want('widths')) for (const w of [360, 390, 768, 1100, 1280]) {
