@@ -198,7 +198,7 @@ function render() {
       const tip = c.weak ? esc(c.line).replace(esc(`“${c.weak}”`), `<em lang="en">${esc(`“${c.weak}”`)}</em>`) : esc(c.line);
       const icon = c.kind === 'off' ? '<span class="wk-off" aria-hidden="true">📶</span>' : `<span class="wk-stars" role="img" aria-label="${c.stars} sao trên 3">${[1, 2, 3].map(i => STARSVG(i <= c.stars)).join('')}</span>`;
       const hear = `<div class="wk-hear"><button class="wk-hb" type="button" data-act="pbook" aria-label="${bk ? 'Dừng nghe sách' : 'Nghe sách'}"><i>${bk ? PAUSE_D : PLAY}</i>${bk ? 'Dừng' : 'Nghe sách'}</button>${W.blob ? `<button class="wk-hb" type="button" data-act="pme" aria-label="${me ? 'Dừng nghe giọng con' : 'Nghe giọng con'}"><i class="me">${me ? PAUSE : PLAY_W}</i>${me ? 'Dừng' : 'Nghe con'}</button>` : ''}</div>`;
-      const tries = c.kind === 'low' ? `<div class="wk-tr"><span>Lần thử</span><div class="wk-tries" role="img" aria-label="${Math.min(3, c.lows)} lần thử trên 3">${[1, 2, 3].map(i => `<span${i <= c.lows ? '' : ' class="o"'}></span>`).join('')}</div></div>` : '';
+      const tries = c.kind === 'low' && !c.earned ? `<div class="wk-tr"><span>Lần thử</span><div class="wk-tries" role="img" aria-label="${Math.min(3, c.lows)} lần thử trên 3">${[1, 2, 3].map(i => `<span${i <= c.lows ? '' : ' class="o"'}></span>`).join('')}</div></div>` : '';
       const bt = c.buttons.map((b: any, i: number) => `<button class="wk-btn${b.primary ? ' wk-btn--sun' : ''}${b.full ? ' wk-btn--w' : ''}" style="${b.full ? '' : `flex:${b.primary ? 1.25 : 1};`}font-size:23px" type="button" data-act="${b.act}">${esc(b.label)}</button>`).join('');
       set(`${top}${main}<div class="wk-res wk-res--${c.tone}${r === 3 ? ' wk-res--r3' : ''}" role="status">${icon}<div><b class="wk-d">${esc(c.title)}</b><span>${tip}</span></div></div>${hear}${tries}<div class="wk-grow"></div>${c.buttons.length > 1 ? `<div class="wk-row2">${bt}</div>` : bt}`);
       return;
@@ -383,8 +383,10 @@ async function score(blob: Blob, round: number) {
 }
 function showResult(a: any, round: number) {
   const v = W.m.view();
-  const lows = a && !a.pass ? W.m.low().lows : v.lows;
-  const card = resultCard(a, { round, lows, canEarn: canEarn() });
+  const earned = !!v.earned; // 4.2b: a pass or "not scored" earlier on this step keeps it earned, a later low is only a hint
+  const lows = a && !a.pass && !earned ? W.m.low().lows : earned ? 0 : v.lows;
+  const card = resultCard(a, { round, lows, canEarn: canEarn(), earned });
+  if (card.kind === 'pass') W.m.earn('said'); else if (card.kind === 'off') W.m.earn('off');
   W.last = { kind: card.kind, answer: a, card };
   show('result');
   if (card.kind === 'pass' && !document.hidden) audio.ding(0); // a pass dings, a low is silent, nothing sounds while the page is hidden

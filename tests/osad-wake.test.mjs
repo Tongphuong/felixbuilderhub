@@ -129,9 +129,9 @@ test('step machine: low 1, 2, 3 -> goOn shows at the 3rd; goOn wakes the picture
   assert.equal(LOW_TRIES, 3);
   assert.deepEqual([m.view().lows, m.view().goOnVisible], [0, false]);
   assert.equal(m.goOn(), null, 'no Đi tiếp before the 3rd low');
-  assert.deepEqual(m.low(), { lows: 1, goOnVisible: false });
-  assert.deepEqual(m.low(), { lows: 2, goOnVisible: false });
-  assert.deepEqual(m.low(), { lows: 3, goOnVisible: true });
+  assert.deepEqual(m.low(), { lows: 1, goOnVisible: false, earned: null });
+  assert.deepEqual(m.low(), { lows: 2, goOnVisible: false, earned: null });
+  assert.deepEqual(m.low(), { lows: 3, goOnVisible: true, earned: null });
   assert.equal(m.view().goOnVisible, true); assert.equal(m.view().lows, 3);
   assert.equal(m.goOn().type, 'step'); assert.equal(m.view().lows, 0, 'a new step starts at 0 lows');
   assert.equal(m.view().goOnVisible, false);
@@ -169,6 +169,90 @@ test('step machine: skip (microphone) and goOn (3 lows) stay two different thing
   assert.equal(a.view().fails, 0);
   const b = createWake(pics, {}); b.forceSkip(true); b.skip(); b.pass(); const eb = b.pass();
   assert.deepEqual([eb.voiced, eb.said, eb.low], [false, 0, 0]);
+});
+
+// 4.2b: once a step showed a pass or a "not scored" answer it is earned until the next step; a later low is only a hint.
+// Mirrors the page: pass/off cards call earn(), a low calls low() (which does nothing when earned), Tiếp calls pass() with no scored flag.
+const one = () => createWake(buildPictures([S(0, 'One cat.', 0, 1)]), {});
+const shown = (m, kind) => { if (kind === 'pass') m.earn('said'); else if (kind === 'off') m.earn('off'); else return m.low(); };
+
+test('4.2b earned: pass -> low -> goOn is refused, the low is not counted, Tiếp keeps the voice', () => {
+  const m = one(); shown(m, 'pass'); // one earned step = said 1 (the two later steps send no flag)
+  assert.equal(m.view().earned, 'said'); assert.equal(m.view().lows, 0);
+  assert.deepEqual(shown(m, 'low'), { lows: 0, goOnVisible: false, earned: 'said' });
+  assert.equal(m.goOn(), null, 'no Đi tiếp on an earned step');
+  assert.equal(m.view().goOnVisible, false);
+  let ev; for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.type, ev.voiced, ev.said, ev.low, ev.off], ['awake', true, 1, 0, 0]);
+});
+
+test('4.2b earned: low, low, pass, low (the reported bug) keeps the voice and says 1 time', () => {
+  const m = one();
+  shown(m, 'low'); shown(m, 'low'); shown(m, 'pass');
+  assert.equal(m.view().lows, 0, 'the pass resets the low counter');
+  const r = shown(m, 'low');
+  assert.deepEqual([r.lows, r.goOnVisible, r.earned], [0, false, 'said']);
+  assert.equal(m.goOn(), null);
+  let ev; for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.type, ev.voiced, ev.said, ev.low, ev.off], ['awake', true, 1, 0, 0]);
+});
+
+test('4.2b earned: low x3 only (no pass) still gets Đi tiếp and no voice; a pass first never does', () => {
+  const m = one(); shown(m, 'low'); shown(m, 'low');
+  assert.equal(shown(m, 'low').goOnVisible, true);
+  assert.equal(m.goOn().type, 'round');
+  let ev; for (let i = 0; i < 2; i++) ev = m.pass();
+  assert.deepEqual([ev.type, ev.voiced], ['awake', false]);
+});
+
+test('4.2b earned: not scored -> low, low, low never offers Đi tiếp; Tiếp counts it as off and keeps the voice rule of an unscored step', () => {
+  const m = one(); shown(m, 'off');
+  assert.equal(m.view().earned, 'off');
+  for (let i = 0; i < 3; i++) assert.deepEqual(shown(m, 'low'), { lows: 0, goOnVisible: false, earned: 'off' });
+  assert.equal(m.goOn(), null);
+  let ev; for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.type, ev.said, ev.low, ev.off], ['awake', 0, 0, 1], 'one unscored step = one off');
+});
+
+test('4.2b earned: pass -> not scored stays "said"; not scored -> pass becomes "said"; pass -> low -> pass is one said', () => {
+  let m = one(); shown(m, 'pass'); shown(m, 'off'); assert.equal(m.view().earned, 'said');
+  let ev; for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.said, ev.off, ev.low], [1, 0, 0]);
+  m = one(); shown(m, 'off'); shown(m, 'pass'); assert.equal(m.view().earned, 'said');
+  for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.said, ev.off, ev.voiced], [1, 0, true]);
+  m = one(); shown(m, 'pass'); shown(m, 'low'); shown(m, 'pass'); assert.equal(m.view().earned, 'said');
+  for (let i = 0; i < 3; i++) ev = m.pass();
+  assert.deepEqual([ev.said, ev.low, ev.off], [1, 0, 0]);
+});
+
+test('4.2b earned: the flag clears on the next step, the next picture and redo', () => {
+  const pics = buildPictures([S(0, 'One cat.', 0, 1), S(1, 'Two dogs.', 1, 2)]);
+  const m = createWake(pics, {});
+  shown(m, 'pass'); assert.equal(m.view().earned, 'said');
+  m.pass(); assert.equal(m.view().earned, null, 'next step: a low counts again');
+  assert.equal(shown(m, 'low').lows, 1);
+  shown(m, 'pass'); m.pass();                      // round 2 -> round 3 of the one-unit picture 0
+  const ev = m.pass(); assert.equal(ev.type, 'awake');
+  assert.equal(m.view().earned, null, 'next picture is fresh');
+  assert.deepEqual(m.view().stats, { said: 0, low: 0, off: 0 });
+  assert.ok(m.redo(0)); shown(m, 'pass'); assert.equal(m.view().earned, 'said');
+  assert.ok(m.redo(0)); assert.equal(m.view().earned, null, 'redo clears it'); assert.equal(m.view().lows, 0);
+});
+
+test('resultCard 4.2b: an earned low = the usual low title and slow line, 1 star, NO dots and NO 💎 sentence, buttons Nói lại + Tiếp →', () => {
+  const low = parseAnswer({ ok: true, pass: false, stars: 1, correct: 2, total: 6, weak: 'nuts', words: [{ t: 'Some', s: 'ok' }, { t: 'nuts.', s: 'none' }] }, 1);
+  for (const lows of [0, 3, 5]) {
+    const c = resultCard(low, { round: 1, lows, canEarn: true, earned: true });
+    assert.deepEqual([c.kind, c.earned, c.title, c.stars, c.lows], ['low', true, 'Gần được rồi!', 1, 0]);
+    assert.equal(c.line, 'Con nghe sách, rồi nói chậm cả câu nhé.'); assert.ok(!/💎|khó/.test(c.line + c.title));
+    assert.deepEqual(c.buttons.map(b => [b.act, b.label, !!b.primary]), [['again', 'Nói lại', false], ['next', 'Tiếp →', true]]);
+  }
+  const zero = resultCard({ ...low, correct: 0 }, { earned: true });
+  assert.equal(zero.title, 'Mình thử lại nhé!');
+  const k = parseAnswer({ ok: true, pass: false, stars: 1, correct: 0, total: 4, weak: '', keys: [{ t: 'birds', on: false }] }, 3);
+  assert.equal(resultCard(k, { round: 3, earned: true }).line, 'Con nghe sách, rồi kể lại chậm thôi nhé.');
+  assert.equal(resultCard(low, { lows: 3 }).buttons[1].act, 'goon', 'not earned: the third low still offers Đi tiếp');
 });
 
 test('parseAnswer: the exact shapes of 3.1, anything odd is null', () => {
@@ -305,6 +389,7 @@ test('askScorer: 200 -> the answer; offline, 4xx, 5xx, broken JSON, odd shape, a
   assert.equal((await call(resp(200, six()))).correct, 5);
   assert.equal(await call(resp(200, six()), { online: false }), null);
   for (const st of [400, 403, 404, 413, 429, 500, 503]) assert.equal(await call(resp(st, { ok: false })), null, String(st));
+  for (const st of [201, 204, 400, 429, 500, 503]) assert.equal(await call(resp(st, six())), null, `status ${st} with a valid ok:true body is still not an answer`);
   assert.equal(await call(resp(200, null, true)), null);
   assert.equal(await call(resp(200, { ok: true })), null);
   assert.equal(await call(async () => { throw new TypeError('offline'); }), null);

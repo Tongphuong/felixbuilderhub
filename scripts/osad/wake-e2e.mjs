@@ -2,7 +2,7 @@
 // R2L-OSAD-WAKE lane U + R2L-OSAD-SAY-SCORE (C1): "Wake the Story" in REAL Chrome, every API stubbed by route interception.
 // Launched by hand (not part of npm test):   npx astro build && node scripts/osad/wake-e2e.mjs [scenario ...] [--shots <dir>]
 // Scenarios (default: all): full resume denied nomic norecorder silent savefail off zalo doubletap hidden
-//   score lowgoon lowclosed s503 s429 s400 badjson hang abort offline late
+//   score lowgoon lowclosed s503 s429 s400 badjson hang abort offline late earned
 // - The page is served WITH the site's real CSP and Permissions-Policy (the worker's strings, script hashes computed per page), because
 //   header-free local runs missed the block that killed every game in a live class on 2026-12-10. Any securitypolicyviolation fails a run.
 // - The fake child's voice = the first seconds of the real Birds a100.mp3 (read at run time from ~/work/onestory-data, never committed),
@@ -538,8 +538,8 @@ async function score(vb, base) {
   s = await toResult(h);
   assert.match(await text(h, '.wk-res'), /Con nói rất rõ!/); assert.equal(await h.page.locator('.wk-stars path[fill="#FFC83D"]').count(), 3); assert.equal(await h.page.locator('.wk-w.near').count(), 0);
   ok('k2 clean: "Con nói rất rõ!" and 3 stars after "Nói lại"');
-  // a low: one button only, the dots
-  await click(h, '[data-act=again]'); s = await toResult(h);
+  // a low on a NEW step (4.2b: a low after a pass on the same step is a hint, see the `earned` scenario): one button only, the dots
+  await click(h, '[data-act=next]'); s = await toResult(h);
   assert.match(await text(h, '.wk-res'), /Gần được rồi![\s\S]*Con nghe sách, rồi nói chậm cả câu nhé\./);
   b = (await btns(h)).filter(x => ['again', 'next', 'goon'].includes(x.act)); assert.deepEqual(b.map(x => x.label), ['Nói lại']); assert.match(b[0].cls, /wk-btn--sun/);
   assert.equal(await h.page.locator('.wk-tries span:not(.o)').count(), 1); assert.equal(await h.page.locator('.wk-stars path[fill="#FFC83D"]').count(), 1); assert.equal(s.lows, 1);
@@ -594,6 +594,40 @@ async function lowgoon(vb, base, { closed = false } = {}) {
   assert.equal(await gum(h), 1);
   ok(closed ? 'redo and pass with the week closed: voiced, no 💎, no card' : 'redo and pass: the picture is voiced and +10 💎 arrives exactly once (355 -> 365)');
   assertNothingUploaded(h, closed ? 'lowclosed' : 'lowgoon'); await clean(h, closed ? 'lowclosed' : 'lowgoon'); await h.context.close();
+}
+
+// 4.2b: pass -> optional "Nói lại" -> low = a hint only: no dots, no Đi tiếp, no 💎 line; "Tiếp →" keeps the voice, 💎 paid once
+async function earned(vb, base, { size, tag = 'earned' } = {}) {
+  const sv = lastOne({ say: (n, f) => ({ body: sayBody(f, n === 1 ? 'pass' : n >= 2 && n <= 4 ? 'low' : 'pass') }) });
+  const h = await newPage(vb, base, sv, size ? { size } : {});
+  await open(h); await h.page.click('[data-act=go]');
+  let s = await toResult(h);
+  assert.match(await text(h, '.wk-res'), /Giỏi!/); assert.equal(s.lows, 0);
+  await click(h, '[data-act=again]');
+  for (let i = 1; i <= 3; i++) {                         // three lows after the pass: never Đi tiếp, never a dot
+    s = await toResult(h);
+    const t = await text(h, '.wk-res');
+    assert.match(t, /(Gần được rồi!|Mình thử lại nhé!)[\s\S]*Con nghe sách, rồi nói chậm cả câu nhé\./);
+    assert.ok(!/💎|khó|cố gắng/.test(t), 'no 💎 / "hard" line on an earned step: ' + t);
+    assert.equal(await h.page.locator('.wk-tr').count(), 0, 'no try dots'); assert.equal(await h.page.locator('[data-act=goon]').count(), 0, 'no Đi tiếp');
+    assert.equal(s.goOnVisible, false); assert.equal(s.lows, 0);
+    const b = (await btns(h)).filter(x => ['again', 'next', 'goon'].includes(x.act));
+    assert.deepEqual(b.map(x => x.label), ['Nói lại', 'Tiếp →']); assert.match(b[1].cls, /wk-btn--sun/);
+    assert.ok(b.every(x => x.h >= 44 && x.w >= 44));
+    if (i === 1) await shot(h, tag + '-low');
+    if (i < 3) await click(h, '[data-act=again]');
+  }
+  ok('4.2b: pass, Nói lại, low x3 = "Nói lại" + "Tiếp →", no dots, no Đi tiếp, no 💎 line, 1 star');
+  await click(h, '[data-act=next]');
+  const done = await drive(h);
+  assert.equal(done.awake.length, NP); assert.deepEqual(done.voiced.slice().sort(), PANELS.slice().sort(), 'the picture keeps its voice');
+  const w = posts(h).map(r => JSON.parse(r.body)).filter(x => x.event === 'wake').pop();
+  assert.equal(w.voiced, true); assert.equal(w.low, 0, 'the earned lows are not counted'); assert.ok(w.said >= 1);
+  assert.equal(await h.page.locator('.wk-end').count(), 0, 'no end card');
+  assert.equal(done.awarded, 10); assert.equal(sv.wake.paid, 10, '💎 paid once'); assert.equal(sv.diamonds, 365);
+  assert.equal(await gum(h), 1);
+  ok('4.2b: "Tiếp →" keeps the voice, 10💎 paid once (355 -> 365), no end card');
+  assertNothingUploaded(h, tag); await clean(h, tag); await h.context.close();
 }
 
 // the scorer fails in every way: the child sees "Minny chưa nghe được" and "Tiếp →" moves on; it never counts against the child
@@ -688,15 +722,15 @@ async function shotRun(vb, base, size, names) {
   await waitScreen(h, 'think'); await snap('k1');
   let s = await toResult(h); await snap('k2'); plan.mode = null;
   // k3 / k4: lows on the same step
-  plan.mode = 'low';
-  await click(h, '[data-act=again]'); s = await toResult(h); await snap('k3');
+  plan.mode = 'low';                                   // k2 earned its step (4.2b), so the lows start on the next step
+  await click(h, '[data-act=next]'); s = await toResult(h); await snap('k3');
   await click(h, '[data-act=again]'); s = await toResult(h);
   await click(h, '[data-act=again]'); s = await toResult(h); assert.equal(s.goOnVisible, true); await snap('k4');
   plan.mode = null;
   await click(h, '[data-act=goon]');
-  let got7 = false, got5 = false;
+  let got7 = true, got5 = false;
+  plan.abort = true;                                   // k7: the first take after Đi tiếp gets no answer (the scorer is unreachable)
   await drive(h, { hooks: {
-    ready: async s2 => { if (s2.round === 2 && !got7) { got7 = true; plan.abort = true; } return false; },
     result: async s2 => { if (s2.result === 'off' && got7 && !got7.done) { got7 = { done: true }; await snap('k7'); } if (s2.round === 3 && !got5) { got5 = true; await snap('k5'); } return false; },
     all: async () => false,
   } });
@@ -722,12 +756,14 @@ const all = {
   badjson,
   hang: (b, u) => failure(b, u, 'hang', () => ({ hang: true }), [7000, 12000]),
   abort: (b, u) => failure(b, u, 'abort', () => ({ abort: true })),
-  offline, late,
+  offline, late, earned,
 };
 try {
   if (shotsDir) {
     const k = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'];
     await Promise.all([[390, 844, k], [360, 740, ['k2', 'k4', 'k5', 'k6']], [768, 1024, ['k2', 'k4', 'k5', 'k6']]].map(([width, height, names]) => shotRun(vb, base, { width, height }, names)));
+    await earned(vb, base, { tag: 'k3b-earned-390' });
+    await earned(vb, base, { size: { width: 360, height: 740 }, tag: 'k3b-earned-360' });
     console.log('Screenshots in ' + shotsDir);
   } else {
     for (const name of wanted.length ? wanted : Object.keys(all)) { console.log('--- ' + name); await all[name](vb, base); }

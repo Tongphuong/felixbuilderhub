@@ -117,6 +117,9 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
   const awakeSet = new Set([...awake].map(Number));
   const voicedSet = new Set([...voiced].map(Number));
   let panel = -1, round = 1, ui = 0, fails = 0, lows = 0, skipped = false, forceSkip = false;
+  // earned: once a step has shown a pass ('said') or a "not scored" answer ('off') it is earned until the next step (spec 4.2b):
+  // a later low neither counts toward the 3 lows nor ever offers "Đi tiếp", and "Tiếp" keeps the voice.
+  let earned = null;
   let stats = { said: 0, low: 0, off: 0 };
 
   const first = () => order.find(p => !awakeSet.has(p));
@@ -133,7 +136,7 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
       units: c ? c.units : [],
       unit: c && round !== 3 ? c.units[ui] : null,
       skipVisible: forceSkip || fails >= SKIP_AFTER_FAILS,
-      goOnVisible: lows >= LOW_TRIES,
+      goOnVisible: !earned && lows >= LOW_TRIES, earned,
       stats: { ...stats },
       awake: [...awakeSet].sort((a, b) => a - b),
       voiced: [...voicedSet].sort((a, b) => a - b),
@@ -145,7 +148,7 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
   }
   // Called when the take of the current step passed (or was skipped): returns what happened next.
   function advance() {
-    fails = 0; lows = 0;
+    fails = 0; lows = 0; earned = null;
     if (ui + 1 < stepCount()) { ui++; return { type: 'step' }; }
     if (round < 3) { round++; ui = 0; return { type: 'round', round }; }
     // the picture wakes
@@ -161,19 +164,27 @@ export function createWake(pics, { awake = [], voiced = [] } = {}) {
   return {
     view,
     // the step is done. scored:true = the scorer answered (said), scored:false = it gave no answer (off), nothing = not counted.
-    pass: o => { if (o && o.scored === true) stats.said++; else if (o && o.scored === false) stats.off++; return advance(); },
+    // An earned step ends as it was earned (said if any take passed, else off), whatever the last take was.
+    pass: o => {
+      if (earned === 'said') stats.said++; else if (earned === 'off') stats.off++;
+      else if (o && o.scored === true) stats.said++; else if (o && o.scored === false) stats.off++;
+      return advance();
+    },
+    // the screen showed a pass ('said') or a "not scored" answer ('off'): the step is earned. A pass beats "not scored". Lows go back to 0.
+    earn: kind => { if (kind === 'said') earned = 'said'; else if (kind === 'off' && !earned) earned = 'off'; lows = 0; },
     fail: () => { fails++; return { fails, skipVisible: forceSkip || fails >= SKIP_AFTER_FAILS }; },
     // a scored take under the pass mark
-    low: () => { lows++; return { lows, goOnVisible: lows >= LOW_TRIES }; },
+    // (on an earned step a low counts for nothing)
+    low: () => { if (earned) return { lows: 0, goOnVisible: false, earned }; lows++; return { lows, goOnVisible: lows >= LOW_TRIES, earned: null }; },
     // "Đi tiếp" after 3 low tries: the step is done, the picture will not be voiced. Not the same as skip (the microphone is missing).
-    goOn: () => { if (lows < LOW_TRIES) return null; stats.said++; stats.low++; skipped = true; return advance(); },
+    goOn: () => { if (earned || lows < LOW_TRIES) return null; stats.said++; stats.low++; skipped = true; return advance(); },
     skip: () => { skipped = true; return advance(); },
     // the microphone is refused / missing: the skip button shows at once
     forceSkip: on => { forceSkip = !!on; },
     isAwake: p => awakeSet.has(p),
     // a picture whose pay is still open (awake but never voiced): the child may do it again with the voice
     unvoiced: () => order.filter(p => awakeSet.has(p) && !voicedSet.has(p)),
-    redo: p => { if (!byPanel.has(p)) return false; awakeSet.delete(p); voicedSet.delete(p); panel = p; round = 1; ui = 0; fails = 0; lows = 0; skipped = false; stats = { said: 0, low: 0, off: 0 }; return true; },
+    redo: p => { if (!byPanel.has(p)) return false; awakeSet.delete(p); voicedSet.delete(p); panel = p; round = 1; ui = 0; fails = 0; lows = 0; earned = null; skipped = false; stats = { said: 0, low: 0, off: 0 }; return true; },
     // the unit of the current step plus the book seconds it lasts (round 3: every unit of the picture)
     bookSeconds: () => { const c = cur(); if (!c) return 0; const us = round === 3 ? c.units : [c.units[ui]]; return us.reduce((t, u) => t + Math.max(0, u.e - u.s), 0); },
   };
@@ -236,7 +247,8 @@ const clampStars = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 // answer = parseAnswer(...) or null (not scored). lows = low tries on this step INCLUDING this one. canEarn = 💎 can still be had.
 // buttons: [{ act, label, primary }]; the LAST one is the way on. tone: 'good' | 'low' | 'off'.
-export function resultCard(answer, { round = 1, lows = 0, canEarn = true } = {}) {
+// earned = this step already showed a pass or a "not scored" answer (4.2b): a low then has no dots, no 💎 sentence, no Đi tiếp.
+export function resultCard(answer, { round = 1, lows = 0, canEarn = true, earned = false } = {}) {
   const r3 = round >= 3;
   if (!answer) {
     return { kind: 'off', tone: 'off', title: 'Minny chưa nghe được', line: 'Tại mạng chậm, không phải tại con. Con đi tiếp nhé!', stars: 0, weak: '',
@@ -250,6 +262,10 @@ export function resultCard(answer, { round = 1, lows = 0, canEarn = true } = {})
       buttons: [{ ...BTN_AGAIN, primary: false }, { ...BTN_NEXT, primary: true }] };
   }
   const slow = r3 ? 'Con nghe sách, rồi kể lại chậm thôi nhé.' : 'Con nghe sách, rồi nói chậm cả câu nhé.';
+  if (earned) {
+    return { kind: 'low', tone: 'low', earned: true, title: answer.correct === 0 ? 'Mình thử lại nhé!' : 'Gần được rồi!', line: slow, stars: 1, weak: '', lows: 0,
+      buttons: [{ ...BTN_AGAIN, primary: false }, { ...BTN_NEXT, primary: true }] };
+  }
   if (lows >= LOW_TRIES) {
     const hard = r3 ? 'Tranh này khó.' : 'Câu này khó.';
     return { kind: 'low', tone: 'low', title: 'Con cố gắng lắm!', line: canEarn ? `${hard} Con đi tiếp, lát nữa quay lại để nhận 💎 nhé.` : `${hard} Con đi tiếp nhé.`,
