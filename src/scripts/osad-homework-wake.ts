@@ -119,8 +119,8 @@ function strip(h: number, o: { cur?: number; round?: number; even?: boolean; tic
 const bar = (label: string, right: string) => `<div class="wk-bar"><a class="wk-back" href="${esc(pathUrl())}">${BACK}${label}</a>${right}</div>`;
 const pill = (t: string) => `<span class="wk-pill">${t}</span>`;
 const roundsHtml = (r: number) => `<div class="wk-rounds">${ROUND_NAMES.map((n, i) => {
-  const k = i + 1, done = k < r, now = k === r, name = done && k === 2 ? 'Biến mất' : n;
-  return `<span class="wk-rd${now ? ' now' : ''}${done ? ' done' : ''}">${done ? '✓' : k} ${name}</span>`;
+  const k = i + 1, done = k < r, now = k === r;
+  return `<span class="wk-rd${now ? ' now' : ''}${done ? ' done' : ''}">${done ? '✓' : k} ${n}</span>`;
 }).join('')}</div>`;
 const holeHtml = (text: string) => vanish(text).map((k: any) => k.hidden
   ? `${esc(k.lead)}<span class="wk-hole" style="min-width:${Math.max(48, k.w.length * 14 + 16)}px" aria-label="chỗ trống">${esc(k.first)}</span>${esc(k.trail)}`

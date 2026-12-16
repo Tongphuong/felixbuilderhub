@@ -7,8 +7,9 @@
 //   header-free local runs missed the block that killed every game in a live class on 2026-12-10. Any securitypolicyviolation fails a run.
 // - The fake child's voice = the first seconds of the real Birds a100.mp3 (read at run time from ~/work/onestory-data, never committed),
 //   as a WAV through Chrome's fake microphone; "silent" runs use a silent WAV.
-// - The scorer (POST /api/read2lead-homework-say) is stubbed by ONE helper, sayBody(), in the exact shape of spec 3.1; each scenario
-//   scripts what it answers (sv.say). After the merge, swap sayBody() for the real scorer. Only that endpoint ever receives audio.
+// - The scorer (POST /api/read2lead-homework-say) is stubbed by ONE helper, sayBody(), whose answers come from the REAL server function
+//   scoreSay (imported, made-up transcripts); only the broken-answer scenarios use hand-made bodies. Each scenario scripts what it
+//   answers (sv.say). Only that endpoint ever receives audio.
 // - --shots <dir>: save k1..k7 at 390 and k2, k4, k5, k6 at 360 and 768 into <dir> (nothing else runs).
 import { chromium } from 'playwright-core';
 import http from 'node:http';
@@ -20,6 +21,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPictures } from '../../src/lib/osad-games/wake.mjs';
+import { scoreSay, properWordsOf } from '../../functions/lib/read2lead/homework-say.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST = path.join(ROOT, 'dist');
@@ -53,23 +55,22 @@ const VIDEO = fs.readFileSync(path.join(tmp, 'story.mp4'));
 // mode: 'pass' (every word green, 3 stars) | 'weak' (the last word yellow, 2 stars) | 'low' (first word green, the rest unheard, 1 star)
 //       | 'zero' (nothing right, 1 star). Round 3 answers with keys. Never carries a transcript.
 const STOPW = new Set('a an the and or but to of in on at is are was were do does did has have had i he she it we they you my his her your our their this that not with for from so as be'.split(' '));
+// The answers are made by the REAL scorer of the server (functions/lib/read2lead/homework-say.mjs, imported only): a made-up transcript
+// of what a child might say is scored against the story's real sentence, and the endpoint adds `ok:true` (as the real one does).
+const PROPER = properWordsOf(pack.sentences);
+const bare = w => w.replace(/[^A-Za-z'’-]/g, '');
+function transcriptFor(f, mode) {
+  const pic = PICS[Number(f.panel)];
+  const toks = (Number(f.round) === 3 ? pic.units.map(u => u.text).join(' ') : pic.units[Number(f.unit)].text).split(/\s+/).map(bare).filter(Boolean);
+  const content = Number(f.round) === 3 ? toks.filter(w => !STOPW.has(w.toLowerCase()) && w.length >= 2) : toks;
+  if (mode === 'pass') return content.join(' ');
+  if (mode === 'weak') return content.map((w, i) => (i === content.length - 1 ? (Number(f.round) === 3 ? '' : w.slice(0, -1) + 'z') : w)).join(' ');
+  if (mode === 'low') return Number(f.round) === 3 ? '' : content.slice(0, 1).join(' ');
+  return ''; // 'zero': nothing heard
+}
 function sayBody(f, mode = 'pass') {
   const pic = PICS[Number(f.panel)];
-  if (Number(f.round) === 3) {
-    const words = [...new Set(pic.units.flatMap(u => (u.text.toLowerCase().match(/[a-z']{3,}/g) || [])).filter(w => !STOPW.has(w)))].slice(0, 8);
-    const total = Math.max(1, words.length);
-    const said = mode === 'pass' ? total : mode === 'weak' ? Math.max(1, total - 1) : mode === 'low' ? 0 : 0;
-    const keys = words.map((t, i) => ({ t, on: i < said }));
-    const pass = said / total >= 0.4;
-    return { ok: true, pass, stars: said === total ? 3 : pass ? 2 : 1, correct: said, total, weak: (keys.find(k => !k.on) || { t: '' }).t, keys };
-  }
-  const toks = pic.units[Number(f.unit)].text.split(/\s+/).filter(Boolean);
-  const total = toks.length;
-  const right = mode === 'pass' ? total : mode === 'weak' ? total - 1 : mode === 'low' ? 1 : 0;
-  const words = toks.map((t, i) => ({ t, s: i < right ? 'ok' : mode === 'weak' && i === total - 1 ? 'near' : 'none' }));
-  const pass = right / total >= 0.5;
-  const weakTok = mode === 'pass' ? '' : (toks[mode === 'weak' ? total - 1 : right] || '').replace(/[^A-Za-z'’-]/g, '');
-  return { ok: true, pass, stars: right === total ? 3 : pass ? 2 : 1, correct: right, total, weak: weakTok, words };
+  return { ok: true, ...scoreSay({ round: Number(f.round), units: pic.units, unit: Number(f.unit), transcript: transcriptFor(f, mode), properWords: PROPER }) };
 }
 const parseForm = buf => {
   const t = buf.toString('latin1'), f = {};

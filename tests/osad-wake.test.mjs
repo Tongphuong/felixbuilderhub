@@ -8,6 +8,7 @@ import {
 } from '../src/lib/osad-games/wake.mjs';
 import { createSpeechEndDetector, micErrorKind, createWakeCapture } from '../src/lib/osad-games/wake-capture.mjs';
 import { createAudio } from '../src/lib/osad-games/audio.mjs';
+import { scoreSay } from '../functions/lib/read2lead/homework-say.mjs';
 
 const S = (si, text, s = 0, e = 1) => ({ si, text, s, e });
 const sents = [S(0, 'My dog runs.', 0, 1), S(0, 'He is fast.', 1, 2), S(1, 'We play.', 2, 3), S(2, 'Some birds eat seeds and nuts.', 3, 5)];
@@ -257,6 +258,44 @@ test('endCard 4.4: 💎 can no longer be had -> same card, "cho rõ hơn nhé", 
   assert.equal(endCard(pics5, [0, 1, 2, 3, 4], [0, 2, 4], false).line, 'Con nói lại hai tranh này cho rõ hơn nhé.');
   assert.equal(endCard(pics5, [0, 1, 2, 3, 4], [4], false).line, 'Con nói lại các tranh này cho rõ hơn nhé.');
   for (const c of [one, endCard(pics5, [0, 1, 2, 3, 4], [4], false)]) assert.ok(!/💎|kim cương/.test(c.line + c.button.label));
+});
+
+test('the REAL server scorer through parseAnswer + resultCard: pass / low / round 3 / empty transcript give the spec texts', () => {
+  const pics = buildPictures([S(0, 'Some birds eat seeds and nuts.', 0, 2), S(0, 'They like sunflower seeds.', 2, 4)]);
+  const units = pics[0].units;
+  const ask = (round, transcript, unit = 0) => ({ ok: true, ...scoreSay({ round, units, unit, transcript, properWords: new Set() }) });
+  // pass, all green
+  const all = parseAnswer(ask(1, 'some birds eat seeds and nuts'), 1);
+  assert.ok(all, 'the real shape is accepted'); assert.deepEqual(all.words.map(w => w.t), ['Some', 'birds', 'eat', 'seeds', 'and', 'nuts.']);
+  let c = resultCard(all, { round: 1, lows: 0, canEarn: true });
+  assert.deepEqual([c.kind, c.title, c.line, c.stars], ['pass', `Giỏi! ${all.correct}/${all.total} từ`, 'Con nói rất rõ!', 3]);
+  // pass with one word missing: the tip names it
+  const part = parseAnswer(ask(1, 'some birds eat seeds'), 1);
+  c = resultCard(part, { round: 1 });
+  assert.equal(part.weak, 'and', 'the real scorer names the FIRST missed word');
+  assert.equal(c.kind, 'pass'); assert.equal(c.line, 'Nghe lại chữ “and” rồi thử lần nữa nhé.'); assert.equal(c.stars, 2);
+  assert.ok(part.words.some(w => w.s === 'none') && part.words.some(w => w.s === 'ok'));
+  // low: 1st/2nd try, then the 3rd
+  const low = parseAnswer(ask(1, 'birds'), 1);
+  assert.equal(low.pass, false);
+  assert.deepEqual(['Gần được rồi!', 'Con nghe sách, rồi nói chậm cả câu nhé.'], (({ title, line }) => [title, line])(resultCard(low, { round: 1, lows: 1 })));
+  c = resultCard(low, { round: 1, lows: 3, canEarn: true });
+  assert.deepEqual([c.title, c.line, c.buttons.map(b => b.label)], ['Con cố gắng lắm!', 'Câu này khó. Con đi tiếp, lát nữa quay lại để nhận 💎 nhé.', ['Nói lại', 'Đi tiếp →']]);
+  // empty transcript = low with nothing right
+  const none = parseAnswer(ask(2, ''), 2);
+  assert.equal(none.correct, 0); assert.equal(none.pass, false);
+  c = resultCard(none, { round: 2, lows: 1 });
+  assert.deepEqual([c.title, c.line], ['Mình thử lại nhé!', 'Con nghe sách, rồi nói chậm cả câu nhé.']);
+  // round 3: keys, "said / goal" title, the round-3 lines
+  const r3 = parseAnswer(ask(3, 'birds eat sunflower seeds'), 3);
+  assert.ok(r3 && Array.isArray(r3.keys) && r3.keys.length === r3.total && r3.keys.filter(k => k.on).length === r3.correct, 'keys = total entries, correct = the ones on');
+  c = resultCard(r3, { round: 3, lows: 0 });
+  assert.equal(c.kind, 'pass'); assert.equal(c.title, `Giỏi! ${r3.correct}/${r3.total} từ`);
+  if (r3.weak) assert.equal(c.line, `Lần sau con thử nói thêm “${r3.weak}” nhé.`); else assert.equal(c.line, 'Con nói rất rõ!');
+  const r3low = parseAnswer(ask(3, ''), 3);
+  assert.deepEqual([r3low.correct, r3low.pass], [0, false]);
+  assert.equal(resultCard(r3low, { round: 3, lows: 1 }).line, 'Con nghe sách, rồi kể lại chậm thôi nhé.');
+  assert.equal(resultCard(r3low, { round: 3, lows: 3, canEarn: false }).line, 'Tranh này khó. Con đi tiếp nhé.');
 });
 
 function fakeForm() { return { fake: true }; }
