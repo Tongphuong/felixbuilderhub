@@ -67,9 +67,11 @@ function renderPlayDay(){
 /* What this visit knows about the story: the server's `mine[story]` plus "listened on this visit" (so a failed claim never blocks station 2 now). */
 /* "listened, but the 10💎 claim did not go through": remembered for this tab only, so the next station stays open when the child comes back from a game (the server has not heard it). */
 const vlKey=id=>'r2l_vl:'+id;
-const vlGet=id=>{try{return sessionStorage.getItem(vlKey(id))==='1';}catch{return false;}};
-const vlSet=id=>{try{sessionStorage.setItem(vlKey(id),'1');}catch{/* optional */}};
-const vlClear=id=>{try{sessionStorage.removeItem(vlKey(id));}catch{/* optional */}};
+/* The note belongs to ONE child: its value is that child's access code (trimmed, upper case, the same on the game page), so another child in the same tab never inherits it. */
+const vlWho=()=>String(accessCode()||'').trim().toUpperCase();
+const vlGet=id=>{try{const who=vlWho();return !!who&&sessionStorage.getItem(vlKey(id))===who;}catch{return false;}};
+const vlSet=id=>{try{const who=vlWho();if(who)sessionStorage.setItem(vlKey(id),who);}catch{/* optional */}};
+const vlClear=id=>{try{if(vlGet(id))sessionStorage.removeItem(vlKey(id));}catch{/* optional */}};
 function pathMine(){const id=selected&&selected.id,m={...(id&&selfMine[id]&&typeof selfMine[id]==='object'?selfMine[id]:{})};if(visitListened)m.listened=true;return m;}
 const gamePays=best=>best>=3?15:best>=2?10:0;
 function paintWallet(){const chip=$('path-wallet');chip.hidden=!(pathMode&&Number.isFinite(wallet));if(!chip.hidden)$('path-wallet-n').textContent=String(Math.trunc(wallet));}

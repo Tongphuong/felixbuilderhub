@@ -286,7 +286,8 @@ async function startSelf(story: string, playId: string) {
   let mine: any = info && info.mine && typeof info.mine === 'object' && info.mine[story] && typeof info.mine[story] === 'object' ? info.mine[story] : {};
   // A listen whose 10💎 claim failed in this tab: the library remembered it for this tab, so the next station stays open. Local state only; the server is never told.
   let heardHere = false;
-  try { heardHere = sessionStorage.getItem('r2l_vl:' + story) === '1'; } catch { /* optional */ }
+  const who = String(code || '').trim().toUpperCase();   // the note holds the code of the child who heard it; same normalisation as the library
+  try { heardHere = !!who && sessionStorage.getItem('r2l_vl:' + story) === who; } catch { /* optional */ }
   if (heardHere) mine = { ...mine, listened: true };
   if (info && Array.isArray(info.ready) && info.ready.includes(story) && !pathIsOpen(mine, playId === 'wake' ? 'wake' : playId)) { location.replace(selfUrl()); return; }
   view = 'game'; main.dataset.game = playId; show('game');

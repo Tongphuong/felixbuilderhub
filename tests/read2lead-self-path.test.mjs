@@ -78,7 +78,7 @@ test('payout labels: only what was really paid (station 1 claim failed, station 
 
 test('review round 1: the unclaimed listen is remembered per tab; the pop-up never offers a next station before the server has the play; stalls and labels', () => {
   const lib = read('src/scripts/read2lead-book-library.mjs'), hw = read('src/scripts/read2lead-homework.ts'), games = read('src/scripts/osad-homework-games.ts');
-  assert.match(lib, /const vlKey=id=>'r2l_vl:'\+id;/); assert.match(hw, /sessionStorage\.getItem\('r2l_vl:' \+ story\) === '1'[\s\S]*if \(heardHere\) mine = \{ \.\.\.mine, listened: true \}/);
+  assert.match(lib, /const vlKey=id=>'r2l_vl:'\+id;/); assert.match(hw, /sessionStorage\.getItem\('r2l_vl:' \+ story\) === who[\s\S]*if \(heardHere\) mine = \{ \.\.\.mine, listened: true \}/);
   assert.match(lib, /vlSet\(id\)\}?/); assert.match(lib, /vlClear\(id\);\n/, 'a paid claim removes the key');
   for (const f of ['getItem', 'setItem', 'removeItem']) assert.ok(lib.includes('sessionStorage.' + f), f + ' is wrapped in try/catch: ' + /const vl(Get|Set|Clear)/.test(lib));
   assert.match(lib, /const vlGet=id=>\{try\{/); assert.match(lib, /const vlSet=id=>\{try\{/); assert.match(lib, /const vlClear=id=>\{try\{/);
@@ -86,4 +86,14 @@ test('review round 1: the unclaimed listen is remembered per tab; the pop-up nev
   assert.match(lib, /dayFull=!!selfDay&&selfDay\.paid>=selfDay\.cap/);
   assert.match(lib, /const STALL_MS=60000/); assert.match(lib, /\(audioStage===2\|\|stalled\)\?'Con đọc xong rồi!'/);
   assert.match(lib, /status\.textContent=story\.pages\.length&&!path\?'Đang mở câu chuyện…':''/);
+});
+
+test('the unclaimed-listen note belongs to one child: value is the normalised code; clear never removes another child\'s note', () => {
+  const lib = read('src/scripts/read2lead-book-library.mjs'), hw = read('src/scripts/read2lead-homework.ts');
+  assert.match(lib, /const vlWho=\(\)=>String\(accessCode\(\)\|\|''\)\.trim\(\)\.toUpperCase\(\);/);
+  assert.match(lib, /return !!who&&sessionStorage\.getItem\(vlKey\(id\)\)===who;/);
+  assert.match(lib, /if\(who\)sessionStorage\.setItem\(vlKey\(id\),who\)/);
+  assert.match(lib, /const vlClear=id=>\{try\{if\(vlGet\(id\)\)sessionStorage\.removeItem/);
+  assert.match(hw, /const who = String\(code \|\| ''\)\.trim\(\)\.toUpperCase\(\);/);
+  assert.match(hw, /heardHere = !!who && sessionStorage/);
 });

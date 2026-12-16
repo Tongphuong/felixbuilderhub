@@ -893,7 +893,7 @@ try {
       await openPath(h, PG); await listenAll(h.page);
       await h.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 15000 });
       assert.equal(await states(h.page), 'done,now,lock,lock,lock'); assert.equal((await rowsOf(h.page))[0].gem.trim(), '✓');
-      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), '1', 'the unclaimed listen is remembered for this tab');
+      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), CODE, 'the unclaimed listen is remembered for this tab, under this child\'s code');
       await h.page.click('#path-rows .st[data-station="pic"]');
       await h.page.waitForURL(/\/read2lead\/homework/); await poll(h.page, () => window.__state && ['intro', 'not_ready', 'load_error'].includes(window.__state().stage) || /\/library/.test(location.pathname), null, 30000);
       assert.equal(await h.page.evaluate(() => location.pathname), '/read2lead/homework', 'station 2 opens the game (it is not sent back to the story)');
@@ -912,6 +912,26 @@ try {
       await openPath(g, PG); await listenAll(g.page); await g.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 15000 });
       assert.equal(await states(g.page), 'done,now,lock,lock,lock'); await g.context.close();
       ok('sessionStorage reading throws: the page still works');
+    }
+    // (1b) the note belongs to ONE child: A's failed claim, then B opens the same story in the same tab; A comes back (code typed in lower case) and still has it
+    {
+      const A = 'R2L-AAAA1', B = 'R2L-BBBB2'; const sv = makeSv({ failComplete: 1 }); const h = await newPage(browser, base, sv, { session: false });
+      await openLibrary(h, `?code=${A}`); await openStoryPage(h, PG); await h.page.waitForSelector('#path-rows .st'); await listenAll(h.page);
+      await h.page.waitForFunction(() => !document.getElementById('path-done').hidden, null, { timeout: 15000 });
+      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), A, 'A\'s note holds A\'s code');
+      await openLibrary(h, `?code=${B}`); await openStoryPage(h, PG); await h.page.waitForSelector('#path-rows .st'); await sleep(300);
+      assert.equal(await states(h.page), 'now,lock,lock,lock,lock', 'B never heard it: station 1 now, station 2 locked');
+      assert.equal(await h.page.$eval('#path-done', b => b.hidden), true, 'B gets no "Thử lại" for a story B never heard');
+      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), A, 'A\'s note survives B opening the story');
+      await h.page.goto(`${base}/read2lead/homework?story=${PG}&play=pic&code=${B}`); await h.page.waitForURL(/\/read2lead\/library\?story=/, { timeout: 20000 });
+      assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), A, 'A\'s note survives B\'s direct link');
+      await openLibrary(h, `?code=${A.toLowerCase()}`); await openStoryPage(h, PG); await h.page.waitForSelector('#path-rows .st'); await sleep(300);
+      assert.equal(await states(h.page), 'done,now,lock,lock,lock', 'A (code typed in lower case) still has station 2 open');
+      assert.equal(await h.page.$eval('#path-done', b => b.textContent), 'Thử lại');
+      await h.page.click('#path-done'); await h.page.waitForFunction(() => /\+10 kim cương/.test(document.getElementById('path-say').textContent), null, { timeout: 15000 });
+      assert.equal(sv.completes.length, 1); assert.equal(await h.page.evaluate(id => sessionStorage.getItem('r2l_vl:' + id), PG), null, 'A\'s paid retry removes A\'s note');
+      ok('the unclaimed-listen note is one child\'s: B in the same tab sees listen:now pic:lock and no "Thử lại", B\'s direct link goes back to the story, A (lower-case code) keeps station 2 and "Thử lại" and the retry pays A');
+      noErrors(h, 'fix2-1b'); await h.context.close();
     }
     // (2) the save fails: no "Trạm tiếp →"; the retry works and brings it back; tapping it opens the next game
     {
