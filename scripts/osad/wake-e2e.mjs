@@ -64,7 +64,17 @@ function transcriptFor(f, mode) {
   const toks = (Number(f.round) === 3 ? pic.units.map(u => u.text).join(' ') : pic.units[Number(f.unit)].text).split(/\s+/).map(bare).filter(Boolean);
   const content = Number(f.round) === 3 ? toks.filter(w => !STOPW.has(w.toLowerCase()) && w.length >= 2) : toks;
   if (mode === 'pass') return content.join(' ');
-  if (mode === 'weak') return content.map((w, i) => (i === content.length - 1 ? (Number(f.round) === 3 ? '' : w.slice(0, -1) + 'z') : w)).join(' ');
+  if (mode === 'weak') {
+    if (Number(f.round) === 3) return content.slice(0, -1).join(' '); // one content word left out
+    // the last word said badly: the real scorer decides what is "close" (yellow), so try a few mispronunciations until it says so
+    const last = content[content.length - 1], head = content.slice(0, -1).join(' ');
+    const units = pic.units;
+    for (const bad of [last.slice(0, -1) + 'k', 'm' + last.slice(1), last.slice(0, 2) + 'x', last.slice(0, 1) + 'ox', last + 'gets']) {
+      const r = scoreSay({ round: 2, units, unit: Number(f.unit), transcript: `${head} ${bad}`, properWords: PROPER });
+      if (r.words[r.words.length - 1].s === 'near') return `${head} ${bad}`;
+    }
+    return `${head} ${last.slice(0, 1)}ox`;
+  }
   if (mode === 'low') return Number(f.round) === 3 ? '' : content.slice(0, 1).join(' ');
   return ''; // 'zero': nothing heard
 }
