@@ -90,6 +90,9 @@ export function storyBoxHtml(raw, opts = {}) {
 export const loadingBoxHtml = () => `<section class="gr"><div class="gr-h"><h3 class="gr-t">${T.heading}</h3></div><p class="gr-state" role="status">${T.loading}</p></section>`;
 export const failedBoxHtml = () => `<section class="gr"><div class="gr-h"><h3 class="gr-t">${T.heading}</h3></div><p class="gr-state" role="status">${T.failed}</p><button type="button" class="gr-retry" data-gr-retry>${T.retry}</button></section>`;
 
+/** The cache/loader key of one marking result: kid AND story (a Level 1 kid hands in two stories a week). */
+export const resultsKey = (code, taskId) => `${code}|${taskId}`;
+
 /** What one answer from osad-results means: { status: 'ok', story | stories, name } or { status: 'error' }. Never throws. */
 export function classifyAnswer(httpOk, body) {
   try {

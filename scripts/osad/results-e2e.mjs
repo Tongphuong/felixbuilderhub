@@ -89,21 +89,28 @@ async function newPage(browser, base, size, ctl) {
     if (p === '/api/admin/osad-catalogue') return json(route, { ok: true, stories: [{ key: 'L1_Feb_04', level: 1, month: 'Feb', num: 4, title: 'What Do Birds Eat?' }] });
     if (p === '/api/admin/classes/c1/osad-submissions') {
       if (u.searchParams.get('sub')) return route.fulfill({ status: 200, contentType: 'video/mp4', body: VIDEO });
+      if (ctl.two) {   // a Level 1 kid: An also handed in the week's second story
+        return json(route, { ...submissions,
+          submissions: [...submissions.submissions, { code: 'AN-1', student_name: 'An', id: 's5', story_key: 'L1_Jan_29', title: 'Yellow', mode: 'retell', submitted_at: '2026-12-15T12:50:00Z', task_id: 't2', mark: null }],
+          assignments: [...submissions.assignments, { task_id: 't2', story_key: 'L1_Jan_29', mode: 'retell', assigned_at: '2026-12-14T01:00:00Z', due_date: '2026-12-20', codes: kidNames.map(([, c]) => c) }] });
+      }
       return json(route, submissions);
     }
     if (p === '/api/admin/classes/c1/osad-grade') { ctl.grades.push(JSON.parse(route.request().postData())); const b = ctl.grades.at(-1); return json(route, { ok: true, mark: { diamonds: b.diamonds, note: b.note } }); }
     if (p === '/api/admin/classes/c1/osad-board') return json(route, boardReply());
     if (p === '/api/admin/classes/c1/osad-results') {
       const code = u.searchParams.get('code'), task = u.searchParams.get('task'), week = u.searchParams.get('week');
-      const m = ctl.mode[code] || 'ok';
+      const hk = ctl.mode[code + '|' + task] ? code + '|' + task : code;   // a mode can be set for one kid+story or for the whole kid
+      const m = ctl.mode[hk] || 'ok';
       ctl.asked.push({ code, task, week });
-      if (m === 'hold') await new Promise((res) => { (ctl.held[code] ||= []).push(res); });
+      if (m === 'hold') await new Promise((res) => { (ctl.held[hk] ||= []).push(res); });
       if (m === 'fail') return json(route, { ok: false, error_vi: 'x' }, 500);
       if (m === '404') return json(route, { ok: false, error: 'not_found', error_vi: 'Không tìm thấy.' }, 404);
       if (m === 'unreadable') return json(route, { ok: true, unreadable: true, stories: [] });
       if (m === 'garbage') return route.fulfill({ status: 200, contentType: 'text/html', body: '<html>oops' });
       if (m === 'odd') return json(route, { ok: true, student_name: 'X', stories: [{ title: 5, stations: 'no' }, null] });
-      if (week && code === 'DU-3') return json(route, { ok: true, student_name: 'Đức', week_start: week, due_date: '2026-12-20', stories: [DUC_1, DUC_2] });
+      if (week && code === 'DU-3') return json(route, { ok: true, student_name: 'Đức', week_start: week, due_date: '2026-12-20', stories: [ctl.longTitle ? { ...DUC_1, title: 'Supercalifragilisticexpialidocious'.repeat(3) } : DUC_1, DUC_2] });
+      if (!week && task === 't2') return json(route, { ok: true, student_name: 'An', stories: [story({ task_id: 't2', story_key: 'L1_Jan_29', title: 'Yellow', listens: 7, bonus: [], missed: [] })] });
       if (week) return json(route, { ok: true, student_name: 'An', week_start: week, due_date: '2026-12-20', stories: [story(), story({ task_id: 't2', title: 'Yellow', video: { status: 'marked', mark: { diamonds: 20 } } })] });
       const k = KIDS[code] || KIDS['AN-1'];
       return json(route, { ok: true, student_name: k.name, stories: [k.story] });
@@ -252,6 +259,31 @@ async function markingScenarios(browser, base) {
   assert.equal(ctl.asked.filter((a) => a.code === 'AN-1').length, 1, 'An was asked once');
   ok('marking: answers are kept for the session per kid and week (An asked once)');
   await env.context.close();
+
+  // --- 5. ONE kid, TWO stories (every Level 1 kid): each story shows its own results, also when story 1 answers late
+  for (const late of [false, true]) {
+    ctl = newCtl(); ctl.two = true; if (late) ctl.mode['AN-1|t1'] = 'hold';
+    env = await openMarking(browser, base, size, ctl); page = env.page;
+    assert.equal(await page.locator('#hwm-name').innerText(), 'An');
+    if (late) { await page.waitForSelector('#hwm-results .gr-state'); } else { await page.waitForSelector('#hwm-results .gr-list'); assert.match(await boxText(page), /nghe 12 lần/); }
+    await page.selectOption('#hwm-week', 't2');
+    await page.waitForFunction(() => document.querySelector('#hwm-results .gr-list') !== null);
+    assert.match(await boxText(page), /nghe 7 lần/, 'story 2 shows story 2');
+    assert.equal(await page.locator('#hwm-name').innerText(), 'An');
+    if (late) {
+      release(ctl, 'AN-1|t1'); await sleep(400);
+      assert.match(await boxText(page), /nghe 7 lần/, "story 1's late answer never shows on story 2");
+      assert.doesNotMatch(await boxText(page), /nghe 12 lần/);
+    }
+    await page.selectOption('#hwm-week', 't1');
+    await page.waitForFunction(() => /nghe 12 lần/.test(document.getElementById('hwm-results').innerText));
+    assert.doesNotMatch(await boxText(page), /nghe 7 lần/);
+    assert.equal(ctl.asked.filter((a) => a.code === 'AN-1' && a.task === 't1').length, 1, 'story 1 asked once');
+    assert.equal(ctl.asked.filter((a) => a.code === 'AN-1' && a.task === 't2').length, 1, 'story 2 asked once');
+    assert.deepEqual(env.errors, []);
+    ok(`marking 390: one kid, two stories: story 1 and story 2 each show their own results${late ? ", also when story 1's answer arrives late" : ''}`);
+    await env.context.close();
+  }
 }
 
 // ================= board dialog =================
@@ -336,6 +368,32 @@ async function boardScenarios(browser, base) {
   const t = await dlgText(page);
   assert.match(t, /^An/); assert.doesNotMatch(t, /NOT in the story|nghe 4 lần|nghe 0 lần/);
   ok("board: a late answer for Đức never shows in An's dialog");
+  await env.context.close();
+
+  // a call that hangs ends after 20 s in the failure line + Thử lại (the page clock is moved on, not waited for)
+  ctl = newCtl(); ctl.mode['DU-3'] = 'hold';
+  env = await newPage(browser, base, size, ctl); page = env.page;
+  await page.clock.install();
+  await page.goto(`${base}/admin/osad-board?class=c1`); await page.waitForSelector('button.kid');
+  await kidBtn(page, 'Đức').click(); await page.waitForSelector('.kv-c');
+  assert.match(await dlgText(page), /Đang tải…/);
+  await page.clock.runFor(19000); assert.match(await dlgText(page), /Đang tải…/, 'still loading at 19 s');
+  await page.clock.runFor(2000);
+  await page.waitForSelector('.kv-c .note-err');
+  assert.match(await dlgText(page), /Chưa đọc được kết quả của bạn này\./);
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('.kv-c')), true, 'focus stays in the dialog');
+  delete ctl.mode['DU-3']; release(ctl, 'DU-3');
+  await page.locator('[data-act=kidretry]').click(); await page.waitForSelector('.kv-c .gr-list');
+  ok('board 1280: a hanging call ends after 20 s in the failure line + Thử lại; retry then shows the boxes');
+  await env.context.close();
+
+  // one very long word in a story title: nothing scrolls sideways at 360
+  ctl = newCtl(); ctl.longTitle = true;
+  env = await openBoard(browser, base, { width: 360, height: 800 }, ctl); page = env.page;
+  await kidBtn(page, 'Đức').click(); await page.waitForSelector('.kv-c .gr-list');
+  assert.match(await dlgText(page), /Supercalifragilistic/);
+  await noSideways(page, '.kv-c', 'board dialog, long title, 360');
+  ok('board 360: a very long word in a story title does not make the dialog scroll sideways');
   await env.context.close();
 }
 

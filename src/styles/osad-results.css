@@ -2,7 +2,7 @@
 .gr{margin-top:14px;border:3px solid #17324D;border-radius:18px;background:#F3FAFF;padding:10px 12px;color:#17324D;font-family:'Nunito',sans-serif;min-width:0}
 .gr *{box-sizing:border-box}
 .gr-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font:800 20px/1.1 'Baloo 2',sans-serif}
-.gr-t{margin:0;font:inherit}
+.gr-t{margin:0;font:inherit;min-width:0;overflow-wrap:anywhere}
 .gr-ear{font:900 14px 'Nunito',sans-serif;color:#3D5268}.gr-ear.low{color:#B3122E}
 .gr-list{list-style:none;margin:6px 0 0;padding:0}
 .gr-row{display:flex;align-items:center;gap:8px;min-height:38px;border-top:2px solid #DCE9F2;font-weight:800;font-size:16px}

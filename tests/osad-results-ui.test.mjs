@@ -197,3 +197,28 @@ test('css: the story box matches the approved classes and the page imports it', 
   for (const c of ['.gr{', '.gr-h{', '.gr-ear.low', '.gr-row{', '.gr-stars', '.gr-p{', '.gr-no', '.gr-lock', '.gr-extra', '.gr-none', '.gr-miss', '.gr-q', '.kv-v']) assert.ok(css.includes(c), c);
   assert.match(read('src/pages/admin/classes.astro'), /import '\.\.\/\.\.\/styles\/osad-results\.css';/);
 });
+
+// ---------- one kid, TWO stories in the same week (every Level 1 kid): the key is kid AND story ----------
+test('key: the same kid with two stories has two keys; the marking page builds its key with the task', () => {
+  assert.notEqual(R.resultsKey('AN-1', 't1'), R.resultsKey('AN-1', 't2'));
+  assert.equal(R.resultsKey('AN-1', 't1'), 'AN-1|t1');
+  const src = read('src/pages/admin/classes.astro');
+  assert.match(src, /const resultsKey = \(row: MarkRow\) => resultsKeyOf\(row\.code, row\.task_id\);/);
+  assert.match(src, /task=\$\{encodeURIComponent\(String\(row\.task_id\)\)\}/, 'the request names the story too');
+});
+
+test('loader: story 1 then story 2 of the same kid each show their own results, also when story 1 answers late', async () => {
+  const r = rig();
+  const k1 = R.resultsKey('AN-1', 't1'), k2 = R.resultsKey('AN-1', 't2');
+  r.loader.show(k1, 'u1'); r.loader.show(k2, 'u2');
+  r.gates.u2.res(okBody('Story Two')); await new Promise((x) => setTimeout(x, 0));
+  r.gates.u1.res(okBody('Story One')); await new Promise((x) => setTimeout(x, 0));
+  assert.deepEqual(r.states.at(-1), [k2, 'ok', 'Story Two'], 'story 2 still shows story 2');
+  r.loader.show(k1, 'u1');
+  assert.deepEqual(r.states.at(-1), [k1, 'ok', 'Story One'], 'story 1 shows its own (kept) answer');
+  assert.deepEqual(r.asked, ['u1', 'u2']);
+});
+
+test('css: a very long word in a story title cannot widen the box', () => {
+  assert.match(read('src/styles/osad-results.css'), /\.gr-t\{[^}]*min-width:0;overflow-wrap:anywhere/);
+});

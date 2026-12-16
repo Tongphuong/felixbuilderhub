@@ -201,7 +201,7 @@ import '../../styles/osad-results.css';
     import { renderMonster } from '../../lib/monster-avatar';
     import { copyStudentLink, LINK_TEXT } from '../../lib/student-link.mjs';
     import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
-    import { createResultsLoader, storyBoxHtml, loadingBoxHtml, failedBoxHtml } from '../../lib/osad-results-view.mjs';
+    import { createResultsLoader, resultsKey as resultsKeyOf, storyBoxHtml, loadingBoxHtml, failedBoxHtml } from '../../lib/osad-results-view.mjs';
     import { INBOX_PATH, T as INBOX_T, hasUnsavedMark, resolveMarkTarget } from '../../lib/osad-inbox-view.mjs';
     import {
       fireRewardCannon,
@@ -976,7 +976,7 @@ import '../../styles/osad-results.css';
     // "Kết quả game" box (spec 3.2). Nothing here awaits anything marking needs: it never touches the video, the 💎, the note or Save.
     // A slow, failed, 404 or unreadable answer only changes this box; an answer that arrives late for another kid is dropped by the loader.
     const resultsBox = $hwm('hwm-results');
-    const resultsKey = (row: MarkRow) => `${row.code}|${row.task_id}`;
+    const resultsKey = (row: MarkRow) => resultsKeyOf(row.code, row.task_id);
     let resultsRow: MarkRow | null = null;
     const results = createResultsLoader({
       fetch: (u: string) => fetch(u, { credentials: 'same-origin' }),

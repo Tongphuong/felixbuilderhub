@@ -475,3 +475,41 @@ test('board: wiring keeps focus, Escape, outside tap and the page lock', () => {
   assert.match(read('src/styles/osad-board.css'), /@media \(max-width:699px\)\{[^@]*\.kv\{padding:0;align-items:flex-end/);
   assert.match(read('src/styles/osad-board.css'), /^@import '\.\/osad-results\.css';/m);
 });
+
+test('board: a call that hangs gets the failure line + Thử lại after the injected 20 s; close clears the timer; a late answer after the timeout is ignored', async () => {
+  const timers = []; const cleared = []; let changes = 0;
+  const setTimer = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  const clearTimer = (t) => cleared.push(t);
+  let release;
+  const r = withResults(() => new Promise((res) => { release = () => res(json(resultsReply('Na'))); }));
+  const b = createBoard({ fetch: r.fetch, classId: 'c1', now: NOW, setTimer, clearTimer, onChange: () => { changes++; } });
+  await b.init();
+  const p = b.openKid(0);
+  assert.equal(timers.length, 1); assert.equal(timers[0].ms, 20000);
+  assert.match(b.render(), /Đang tải…/);
+  timers[0].fn();
+  assert.equal(changes, 1);
+  let h = b.render();
+  assert.match(h, /Chưa đọc được kết quả của bạn này\./); assert.match(h, /data-act="kidretry"/);
+  release(); await p;
+  assert.match(b.render(), /Chưa đọc được kết quả của bạn này\./, 'the late answer did not flip the line');
+  // retry starts a fresh timer; a good answer clears it
+  const p2 = b.retryKid();
+  assert.equal(timers.length, 2);
+  release(); await p2;
+  assert.match(b.render(), /Blue Boat/);
+  assert.ok(cleared.includes(2), 'the timer is cleared when the answer comes');
+  // close clears the timer, and a timer that still fires after close does nothing
+  const p3 = b.openKid(1); b.closeKid();
+  assert.ok(cleared.includes(3), 'close clears the timer');
+  const before = changes; timers[2].fn(); assert.equal(changes, before);
+  release(); await p3;
+  assert.ok(!/class="kv"/.test(b.render()));
+});
+
+test('board: without an injected timer nothing changes (tests and old callers)', async () => {
+  const b = createBoard({ fetch: withResults(() => json(resultsReply('Na'))).fetch, classId: 'c1', now: NOW });
+  await b.init(); await b.openKid(0);
+  assert.match(b.render(), /Blue Boat/);
+  assert.match(read('src/scripts/osad-board.ts'), /setTimer: \(fn, ms\) => setTimeout\(fn, ms\), clearTimer: \(t\) => clearTimeout\(t\), onChange: \(\) => draw\(\)/);
+});

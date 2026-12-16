@@ -14,7 +14,7 @@ const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp
 const GENERIC_ERR = 'Chưa làm được, thầy bấm lại giúp em nhé.';
 const LOST_ERR = 'Mất kết nối, thầy thử lại nhé.';
 
-export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> | null }) {
+export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>; classId: string; now?: () => Date; copyLink?: (code: string) => Promise<{ copied: boolean; link: string }> | null; setTimer?: (fn: () => void, ms: number) => any; clearTimer?: (t: any) => void; onChange?: () => void; resultsTimeoutMs?: number }) {
   const api = `/api/admin/classes/${encodeURIComponent(deps.classId)}`;
   const today = () => vnDate(deps.now ? deps.now() : new Date());
   const st: any = {
@@ -139,15 +139,27 @@ export function createBoard(deps: { fetch: (u: string, i?: any) => Promise<any>;
     const week = st.board.week_start;
     st.kid = { open: true, i, name: row.student_name || '', week, due: st.board.due_date || '', state: 'loading', stories: [], pending: 'in' };
     const k = st.kid;
+    // a call that hangs ends in the failure line + "Thử lại" after the same 20 s as the marking box (timer injected, so tests can drive it)
+    clearKidTimer();
+    if (deps.setTimer) kidTimer = deps.setTimer(() => {
+      kidTimer = null;
+      if (kidSeq !== mine || st.kid !== k || k.state !== 'loading') return;
+      k.state = 'error';
+      if (deps.onChange) deps.onChange();
+    }, deps.resultsTimeoutMs || 20000);
     try {
       const { r, d } = await getJson(`${api}/osad-results?code=${encodeURIComponent(row.code)}&week=${encodeURIComponent(week)}`);
-      if (kidSeq !== mine || st.kid !== k) return;
+      if (kidSeq !== mine || st.kid !== k || k.state !== 'loading') return;   // closed, replaced by a newer tap, or already timed out
+      clearKidTimer();
       const c: any = classifyAnswer(!!r.ok, d);
       if (c.status === 'ok') { k.state = 'ok'; k.stories = c.stories; } else k.state = 'error';
-    } catch { if (kidSeq === mine && st.kid === k) k.state = 'error'; }
+    } catch { if (kidSeq === mine && st.kid === k && k.state === 'loading') { clearKidTimer(); k.state = 'error'; } }
   }
+  let kidTimer: any = null;
+  function clearKidTimer() { if (kidTimer !== null && deps.clearTimer) deps.clearTimer(kidTimer); kidTimer = null; }
   function closeKid() {
     if (!st.kid.open) return;
+    clearKidTimer();
     kidSeq++;
     st.kid.open = false; st.kid.pending = 'back';
   }
@@ -271,6 +283,7 @@ if (typeof document !== 'undefined' && document.getElementById('ob-root')) {
     root.innerHTML = '<p class="status">Thiếu mã lớp. <a href="/admin/classes">← Về trang lớp</a></p>';
   } else {
     const app = createBoard({ fetch: (u, i) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), classId,
+      setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t), onChange: () => draw(),
       copyLink: (code) => copyStudentLink({ fetch: (u: string, i?: any) => fetch(u, { credentials: 'same-origin', ...(i || {}) }), code, origin: location.origin, clipboard: navigator.clipboard, ClipboardItem: (window as any).ClipboardItem, Blob }) });
     const draw = () => {
       const y = window.scrollY;
