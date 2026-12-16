@@ -26,6 +26,7 @@ import {
 } from '../../../../lib/read2lead/osad-homework.mjs';
 import { gamePackKey, validateGamePack } from '../../../../lib/read2lead/osad-games.mjs';
 import { storedTries } from '../../../../lib/read2lead/osad-wake.mjs';
+import { itemText } from '../../../../lib/read2lead/game-results.mjs';
 import { resolveNow, vietnamToday } from '../../../../lib/read2lead/osad-listen.mjs';
 
 const MAX_WEEKS = 12;
@@ -40,21 +41,6 @@ async function approvedData(env, storyKey) {
   } catch {
     return null;
   }
-}
-
-/** text/answer of one missed item from the approved pack, or null when the item does not exist. */
-function itemText(pack, item) {
-  const quiz = /^quiz\.(\d+)$/.exec(item);
-  if (quiz) {
-    const q = pack.extra?.quiz?.[Number(quiz[1])];
-    return q ? { text: q.q, answer: Array.isArray(q.a) ? q.a[0] : '' } : null;
-  }
-  const fix = /^fix\.(\d+)\.(\d+)$/.exec(item);
-  if (fix) {
-    const f = pack.extra?.fix?.[Number(fix[1])]?.[Number(fix[2])];
-    return f ? { text: `“${f.fake}” → “${f.word}”`, answer: pack.sentences?.[f.s]?.text ?? '' } : null;
-  }
-  return null;
 }
 
 export async function onRequestGet(context) {

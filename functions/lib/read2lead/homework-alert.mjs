@@ -12,6 +12,45 @@ function clean(value, max) {
   return Array.from(text).slice(0, max).join('').trim();
 }
 
+const MAX_TEXT = 4096; // Telegram's limit for one message
+const isCount = (n) => Number.isInteger(n) && n >= 0;
+
+/** One game row of the message: stars when there are some, else "đã chơi, chưa có sao" (played) or "chưa chơi". */
+function stationLine(station) {
+  const title = clean(station?.title, MAX.title);
+  if (!title || !isCount(station?.best) || !isCount(station?.plays)) throw new Error('bad station');
+  if (station.best >= 1) return `${title} ${'⭐'.repeat(Math.min(3, station.best))}`;
+  return `${title}: ${station.plays >= 1 ? 'đã chơi, chưa có sao' : 'chưa chơi'}`;
+}
+
+/** The "🎮 ..." lines of the games (R2L-GAME-RESULTS 2.4) as { text, entities } with offsets from the start of `text`,
+ * or null when there is nothing to say. Throws on a malformed `games` (the caller then sends the message without it). */
+function gamesBlock(games, withOthers) {
+  const lead = '🎮 ';
+  let text = '';
+  const entities = [];
+  const addTitleLine = (title, rest) => {
+    const name = clean(title, MAX.title);
+    if (!name) throw new Error('bad title');
+    if (text) text += '\n';
+    entities.push({ type: 'bold', offset: text.length + lead.length, length: name.length });
+    text += `${lead}${name}${rest}`;
+  };
+  if (games.story !== null && games.story !== undefined) {
+    if (!Array.isArray(games.story.stations)) throw new Error('bad stations');
+    addTitleLine(games.story.title, '');
+    for (const station of games.story.stations) text += `\n${stationLine(station)}`;
+  }
+  if (withOthers) {
+    if (!Array.isArray(games.others)) throw new Error('bad others');
+    for (const other of games.others) {
+      if (!isCount(other?.passed) || !isCount(other?.total)) throw new Error('bad other');
+      addTitleLine(other.title, `: qua ${other.passed}/${other.total} game${other.video_sent === true ? '' : ', chưa nộp video'}`);
+    }
+  }
+  return text ? { text, entities } : null;
+}
+
 /** The sendMessage body (pure). No parse_mode: the name is made bold with an entity measured in UTF-16 units. */
 export function buildHomeworkAlert({ alert, chatId, origin }) {
   const name = clean(alert?.student_name, MAX.name) || NAME_FALLBACK;
@@ -22,10 +61,25 @@ export function buildHomeworkAlert({ alert, chatId, origin }) {
   const waiting = Number.isInteger(alert?.waiting) && alert.waiting >= 0 ? alert.waiting : null;
   const second = `“${title}”${waiting === null ? '' : ` · Đang chờ chấm: ${waiting} video`}`;
   const link = `${String(origin ?? '').replace(/\/+$/, '')}/admin/classes?class=${encodeURIComponent(alert?.class_id ?? '')}&mark=1&sub=${encodeURIComponent(alert?.sub_id ?? '')}`;
+  let text = `${first}\n${second}`;
+  const entities = [{ type: 'bold', offset: lead.length, length: name.length }]; // String length = UTF-16 units, as Telegram counts
+  // The games part never costs the message: anything malformed or too long -> the message as before (others go first when too long).
+  if (alert?.games && typeof alert.games === 'object') {
+    for (const withOthers of [true, false]) {
+      let block = null;
+      try { block = gamesBlock(alert.games, withOthers); } catch { break; }
+      if (!block) continue;
+      const base = text.length + 1;
+      if (base + block.text.length >= MAX_TEXT) continue;
+      text = `${text}\n${block.text}`;
+      for (const entity of block.entities) entities.push({ ...entity, offset: base + entity.offset });
+      break;
+    }
+  }
   return {
     chat_id: chatId,
-    text: `${first}\n${second}`,
-    entities: [{ type: 'bold', offset: lead.length, length: name.length }], // String length = UTF-16 units, as Telegram counts
+    text,
+    entities,
     reply_markup: { inline_keyboard: [[{ text: '👉 Mở để chấm', url: link }]] },
   };
 }
@@ -64,13 +118,17 @@ const LOOKUP_TIMEOUT_MS = 5000;
  * (throw, bad receipt, 4xx/5xx, bad body, 5 s cap). Never rejects. */
 async function lookupAlert(callAccount, { code, id, replaced }, timeoutMs) {
   const work = (async () => {
+    // The games part reads more rows. The account layer answers 503 after ANY storage read error, so after a failure
+    // (not a 409) we ask ONCE more with `basic: true`, which skips every games read: the teacher still gets the full message.
+    let basic = false;
     for (let tryNumber = 0; tryNumber < LOOKUP_TRIES; tryNumber++) {
-      const response = await callAccount('alert', { code, id });
+      const response = await callAccount('alert', basic ? { code, id, basic: true } : { code, id });
       if (!response) return null;
       let data = null;
       try { data = await response.json(); } catch { data = null; }
       if (response.status === 409 && data?.error === 'account_changed_retry') continue;
       if (response.status === 200 && data?.ok === true && data.alert && typeof data.alert === 'object') return { ...data.alert, replaced: replaced === true };
+      if (response.status !== 200 && !basic) { basic = true; tryNumber--; continue; }
       return null;
     }
     return null;

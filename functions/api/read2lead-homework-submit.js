@@ -273,7 +273,7 @@ async function handleAlertPhase(context) {
   if (!codeRecord) return notFound();
   const submission = (await loadOsadRecord(kv, code)).submissions.find((s) => s.id === id);
   if (!submission) return notFound();
-  const alert = await buildSavedAlert(context.env, { code, codeRecord, submission });
+  const alert = await buildSavedAlert(context.env, { code, codeRecord, submission, basic: body.basic === true });
   return alert ? json({ ok: true, alert }, 200) : notFound();
 }
 

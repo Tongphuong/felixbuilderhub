@@ -47,6 +47,7 @@ function fakeBucket(initial = {}) {
       objects.set(key, { size: total }); this.puts.push(key); return { size: total };
     },
     async delete(key) { this.deletes.push(key); objects.delete(key); },
+    async list({ prefix = '' } = {}) { return { objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; },
   };
 }
 const namespaceOf = (fetchImpl) => ({ idFromName: () => EXISTING_TEST_OBJECT, get: () => ({ fetch: fetchImpl }) });
@@ -77,19 +78,43 @@ function telegram(behaviour = () => Response.json({ ok: true })) {
 }
 
 /** A REAL account service + REAL handler behind the REAL gateway, with a context that records waitUntil. */
-function world({ nameB = 'Testb', apis = ['Date'], hangAlert = false } = {}) {
+function world({ nameB = 'Testb', apis = ['Date'], hangAlert = false, failGamesRead = false, damageAssignOnAlert = false } = {}) {
   mock.timers.enable({ apis, now: DEC5 });
   const db = new DatabaseSync(':memory:');
   const transaction = (work) => { db.exec('BEGIN IMMEDIATE'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   const bucket = fakeBucket({ [OSAD_CATALOGUE_KEY]: JSON.stringify(CATALOGUE) });
+  // R2L-GAME-RESULTS: `failGamesRead` makes a REAL storage read throw (the games read of the assignment row), but only for an
+  // `alert` phase without `basic`, so the kid's save is untouched. `damageAssignOnAlert` breaks that row's JSON instead.
+  let armed = false;
+  const serviceDb = new Proxy(db, {
+    get(target, prop) {
+      const value = target[prop];
+      if (typeof value !== 'function') return value;
+      if (prop !== 'prepare') return value.bind(target);
+      return (sql) => new Proxy(target.prepare(sql), {
+        get(statement, name) {
+          const fn = statement[name];
+          if (typeof fn !== 'function') return fn;
+          return (...args) => { if (armed && JSON.stringify(args).includes('osad_assign:class-a')) throw new Error('synthetic storage read failure'); return fn.apply(statement, args); };
+        },
+      });
+    },
+  });
   const forbidden = { async get() { throw Error('legacy KV must not be reached'); }, async put() { throw Error('legacy KV must not be reached'); } };
-  const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD, READ2LEAD_CODES: forbidden, READ2LEAD_PROGRESS: forbidden, R2L_MEDIA: bucket } });
+  const service = createRead2LeadAccountService({ db: serviceDb, transaction, infrastructure: { ADMIN_PASSWORD, READ2LEAD_CODES: forbidden, READ2LEAD_PROGRESS: forbidden, R2L_MEDIA: bucket } });
+  const alertBodies = [];
   const namespace = namespaceOf(async (request) => {
     if (hangAlert && request.headers.get(HOMEWORK_UPLOAD_HEADER) === 'alert') return new Promise(() => {});
-    const response = await service(request);
+    const isAlert = request.headers.get(HOMEWORK_UPLOAD_HEADER) === 'alert';
+    let alertBody = null;
+    if (isAlert) { alertBody = await request.clone().json().catch(() => null); alertBodies.push(alertBody); }
+    if (isAlert && damageAssignOnAlert) db.prepare('UPDATE read2lead_account_kv SET value=? WHERE key=?').run('[broken', 'osad_assign:class-a');
+    armed = failGamesRead && isAlert && alertBody?.basic !== true;
+    let response;
+    try { response = await service(request); } finally { armed = false; }
     return new Response(response.body, { status: response.status, headers: new Headers([...response.headers, ...Object.entries(receipt())]) });
   });
-  const w = { db, bucket, service, pending: [], env: gatewayEnv(namespace, bucket, KEYS) };
+  const w = { db, bucket, service, alertBodies, pending: [], env: gatewayEnv(namespace, bucket, KEYS) };
   w.ready = async () => {
     await service(new Request(`${ORIGIN}/api/read2lead-osad-video?code=NONE&story=L1_Apr_01`));
     const put = (key, value) => db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run('codes', key, JSON.stringify(value));
@@ -725,4 +750,78 @@ test('inbox: a stored row that parses but is not an object (number, string, arra
     assert.equal(data.total, 1, stored);
     assert.equal(await countWaiting(env), 1, stored);
   }
+});
+
+// ---- R2L-GAME-RESULTS: the games part of the message ----------------------------------------------------------
+
+const TODAYS_TEXT = '🎬 Testa (Lớp Sao Mai) vừa nộp video\n“Zorp Visits The Moon” · Đang chờ chấm: 1 video';
+const PACK_KEY = 'osad/games/L1_Apr_01/data.json';
+/** The kid already played some games of the story (an input record; every state is computed by stationStates). */
+const seedGames = (w) => {
+  w.bucket.objects.set(PACK_KEY, '{}'); // the alert only asks whether the approved pack file exists
+  w.put(`osad_hw:${CODE_A}`, { schema_version: 1, submissions: [], games: { L1_Apr_01: { pic: { best: 3, plays: 1, paid: 15 }, boss: { best: 2, plays: 1, paid: 0 }, fix_mem: { best: 0, plays: 1, paid: 0 } } } });
+};
+
+test('R1 through the real gateway and service: the games lines ride on the message, the code and the video key do not', async () => {
+  await inWorld(async (w) => {
+    seedGames(w);
+    const tg = telegram(); tg.release();
+    const r = await w.run(videoRequest(), tg); await settleAlerts(w);
+    assert.equal(r.response.status, 201, r.text);
+    assert.equal(tg.calls.length, 1);
+    const sent = tg.calls[0].body;
+    assert.equal(sent.text, `${TODAYS_TEXT}\n🎮 Zorp Visits The Moon\nWhich picture? ⭐⭐⭐\nBoss Battle ⭐⭐\nFix the Story: đã chơi, chưa có sao\nSay it like the book: chưa chơi`);
+    assert.deepEqual(sent.entities.map((e) => sent.text.slice(e.offset, e.offset + e.length)), ['Testa', 'Zorp Visits The Moon']);
+    assert.deepEqual(w.alertBodies, [{ code: CODE_A, id: w.record().submissions[0].id }], 'one lookup, the full one');
+    const text = tg.calls[0].url + tg.calls[0].init.body;
+    for (const secret of [CODE_A, CODE_B, w.record().submissions[0].video_key]) assert.equal(text.includes(secret), false, `R3: message holds ${secret}`);
+  });
+});
+
+test('R2: a REAL storage read failure while reading games -> the second try (basic) gives today\'s full message; the kid\'s save is identical', async () => {
+  let reference;
+  await inWorld(async (w) => { seedGames(w); const tg = telegram(); tg.release(); reference = stable(await w.run(videoRequest(), tg)); await settleAlerts(w); });
+  await inWorld({ failGamesRead: true }, async (w) => {
+    seedGames(w);
+    const tg = telegram(); tg.release();
+    const r = await w.run(videoRequest(), tg); await settleAlerts(w);
+    assert.deepEqual(stable(r), reference, 'the kid\'s answer does not change');
+    assert.equal(w.record().submissions.length, 1, 'saved');
+    assert.equal(tg.calls.length, 1, 'exactly one message');
+    assert.equal(tg.calls[0].body.text, TODAYS_TEXT, 'the full message of today, not the short one');
+    const id = w.record().submissions[0].id;
+    assert.deepEqual(w.alertBodies, [{ code: CODE_A, id }, { code: CODE_A, id, basic: true }], 'the first try failed, the second asked for basic');
+  });
+});
+
+test('R2: a damaged assignment row is read as text: no 503, no second try, the message of today', async () => {
+  await inWorld({ damageAssignOnAlert: true }, async (w) => {
+    seedGames(w);
+    const tg = telegram(); tg.release();
+    const r = await w.run(videoRequest(), tg); await settleAlerts(w);
+    assert.equal(r.response.status, 201);
+    assert.equal(tg.calls.length, 1);
+    assert.equal(tg.calls[0].body.text, TODAYS_TEXT);
+    assert.equal(w.alertBodies.length, 1, 'no storage error, so no retry');
+  });
+});
+
+test('R2: the lookup asks again with basic only after a non-200 that is not a 409, and only once', async () => {
+  const calls = [];
+  const okAlertNow = () => Response.json({ ok: true, alert: SAMPLE });
+  const run = async (answers) => {
+    const tg = telegram(); tg.release();
+    let i = 0;
+    await lookupAndSendHomeworkAlert({ env: KEYS, callAccount: async (phase, payload) => { calls.push(payload); return answers[i++](); }, saved: { code: CODE_A, id: 'sub_abcdef123456', replaced: false }, origin: ORIGIN, fetchImpl: tg.fetchImpl, log() {} });
+    return tg;
+  };
+  const down = () => Response.json({ ok: false }, { status: 503 });
+  const full = await run([down, okAlertNow]);
+  assert.deepEqual(calls.splice(0), [{ code: CODE_A, id: 'sub_abcdef123456' }, { code: CODE_A, id: 'sub_abcdef123456', basic: true }]);
+  assert.match(full.calls[0].body.text, /Đang chờ chấm: 3 video$/);
+  const twice = await run([down, down, okAlertNow]);
+  assert.equal(calls.splice(0).length, 2, 'only one extra try');
+  assert.match(twice.calls[0].body.text, /^🎬 Có video bài tập mới/);
+  await run([() => Response.json({ ok: false, error: 'account_changed_retry' }, { status: 409 }), okAlertNow]);
+  assert.deepEqual(calls.splice(0).map((p) => 'basic' in p), [false, false], 'a 409 retries the same call');
 });

@@ -2,12 +2,24 @@
 // Pure account-store reads (no network): imported by the transactional submit handler (to count) and
 // by the admin inbox route (to list). Keep it free of any outbound call.
 import { classKv, loadClassStore } from '../../api/admin/_classes.js';
-import { findClassIdForCode, loadOsadCatalogue, loadOsadRecord, osadRecordKey, publicMark } from './osad-homework.mjs';
+import {
+  findClassIdForCode,
+  kidAssignments,
+  listGamePackFiles,
+  loadOsadAssignments,
+  loadOsadCatalogue,
+  loadOsadRecord,
+  loadWakeStories,
+  osadAssignKey,
+  osadRecordKey,
+  publicMark,
+} from './osad-homework.mjs';
+import { storyResults } from './game-results.mjs';
 
 /** Reads one stored value as PLAIN TEXT and parses it here: a `get(..., {type:'json'})` that hits bad JSON marks the
  * whole account transaction as failed, so one damaged row would sink every answer. Resolves { ok, value }:
  * ok:false only when the text cannot be parsed. A store that THROWS still throws (a real failure, never an empty list). */
-async function readParsed(kv, key) {
+export async function readParsed(kv, key) {
   const raw = await kv.get(key);
   if (raw === null || raw === undefined) return { ok: true, value: null };
   if (typeof raw !== 'string') return { ok: true, value: raw };
@@ -77,18 +89,61 @@ export async function countWaiting(env) {
   return total;
 }
 
+/** R2L-GAME-RESULTS: how the kid did in this story's games, plus one line for each other story of the same week.
+ * { story: { title, stations:[{title,best,plays}] } | null, others:[{ title, passed, total, video_sent }] }, or
+ * undefined when it cannot be built (the message is then exactly the old one). Plain-text reads: a damaged row is
+ * "no games", never a storage error. Never throws. */
+async function alertGames(env, { code, classId, submission, catalogue, title }) {
+  try {
+    const kv = classKv(env);
+    const row = await readParsed(kv, osadRecordKey(code));
+    const history = await readParsed(kv, osadAssignKey(classId));
+    if (!row.ok || !history.ok) return undefined;
+    const record = await loadOsadRecord({ get: async () => row.value }, code);
+    const mine = kidAssignments(await loadOsadAssignments({ get: async () => history.value }, classId), code);
+    const here = mine.find((a) => a.task_id === submission.task_id);
+    if (!here) return undefined;
+    const wake = await loadWakeStories(env, classId);
+    const view = async (entry, entryTitle) => {
+      let ready = false;
+      try { ready = (await listGamePackFiles(env, entry.story_key)).has('data.json'); } catch { ready = false; }
+      const sent = record.submissions.some((s) => s.task_id === entry.task_id);
+      const result = storyResults({ record, entry: { ...entry, title: entryTitle }, weekStart: entry.week_start, wakeOn: wake.has(entry.story_key), pack: null, gameReady: ready, video: { status: sent ? 'submitted' : 'todo' } });
+      const played = result.stations.some((s) => s.plays >= 1) || result.bonus.length > 0;
+      return { result, show: ready || played, sent };
+    };
+    const own = await view(here, title);
+    const games = {
+      story: own.show ? { title, stations: own.result.stations.map(({ title: stationTitle, best, plays }) => ({ title: stationTitle, best, plays })) } : null,
+      others: [],
+    };
+    for (const entry of mine.filter((a) => a.week_start === here.week_start && a.task_id !== here.task_id)) {
+      const entryTitle = catalogue?.stories?.get(entry.story_key)?.title || entry.story_key;
+      const other = await view(entry, entryTitle);
+      if (!other.show) continue;
+      games.others.push({ title: entryTitle, passed: other.result.stations.filter((s) => s.state === 'passed').length, total: other.result.stations.length, video_sent: other.sent });
+    }
+    return games.story === null && !games.others.length ? undefined : games; // nothing to say: the alert stays exactly as before
+  } catch {
+    return undefined;
+  }
+}
+
 /** The teacher's details for a saved homework video (the `alert` phase), or null when they cannot be built.
- * No access code inside. Read-only. */
-export async function buildSavedAlert(env, { code, codeRecord, submission }) {
+ * No access code inside. Read-only. `basic: true` (the gateway's second try) skips every games read. */
+export async function buildSavedAlert(env, { code, codeRecord, submission, basic = false }) {
   try {
     const classId = await findClassIdForCode(env, code);
     if (!classId) return null;
     const klass = ((await loadClassStore(env)).classes || []).find((c) => c.id === classId);
     let title = submission.story_key;
-    try { title = (await loadOsadCatalogue(env))?.stories?.get(submission.story_key)?.title || title; } catch { /* the story key stands in */ }
+    let catalogue = null;
+    try { catalogue = await loadOsadCatalogue(env); title = catalogue?.stories?.get(submission.story_key)?.title || title; } catch { /* the story key stands in */ }
     let waiting = null;
     try { waiting = await countWaiting(env); } catch { waiting = null; }
+    const games = basic === true ? undefined : await alertGames(env, { code, classId, submission, catalogue, title });
     return {
+      ...(games ? { games } : {}),
       student_name: kidName(codeRecord) || 'Một bạn',
       class_id: classId,
       class_name: klass?.name || '',
