@@ -1,25 +1,30 @@
 // R2L-OSAD-WAKE lane U: "Wake the Story" (?task=&play=wake), the mimic game that replaces station 4 where it is switched on.
 // Built to the approved drawings s1..s9 (design of record _ops/outbox/osad-mimic). Rules: src/lib/osad-games/wake.mjs;
 // microphone: wake-capture.mjs (window.R2LRecorder UNCHANGED, ONE getUserMedia per visit); sound: audio.mjs (the shared context).
-// NOTHING is uploaded before "Nộp bài": the practice takes live in memory only. Never a dead end: every failure says so in
-// Vietnamese and leaves a button that moves the child on. window.__state() is the test hook.
+// R2L-OSAD-SAY-SCORE (step C1): the child no longer judges the take. Each take is sent to POST /api/read2lead-homework-say, the
+// server scores it and drops it (nothing is stored); the screen shows green/yellow words, stars, one tip and one next button.
+// That is the ONLY audio request before "Nộp bài"; the take also stays in this page's memory (for "Nghe con") and is dropped
+// when the child moves on. Never a dead end: a scorer that is slow (8 s), refusing, broken or offline gives the "Minny chưa nghe
+// được" screen with a button that moves on, and that never counts against the child. window.__state() is the test hook.
 import { $, esc, X, L, audio, prepare } from './osad-homework-games';
 import {
-  buildPictures, playablePanels, vanish, hintText, takeLimitMs, spokeEnough, panelCrop, GREY_CLASS, createWake, sayAgainLine,
-  inAppBrowser, IN_APP_NOTICE, ROUND_NAMES, WAKE_DIAMONDS,
+  buildPictures, playablePanels, vanish, hintText, takeLimitMs, spokeEnough, panelCrop, GREY_CLASS, createWake, endCard,
+  inAppBrowser, IN_APP_NOTICE, ROUND_NAMES, WAKE_DIAMONDS, askScorer, createGate, resultCard, SAY_TIMEOUT_MS,
 } from '../lib/osad-games/wake.mjs';
 import { createWakeCapture, micErrorKind } from '../lib/osad-games/wake-capture.mjs';
 
 const win = window as any;
 const BACK = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="#17324D" stroke-width="3" fill="none" stroke-linecap="round"></path></svg>';
 const MIC = '<svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="#fff"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"></path></svg>';
-const PLAY = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="#17324D"></path></svg>';
-const PAUSE = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" fill="#fff"></rect><rect x="14" y="5" width="4" height="14" fill="#fff"></rect></svg>';
+const PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="#17324D"></path></svg>';
+const PLAY_W = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="#fff"></path></svg>';
+const PAUSE_D = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" fill="#17324D"></rect><rect x="14" y="5" width="4" height="14" fill="#17324D"></rect></svg>';
+const PAUSE ='<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" fill="#fff"></rect><rect x="14" y="5" width="4" height="14" fill="#fff"></rect></svg>';
 const SPEAKER = '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#17324D"></path><path d="M16 8a5 5 0 0 1 0 8M18.5 5.5a9 9 0 0 1 0 13" stroke="#17324D" stroke-width="2.2" fill="none" stroke-linecap="round"></path></svg>';
 const TICK = '<span class="wk-ok"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"></path></svg></span>';
 const GEM = '<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3CC8F0" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>';
-const WAVE_A = [8, 14, 26, 34, 22, 12, 8, 20, 36, 30, 16, 8, 24, 40, 34, 18, 10, 8, 18, 34, 40, 26, 12, 8, 14, 28, 22, 10];
-const WAVE_B = [8, 10, 20, 30, 26, 10, 8, 16, 30, 34, 12, 8, 18, 36, 24, 14, 8, 8, 12, 26, 34, 16, 8, 8, 10, 12, 8, 6];
+const STARSVG = (on: boolean) => `<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.1l1.5-7L2 9.3l7-.8z" fill="${on ? '#FFC83D' : '#fff'}" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"></path></svg>`;
+const WORD_SR: Record<string, string> = { ok: 'rõ', near: 'gần đúng', none: 'chưa nghe rõ' };
 const REF_H = 844;
 const MSG_SILENT = { t: 'Chưa nghe thấy con', p: 'Con lại gần máy và nói to hơn nhé.' };
 const MSG_DENIED = { t: 'Micro đang bị chặn', p: 'Micro đang bị chặn. Con nhờ ba mẹ bật micro nhé.' };
@@ -34,8 +39,8 @@ export function loadPicSize(url: string): Promise<PicSize> {
   return new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth || 1600, h: im.naturalHeight || 900 }); im.onerror = () => res({ w: 1600, h: 900 }); im.src = url; });
 }
 // states: 'asleep' | 'part1' | 'part2' | 'part3' | 'awake' per panel. even = five equal panels; else the `cur` panel is wide.
-export function stripHtml(o: { url: string; np: number; size: PicSize; width: number; h: number; states: string[]; cur?: number; even?: boolean; ticks?: boolean }) {
-  const gap = 4, n = o.np, big = Math.min(208, Math.round(o.h * 0.66));
+export function stripHtml(o: { url: string; np: number; size: PicSize; width: number; h: number; states: string[]; cur?: number; even?: boolean; ticks?: boolean; minBig?: number }) {
+  const gap = 4, n = o.np, big = Math.min(208, Math.max(o.minBig || 0, Math.round(o.h * 0.66)));
   const cur = o.cur === undefined ? -1 : o.cur;
   const wide = o.even || cur < 0 ? (o.width - (n - 1) * gap) / n : (o.width - (n - 1) * gap - Math.min(big, o.width * 0.58)) / Math.max(1, n - 1);
   return `<div class="wk-strip" role="img" aria-label="Các bức tranh của truyện">${o.states.map((st, p) => {
@@ -50,6 +55,9 @@ export const viewScale = () => Math.max(0.45, Math.min(1, window.innerHeight / R
 // ---------- state ----------
 
 let W: any = null, wired = false, capture: any = null, size: PicSize = { w: 1600, h: 900 }, ringTimer = 0, tickTimer = 0, watchTimer = 0;
+const gate = createGate(); // a new screen (or leaving the game) makes every request in flight stale
+// 💎 can still be had: the week is open and nothing was paid for the game yet
+const canEarn = () => X.story.open !== false && (W.paidBefore + W.awarded) === 0;
 const root = () => $('wk');
 const reduced = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pathUrl = () => X.pageUrl({ task: X.taskId });
@@ -60,7 +68,7 @@ export async function startWake(ctx: any) {
 }
 
 async function begin() {
-  audio.stop(); stopTimers();
+  audio.stop(); stopTimers(); gate.bump();
   const wk = X.story.wake || {};
   size = await loadPicSize(X.assetUrl(X.taskId, 'pic.jpg'));
   const pics = buildPictures(L.sents);
@@ -85,7 +93,7 @@ function wire() {
     if (b && !(b as HTMLButtonElement).disabled) void act(b.dataset.act || '', b);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { audio.stop(); if (W) { W.playing = null; if (W.screen === 'compare' && !root().hidden) render(); } return; }
+    if (document.hidden) { audio.stop(); if (W) { W.playing = null; if (W.screen === 'result' && !root().hidden) render(); } return; }
     // back on the page while the book was talking (round 1): the callback is gone, so that step starts again
     if (W && !root().hidden && W.screen === 'listen' && !W.take && !W.starting) {
       void audio.unlock().catch(() => {}).then(() => { if (!document.hidden && W && W.screen === 'listen' && !W.take && !W.starting) step(); });
@@ -104,15 +112,15 @@ function states(opts: { cur?: number; round?: number } = {}): string[] {
     return 'asleep';
   });
 }
-function strip(h: number, o: { cur?: number; round?: number; even?: boolean; ticks?: boolean } = {}) {
+function strip(h: number, o: { cur?: number; round?: number; even?: boolean; ticks?: boolean; minBig?: number } = {}) {
   const width = Math.max(200, Math.min(root().clientWidth || 390, 520) - 32);
-  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: Math.round(h * viewScale()), states: states(o), cur: o.cur, even: o.even, ticks: o.ticks });
+  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: Math.round(h * viewScale()), states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
 }
 const bar = (label: string, right: string) => `<div class="wk-bar"><a class="wk-back" href="${esc(pathUrl())}">${BACK}${label}</a>${right}</div>`;
 const pill = (t: string) => `<span class="wk-pill">${t}</span>`;
 const roundsHtml = (r: number) => `<div class="wk-rounds">${ROUND_NAMES.map((n, i) => {
-  const k = i + 1, done = k < r, now = k === r, name = done && k === 2 ? 'Biến mất' : n;
-  return `<span class="wk-rd${now ? ' now' : ''}${done ? ' done' : ''}">${done ? '✓' : k} ${name}</span>`;
+  const k = i + 1, done = k < r, now = k === r;
+  return `<span class="wk-rd${now ? ' now' : ''}${done ? ' done' : ''}">${done ? '✓' : k} ${n}</span>`;
 }).join('')}</div>`;
 const holeHtml = (text: string) => vanish(text).map((k: any) => k.hidden
   ? `${esc(k.lead)}<span class="wk-hole" style="min-width:${Math.max(48, k.w.length * 14 + 16)}px" aria-label="chỗ trống">${esc(k.first)}</span>${esc(k.trail)}`
@@ -150,10 +158,10 @@ function render() {
   }
   if (s === 'start' || !u && v.round !== 3 && s !== 'awake' && s !== 'all') return;
   const head = bar('Ra ngoài', tag);
-  if (s === 'rec' || s === 'listen' || s === 'ready' || s === 'cant' || s === 'compare') {
+  if (s === 'rec' || s === 'listen' || s === 'ready' || s === 'cant' || s === 'think' || s === 'result') {
     const r = v.round, text = u ? u.text : v.units.map((x: any) => x.text).join(' ');
-    const stripH = s === 'compare' ? 228 : r === 3 ? 430 : 300;
-    const top = `${head}${strip(stripH, { cur: v.panel, round: r })}${roundsHtml(r)}`;
+    const stripH = s === 'think' ? 300 : s === 'result' ? (r === 3 || W.last.kind === 'off' ? 250 : 196) : r === 3 ? 430 : 300;
+    const top = `${head}${strip(stripH, { cur: v.panel, round: r, minBig: 150, ticks: s === 'think' || s === 'result' })}${roundsHtml(r)}`;
     if (s === 'listen' || s === 'rec') {
       const rec = s === 'rec';
       set(`${top}<div class="wk-sen" lang="en">${esc(text)}</div><p class="wk-ask">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p><div class="wk-grow"></div>${micBlock({ recording: rec, label: rec ? 'Đang nghe con nói…' : 'Nghe sách…', act: 'stoptake' })}`);
@@ -172,13 +180,27 @@ function render() {
       }
       return;
     }
-    if (s === 'compare') {
-      const wv = (a: number[], me: boolean) => `<div class="wk-wave${me ? ' me' : ''}" aria-hidden="true">${a.map((h, i) => `<i style="height:${h}px${me && i > 15 ? ';opacity:.35' : ''}"></i>`).join('')}</div>`;
-      const pb = W.playing === 'book', pm = W.playing === 'me';
-      set(`${top}<div class="wk-sen wk-sen--sm" lang="en">${esc(text)}</div><p class="wk-ask wk-ask--md">Con nghe thử nhé: giống chưa?</p>
-        <div class="wk-whos"><div class="wk-who"><button class="wk-pl${pb ? ' me' : ''}" type="button" data-act="pbook" aria-label="${pb ? 'Dừng nghe sách' : 'Nghe sách'}">${pb ? PAUSE : PLAY}</button><b class="wk-d">Sách</b>${wv(WAVE_A, false)}</div>
-        <div class="wk-who wk-who--me"><button class="wk-pl me" type="button" data-act="pme" aria-label="${pm ? 'Dừng nghe giọng con' : 'Nghe giọng con'}">${pm ? PAUSE : PLAY}</button><b class="wk-d">Con</b>${wv(WAVE_B, true)}</div></div>
-        <div class="wk-grow"></div><div class="wk-row2"><button class="wk-btn" style="flex:1;font-size:23px" type="button" data-act="again">Nói lại</button><button class="wk-btn wk-btn--sun" style="flex:1.25;font-size:23px" type="button" data-act="same">Giống rồi →</button></div>`);
+    if (s === 'think') {
+      // k1: the sentence stays as the child said it, Minny listens (the scorer has 8 s)
+      set(`${top}${r === 3 ? '' : `<div class="wk-sen" lang="en">${r === 2 ? holeHtml(text) : esc(text)}</div>`}<div class="wk-grow"></div>
+        <div class="wk-lis" role="status"><span class="wk-dots" aria-hidden="true"><i></i><i></i><i></i></span><b class="wk-d">Minny đang nghe…</b><span>Con chờ một chút nhé.</span></div><div class="wk-grow"></div>`);
+      return;
+    }
+    if (s === 'result') {
+      const L2 = W.last, c = L2.card, a = L2.answer, bk = W.playing === 'book', me = W.playing === 'me';
+      let main = '';
+      if (r < 3) {
+        const sen = a ? a.words.map((w: any) => `<span class="wk-w ${w.s}">${esc(w.t)}<span class="wk-sr" lang="vi"> (${WORD_SR[w.s]})</span></span>`).join(' ') : esc(text);
+        main = `<div class="wk-sen" lang="en">${sen}</div>${a ? '<p class="wk-leg">Xanh = con nói rõ · Vàng = gần đúng</p>' : ''}`;
+      } else if (a) {
+        main = `<p class="wk-ask">Con đã kể được</p><div class="wk-keys" lang="en">${a.keys.map((k: any) => `<span class="${k.on ? 'on' : ''}">${k.on ? '✓ ' : ''}${esc(k.t)}<span class="wk-sr" lang="vi"> (${k.on ? 'đã nói' : 'chưa nói'})</span></span>`).join('')}</div>`;
+      }
+      const tip = c.weak ? esc(c.line).replace(esc(`“${c.weak}”`), `<em lang="en">${esc(`“${c.weak}”`)}</em>`) : esc(c.line);
+      const icon = c.kind === 'off' ? '<span class="wk-off" aria-hidden="true">📶</span>' : `<span class="wk-stars" role="img" aria-label="${c.stars} sao trên 3">${[1, 2, 3].map(i => STARSVG(i <= c.stars)).join('')}</span>`;
+      const hear = `<div class="wk-hear"><button class="wk-hb" type="button" data-act="pbook" aria-label="${bk ? 'Dừng nghe sách' : 'Nghe sách'}"><i>${bk ? PAUSE_D : PLAY}</i>${bk ? 'Dừng' : 'Nghe sách'}</button>${W.blob ? `<button class="wk-hb" type="button" data-act="pme" aria-label="${me ? 'Dừng nghe giọng con' : 'Nghe giọng con'}"><i class="me">${me ? PAUSE : PLAY_W}</i>${me ? 'Dừng' : 'Nghe con'}</button>` : ''}</div>`;
+      const tries = c.kind === 'low' && !c.earned ? `<div class="wk-tr"><span>Lần thử</span><div class="wk-tries" role="img" aria-label="${Math.min(3, c.lows)} lần thử trên 3">${[1, 2, 3].map(i => `<span${i <= c.lows ? '' : ' class="o"'}></span>`).join('')}</div></div>` : '';
+      const bt = c.buttons.map((b: any, i: number) => `<button class="wk-btn${b.primary ? ' wk-btn--sun' : ''}${b.full ? ' wk-btn--w' : ''}" style="${b.full ? '' : `flex:${b.primary ? 1.25 : 1};`}font-size:23px" type="button" data-act="${b.act}">${esc(b.label)}</button>`).join('');
+      set(`${top}${main}<div class="wk-res wk-res--${c.tone}${r === 3 ? ' wk-res--r3' : ''}" role="status">${icon}<div><b class="wk-d">${esc(c.title)}</b><span>${tip}</span></div></div>${hear}${tries}<div class="wk-grow"></div>${c.buttons.length > 1 ? `<div class="wk-row2">${bt}</div>` : bt}`);
       return;
     }
     if (s === 'cant') {
@@ -202,12 +224,18 @@ function render() {
   }
   if (s === 'all') {
     const gem = W.awarded > 0 ? `<div class="wk-gem" role="status">${GEM}<span class="wk-d">+${W.awarded} kim cương!</span></div>` : '';
-    const again = sayAgainLine(W.pics, v.awake, v.voiced), unv = W.m.unvoiced();
+    const end = endCard(W.pics, v.awake, v.voiced, canEarn());
     const save = W.pending.length ? `<div class="wk-save" role="status"><span>${W.saving ? 'Đang lưu…' : 'Chưa lưu được. Con bấm “Lưu lại” nhé.'}</span>${W.saving ? '' : '<button class="wk-btn wk-btn--sm" type="button" data-act="save">Lưu lại</button>'}</div>` : '';
-    set(`${reduced() ? '' : confetti(3, [[7, 4], [51, 2], [86, 6]])}<div style="height:${Math.round(70 * viewScale())}px"></div>
-      <h1 class="wk-d wk-h1 wk-c" lang="en" style="font-size:38px;margin:0 0 14px">The story is awake!</h1>${strip(250, { even: true, ticks: true })}${gem}
-      <div class="wk-card wk-done"><p class="wk-d" style="margin:0;font-size:25px">Con thuộc truyện rồi đó!</p><p class="wk-p0" style="margin-top:6px;font-size:17px">Con đã nói mỗi câu 3 lần. Giờ con kể cả truyện cho thầy Felix nghe nhé. Vẫn có tranh giúp con!</p>${again ? `<p class="wk-p0 wk-again" role="status">${esc(again)}</p><button class="wk-btn wk-btn--sm wk-btn--w" type="button" data-act="redo" data-p="${unv[0]}">Nói lại tranh ${unv[0] + 1}</button>` : ''}</div>${save}
-      <div class="wk-grow"></div><a class="wk-btn wk-btn--sun wk-btn--xl wk-btn--w" href="${esc(X.pageUrl({ task: X.taskId, film: '1', from: 'wake' }))}" data-act="film">🎬 Quay video</a>
+    const film = esc(X.pageUrl({ task: X.taskId, film: '1', from: 'wake' }));
+    const bold = (t: string) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    // k6: some pictures were passed with "Đi tiếp" / without a voice: the sand card sends the child back, the film is no longer the first choice
+    const card = end
+      ? `<div class="wk-card wk-end"><b class="wk-d">${esc(end.title)}</b><p class="wk-p0">${bold(end.line)}</p><button class="wk-btn wk-btn--sun wk-btn--w" style="font-size:23px" type="button" data-act="redo" data-p="${end.button.p}">${esc(end.button.label)}</button></div>`
+      : `<div class="wk-card wk-done"><p class="wk-d" style="margin:0;font-size:25px">Con thuộc truyện rồi đó!</p><p class="wk-p0" style="margin-top:6px;font-size:17px">Con đã nói mỗi câu 3 lần. Giờ con kể cả truyện cho thầy Felix nghe nhé. Vẫn có tranh giúp con!</p></div>`;
+    set(`${reduced() || end ? '' : confetti(3, [[7, 4], [51, 2], [86, 6]])}<div style="height:${Math.round((end ? 44 : 70) * viewScale())}px"></div>
+      <h1 class="wk-d wk-h1 wk-c" lang="en" style="font-size:${end ? 36 : 38}px;margin:0 0 ${end ? 12 : 14}px">The story is awake!</h1>${strip(end ? 210 : 250, { even: true, ticks: true })}${gem}
+      ${card}${save}
+      <div class="wk-grow"></div><a class="wk-btn ${end ? '' : 'wk-btn--sun wk-btn--xl '}wk-btn--w" href="${film}" data-act="film">🎬 Quay video</a>
       <a class="wk-btn wk-btn--sm wk-btn--w" style="margin-top:14px;min-height:52px" href="${esc(pathUrl())}">Để lát nữa</a>`, 'wk-sky');
     return;
   }
@@ -218,12 +246,13 @@ const confetti = (n: number, spots?: number[][]) => ['#FFC83D', '#FF7A3D', '#237
   return `<span class="wk-conf" aria-hidden="true" style="left:${l}%;top:${t}%;background:${c}"></span>`;
 }).join('');
 
-function show(screen: string) { W.screen = screen; W.lock = false; render(); window.scrollTo(0, 0); }
+// every new screen drops the requests of the old one; the take is kept only while its result is on screen (for "Nghe con")
+function show(screen: string) { gate.bump(); if (screen !== 'result' && screen !== 'think') W.blob = null; W.screen = screen; W.lock = false; render(); window.scrollTo(0, 0); }
 function stopTimers() { clearInterval(ringTimer); ringTimer = 0; clearTimeout(tickTimer); tickTimer = 0; clearTimeout(watchTimer); watchTimer = 0; }
 
 // ---------- the flow ----------
 
-const ONCE = new Set(['go', 'again', 'same', 'skip', 'nextpic', 'toall', 'redo', 'retry']);
+const ONCE = new Set(['go', 'again', 'next', 'goon', 'skip', 'nextpic', 'toall', 'redo', 'retry']);
 async function act(name: string, b: HTMLElement) {
   // one tap = one step: a second fast tap on the same screen is ignored (the lock opens when the next screen shows)
   if (ONCE.has(name)) { if (W.lock) return; W.lock = true; }
@@ -239,10 +268,24 @@ async function act(name: string, b: HTMLElement) {
   if (name === 'mic') return startTake();
   if (name === 'listenbook') return void playBook(() => {});
   if (name === 'hint') { W.hint = !W.hint; return render(); }
-  if (name === 'pbook') { if (W.playing === 'book') { stopPlay(); return render(); } return void compareBook(false); }
-  if (name === 'pme') { if (W.playing === 'me') { stopPlay(); return render(); } return void playMe(); }
-  if (name === 'again') { stopPlay(); const r = W.m.view().round; return r === 1 ? step() : startTake(); }
-  if (name === 'same') { stopPlay(); return passed(W.m.pass()); }
+  if (name === 'pbook') { if (W.screen !== 'result') return; if (W.playing === 'book') { stopPlay(); return render(); } return void hearBook(); }
+  if (name === 'pme') { if (W.screen !== 'result') return; if (W.playing === 'me') { stopPlay(); return render(); } return void playMe(); }
+  if (name === 'again') {
+    if (W.screen !== 'result') { W.lock = false; return; }
+    stopPlay(); const r = W.m.view().round, low = W.last && W.last.kind === 'low';
+    if (r === 1) return step();                                  // the book speaks, then the mic opens
+    if (low) { W.hint = r === 3; return show('ready'); }         // after a low: the ready screen (round 3 with the hint open)
+    return startTake();                                          // after a pass or "not scored": straight to the mic
+  }
+  if (name === 'next') {
+    if (W.screen !== 'result' || !W.last) { W.lock = false; return; }
+    stopPlay(); return passed(W.m.pass({ scored: W.last.kind !== 'off' }));
+  }
+  if (name === 'goon') {
+    if (W.screen !== 'result') { W.lock = false; return; }
+    stopPlay(); const ev = W.m.goOn(); if (!ev) { W.lock = false; return; }
+    return passed(ev);
+  }
   if (name === 'retry') { if (W.micIssue === 'denied' || W.micIssue === 'no_mic' || W.micIssue === 'no_recorder') { W.micIssue = null; await openMic(); } return startTake(); }
   if (name === 'skip') { stopPlay(); return passed(W.micIssue ? skipPicture() : W.m.skip()); }
   if (name === 'nextpic') return step();
@@ -321,20 +364,44 @@ async function startTake1() {
   W.takeInfo = res;
   const ok = res.blob && spokeEnough({ voicedMs: res.voicedMs, bookMs: bookMs(), available: res.available, bytes: res.blob ? res.blob.size : 0, round: r });
   if (!ok) { W.m.fail(); W.msg = MSG_SILENT; W.blob = null; return show('cant'); }
-  W.blob = res.blob; show('compare');
-  void compareBook(true);
+  void score(res.blob, r);
 }
 
-// compare: the book, then (once) the child. All through the shared, already-unlocked audio context.
-async function compareBook(thenMe: boolean) {
+// The server scores the take (and drops it). The wait is k1; the answer is k2-k5 or, when we got none, k7.
+// Offline: k7 at once. A slow, refusing, broken or hanging scorer: k7 after at most SAY_TIMEOUT_MS. A late answer is dropped.
+async function score(blob: Blob, round: number) {
+  const v = W.m.view();
+  if (navigator.onLine === false) { W.blob = blob; return showResult(null, round); }
+  const form = new FormData();
+  form.append('code', X.code); form.append('task_id', X.taskId); form.append('panel', String(v.panel)); form.append('round', String(round));
+  form.append('unit', String(round === 3 ? 0 : v.ui)); form.append('audio', blob, 'take.wav');
+  show('think'); W.blob = blob;
+  const t = gate.next();
+  const a = await askScorer({ fetchFn: win.fetch.bind(win), form, round, timeoutMs: SAY_TIMEOUT_MS, online: true });
+  if (!gate.ok(t) || W.screen !== 'think') return; // the child left, or another screen is showing: this answer is not wanted
+  showResult(a, round);
+}
+function showResult(a: any, round: number) {
+  const v = W.m.view();
+  const earned = !!v.earned; // 4.2b: a pass or "not scored" earlier on this step keeps it earned, a later low is only a hint
+  const lows = a && !a.pass && !earned ? W.m.low().lows : earned ? 0 : v.lows;
+  const card = resultCard(a, { round, lows, canEarn: canEarn(), earned });
+  if (card.kind === 'pass') W.m.earn('said'); else if (card.kind === 'off') W.m.earn('off');
+  W.last = { kind: card.kind, answer: a, card };
+  show('result');
+  if (card.kind === 'pass' && !document.hidden) audio.ding(0); // a pass dings, a low is silent, nothing sounds while the page is hidden
+}
+
+// Result screen: "Nghe sách" (this step's book audio) and "Nghe con" (the child's own take). Each toggles to stop; nothing starts by itself.
+function hearBook() {
   stopPlay(); W.playing = 'book'; render();
   // playBook() starts a new generation and only calls back while it is still the current one
-  playBook(() => { W.playing = null; if (thenMe) void playMe(); else render(); });
+  playBook(() => { W.playing = null; if (W.screen === 'result') render(); });
 }
 async function playMe() {
   if (!W.blob) return;
   stopPlay(); const gen = W.gen; W.playing = 'me'; render();
-  await audio.playBlob(W.blob, () => { if (gen === W.gen) { W.playing = null; if (W.screen === 'compare') render(); } });
+  await audio.playBlob(W.blob, () => { if (gen === W.gen) { W.playing = null; if (W.screen === 'result') render(); } });
 }
 
 function passed(ev: any) {
@@ -344,7 +411,7 @@ function passed(ev: any) {
 }
 function woke(ev: any) {
   const secs = Math.max(1, Math.min(1800, Math.round((Date.now() - W.t0) / 1000))); W.t0 = Date.now();
-  W.pending.push({ panel: ev.panel, voiced: !!ev.voiced, secs });
+  W.pending.push({ panel: ev.panel, voiced: !!ev.voiced, secs, said: ev.said | 0, low: ev.low | 0, off: ev.off | 0 });
   W.justAwake = ev.panel; audio.tada();
   void flush();
   show('awake');
@@ -355,7 +422,9 @@ async function flush() {
   if (W.screen === 'all') render();
   while (W.pending.length) {
     const e = W.pending[0];
-    const resp = await X.postPlay({ code: X.code, task_id: X.taskId, event: 'wake', panel: e.panel, voiced: e.voiced, secs: e.secs });
+    // said / low / off ride along only when there is something to say (a picture woken by the microphone skip sends none)
+    const tries = e.said + e.low + e.off > 0 ? { said: e.said, low: e.low, off: e.off } : {};
+    const resp = await X.postPlay({ code: X.code, task_id: X.taskId, event: 'wake', panel: e.panel, voiced: e.voiced, secs: e.secs, ...tries });
     if (!resp) break;
     W.pending.shift();
     if (resp.diamonds_awarded > 0) W.awarded += Number(resp.diamonds_awarded) || 0;
@@ -371,10 +440,12 @@ function publish() {
     const v = W ? W.m.view() : null;
     return { view: 'game', game: 'wake', ready: !!W, stage: W ? W.screen : 'loading', screen: W ? W.screen : 'loading', np: W ? W.np : 0, round: v?.round, panel: v?.panel, ui: v?.ui,
       awake: v?.awake, voiced: v?.voiced, fails: v?.fails, skipVisible: !!v?.skipVisible, pending: W ? W.pending.length : 0, saving: W ? W.saving : false,
-      awarded: W ? W.awarded : 0, micIssue: W ? W.micIssue : null, playing: W ? W.playing : null, micWarm: capture ? capture.warm : false, diamondsPay: WAKE_DIAMONDS };
+      awarded: W ? W.awarded : 0, micIssue: W ? W.micIssue : null, playing: W ? W.playing : null, micWarm: capture ? capture.warm : false, diamondsPay: WAKE_DIAMONDS,
+      lows: v?.lows, goOnVisible: !!v?.goOnVisible, stats: v?.stats, result: W && W.last ? W.last.kind : null, canEarn: W ? canEarn() : null };
   };
+  win.__wakeLeave = leaveWake; // test hook: "the child left / closed the game" while a request is in flight
 }
-export function leaveWake() { try { capture && capture.releaseAll(); } catch { /* off */ } }
+export function leaveWake() { gate.bump(); try { capture && capture.releaseAll(); } catch { /* off */ } }
 
 // ---------- in-app browser notice (also used by the film screen) ----------
 export function showInAppNotice(host: HTMLElement) {
