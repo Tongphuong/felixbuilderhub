@@ -97,7 +97,7 @@
 - Design self-verification: the list, the admin-home card, the marking screen opened from a link and the "unreadable" line, looked at in real Chrome at 390 and 1280 with made-up kids (Steve's and Buffet's runs); Elon looked at the 390 pictures. No separate drawing existed for these admin screens.
 - Founder handoff: told in chat 2026-12-15 what the message looks like, what could not be tested, and that Telegram may open a blank page instead of the password box.
 - Verified commit: c219e6a (live Pages and Worker 1a1bd914).
-- Founder-operated surface check: pending (Phương sees the Telegram message for the test video and opens it).
+- Founder-operated surface check: Phương confirmed on 2026-12-16 that the Telegram message for the test video arrived ("the telegram message arrived, but only the video, not other story"). He did not say whether the button opened the marking screen. The missing part is the game-results request, drawn in `_ops/outbox/osad-game-results/`.
 
 ## Previous task — R2L-CLASS-LINK (released 2026-12-11; Phương's own check still open)
 
