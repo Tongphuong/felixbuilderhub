@@ -8,8 +8,10 @@
 import { isStoryPack } from './story-catalogue.mjs';
 import { vietnamDateKey } from '../../api/_read2lead-v2-state.js';
 import { recordLearningReceipt } from './learning-stars.mjs';
+import {
+  addSelfPaid, applySelfListen, awardFor, countSelfEvent, dayView, emptySelfRecord, listenTooSoon, weekStartOf,
+} from './osad-self-read.mjs';
 
-export const LIBRARY_PAID_PER_DAY = 5;        // paid completions per child per Vietnam day (Phuong may change)
 export const LIBRARY_STORY_DIAMONDS = 10;      // 5 per page x 2 pages (Phuong, 2026-11-27)
 export const CHRISTMAS_DOORS = 24;
 export const CHRISTMAS_FIRST_DAY = '2026-12-01'; // inclusive, Vietnam date
@@ -96,37 +98,63 @@ export function openChristmasDoor(account, { now } = {}) {
 }
 
 /**
- * Library completion, pure. Pays LIBRARY_STORY_DIAMONDS once per story_id, at most LIBRARY_PAID_PER_DAY
- * paid completions per Vietnam day. A paid one adds the balance, completed_packs +1 and the weekly Stars
- * receipt. It deliberately writes NO pack_history row and leaves level_progress alone: pack_history is the
- * window passesLevelQualityGate reads, and a listen is not a graded lesson. Over the cap the story is
- * still recorded (library_completions + the parent's review_history row) but pays 0 and credits nothing.
- * `library_completions[story_id]` is the authority for "already done" (completed_pack_ids keeps only 100).
+ * Library listening, pure (R2L-SELF-READ). EVERY full listen pays LIBRARY_STORY_DIAMONDS, inside the shared
+ * SELF_PAID_PER_DAY (200) that games also draw from; the old 5-a-day limit is gone. The self record
+ * (`osad_self:{CODE}`, passed in and returned) carries the day counters, listens and the weekly story list.
+ *  - FIRST listen of a story: the balance, completed_packs +1 and the weekly Stars receipt (when it pays), plus
+ *    the parent's review_history row. It deliberately writes NO pack_history row and leaves level_progress
+ *    alone: pack_history is the window passesLevelQualityGate reads, and a listen is not a graded lesson.
+ *    Over the cap the story is still recorded (library_completions + review_history) but pays 0 and credits nothing.
+ *  - REPLAY (`already`): pays only the balance, as really paid; no credits, no door. A replay of the SAME story
+ *    under 20 seconds after the last listen pays 0 and is not counted.
+ * `library_completions[story_id]` is the authority for "already done" (completed_pack_ids keeps only 100);
+ * its `last_at` is the 20-second guard clock. Recovery: a story whose key is already in completed_pack_ids
+ * (balance saved, account row not) is recorded without a second payment.
  */
-export function applyLibraryCompletion({ account, state, story, now }) {
+export function applyLibraryCompletion({ account, state, story, now, self = emptySelfRecord() }) {
   const id = story.id, key = 'library:' + id, at = resolveNow(now).toISOString(), today = vietnamDateKey(at);
+  const week = weekStartOf(today);
   const done = account.library_completions && typeof account.library_completions === 'object' ? account.library_completions : {};
-  if (Object.hasOwn(done, id)) return { already: true, paid: 0, limited: false, account, state };
-  const paidToday = Object.values(done).filter(row => row?.diamonds > 0 && typeof row.at === 'string' && vietnamDateKey(row.at) === today).length;
+  const prior = Object.hasOwn(done, id) ? done[id] : null;
+  const dayNow = () => dayView(self, today);
+
+  if (prior) {
+    if (listenTooSoon(prior.last_at || prior.at, at)) return { already: true, paid: 0, limited: false, account, state, self, day: dayNow() };
+    const counted = countSelfEvent(self, today);
+    const { award, limited } = counted.ok ? awardFor(counted.record, today, LIBRARY_STORY_DIAMONDS) : { award: 0, limited: true };
+    let next = applySelfListen(counted.record, { storyId: id, weekStart: week });
+    if (award > 0) next = addSelfPaid(next, today, award);
+    return {
+      already: true, paid: award, limited, self: next, day: dayView(next, today),
+      state: award > 0 ? { ...state, diamonds: state.diamonds + award } : state,
+      account: { ...account, library_completions: { ...done, [id]: { ...prior, last_at: at } } },
+    };
+  }
+
+  const counted = countSelfEvent(self, today);
+  let next = applySelfListen(counted.record, { storyId: id, weekStart: week });
   let nextState = state, paid = 0, recorded = 0, limited = false;
   if (state.completed_pack_ids.includes(key)) {
     recorded = LIBRARY_STORY_DIAMONDS; // recovery: a previous attempt saved the balance but not the account record
-  } else if (paidToday >= LIBRARY_PAID_PER_DAY) {
-    limited = true;
   } else {
-    paid = recorded = LIBRARY_STORY_DIAMONDS;
-    nextState = { ...state, diamonds: state.diamonds + paid, completed_packs: state.completed_packs + 1,
-      completed_pack_ids: [...state.completed_pack_ids, key].slice(-100),
-      learning_receipts: recordLearningReceipt(state.learning_receipts, { source: key, kind: 'story_questions', at, diamonds: paid }) };
+    const gift = counted.ok ? awardFor(counted.record, today, LIBRARY_STORY_DIAMONDS) : { award: 0, limited: true };
+    limited = gift.limited;
+    if (gift.award > 0) {
+      paid = recorded = gift.award;
+      next = addSelfPaid(next, today, paid);
+      nextState = { ...state, diamonds: state.diamonds + paid, completed_packs: state.completed_packs + 1,
+        completed_pack_ids: [...state.completed_pack_ids, key].slice(-100),
+        learning_receipts: recordLearningReceipt(state.learning_receipts, { source: key, kind: 'story_questions', at, diamonds: paid }) };
+    }
   }
   const progress = account.progress || {};
   const nextAccount = {
     ...account,
-    library_completions: { ...done, [id]: { at, diamonds: recorded, title: story.title } },
+    library_completions: { ...done, [id]: { at, last_at: at, diamonds: recorded, title: story.title } },
     progress: { ...progress, ...(paid ? { completed_packs: nextState.completed_packs } : {}), last_activity_at: at,
       review_history: [{ pack_id: key, status: 'reviewed_library_listen', title: story.title, story_title: story.title, topic: '',
         level: nextState.current_level, reviewed_at: at, library_story_id: id, review_summary: { completed: true }, schema_version: 2 },
       ...(Array.isArray(progress.review_history) ? progress.review_history : [])].slice(0, 20) },
   };
-  return { already: false, paid, limited, account: nextAccount, state: nextState };
+  return { already: false, paid, limited, account: nextAccount, state: nextState, self: next, day: dayView(next, today) };
 }

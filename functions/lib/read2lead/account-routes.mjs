@@ -71,6 +71,10 @@ import * as route84 from '../../api/admin/classes/[id]/osad-week.js';
 import * as route85 from '../../api/admin/classes/[id]/osad-board.js';
 import * as route86 from '../../api/admin/osad-inbox.js';
 import * as route87 from '../../api/admin/classes/[id]/osad-results.js';
+import * as route88 from '../../api/read2lead-self-stories.js';
+import * as route89 from '../../api/read2lead-self-pack.js';
+import * as route90 from '../../api/read2lead-self-asset.js';
+import * as route91 from '../../api/read2lead-self-play.js';
 
 import * as hostRoute0 from '../../api/admin/classes/[id]/homework-extract.js';
 import * as hostRoute1 from '../../api/admin/classes/[id]/homework-photo.js';
@@ -158,6 +162,10 @@ export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/admin/classes/[id]/osad-board", file: "functions/api/admin/classes/[id]/osad-board.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-OSAD-HOMEWORK-PATH: the class homework board; account reads plus read-only R2 for pack status and approved data.", handlers: route85 }),
   Object.freeze({ pattern: "/api/admin/osad-inbox", file: "functions/api/admin/osad-inbox.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-HW-ALERT: every unmarked homework video of all classes for the teacher; account reads plus the read-only story catalogue.", handlers: route86 }),
   Object.freeze({ pattern: "/api/admin/classes/[id]/osad-results", file: "functions/api/admin/classes/[id]/osad-results.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-GAME-RESULTS: how one kid did in the games of a story, for the teacher; account reads (damaged rows read as text) plus read-only R2 for pack status and approved data.", handlers: route87 }),
+  Object.freeze({ pattern: "/api/read2lead-self-stories", file: "functions/api/read2lead-self-stories.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-SELF-READ: which library stories have games, plus the child's own results and today's total; account read, read-only R2 list.", handlers: route88 }),
+  Object.freeze({ pattern: "/api/read2lead-self-pack", file: "functions/api/read2lead-self-pack.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-SELF-READ: the approved story game pack (data.json only) for a library story; read-only R2 capability.", handlers: route89 }),
+  Object.freeze({ pattern: "/api/read2lead-self-asset", file: "functions/api/read2lead-self-asset.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "R2L-SELF-READ: Range stream of a game asset of a library story with an approved pack; read-only R2 capability.", handlers: route90 }),
+  Object.freeze({ pattern: "/api/read2lead-self-play", file: "functions/api/read2lead-self-play.js", state: "transactional", execution: "media-read", methods: Object.freeze(["POST"]), reason: "R2L-SELF-READ: a finished self-read game; the record save and the diamond reward share the account transaction (read-only R2 list for pack status).", handlers: route91 }),
   Object.freeze({ pattern: "/api/read2lead-library-complete", file: "functions/api/read2lead-library-complete.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "R2L-XMAS-OSAD: library listening completion; pays once per story inside the account transaction and opens a Christmas door.", handlers: route68 }),
   Object.freeze({ pattern: "/api/read2lead-progress", file: "functions/api/read2lead-progress.js", state: "transactional", execution: "media-read", methods: Object.freeze(["GET"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route52 }),
   Object.freeze({ pattern: "/api/read2lead-progress-update", file: "functions/api/read2lead-progress-update.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route53 }),

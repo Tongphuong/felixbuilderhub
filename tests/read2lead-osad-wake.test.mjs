@@ -120,8 +120,11 @@ const stripClock = (o) => { if (o && typeof o === 'object') { delete o.calculate
 // (the unmodified code). `calculated_at` (a wall-clock field in progress) is stripped on both sides.
 const GOLDEN = {
   week: '6d9a3979535cba5c', weekTask: 'd8bc05fb22e6dd68', listen: '792be72de98f1129', say: 'd9dfc93596149cd7',
-  pic: 'e2b72d1e45bbb6e1', weekAfter: '9ff8394820e3f5a8', progress: '6793c14781243c59', board: 'f3b2258d87be28c7', record: 'e93eb404bf8cf435',
+  pic: 'e2b72d1e45bbb6e1', weekAfter: '9ff8394820e3f5a8', progress: '105da4b7398da0b2', board: '42a62cc1be2fb193', record: 'e93eb404bf8cf435',
 };
+// R2L-SELF-READ (2026-12-16): progress and board hashes re-captured. The ONLY change is the two additive fields of
+// the spec (progress `gifts_open`, board rows `self_read`); with those two lines removed the old hashes
+// (progress 6793c14781243c59, board f3b2258d87be28c7) match again.
 // /api/read2lead-progress reads the wall clock, so the golden hash was only right on the day it was captured
 // (the progress hash matches only with the clock on Fri 2026-12-11; Wed 12-09 and every other day differ).
 // The scenario therefore runs with Date frozen at that day (restored afterwards); no GOLDEN value changes.

@@ -307,14 +307,14 @@ test('rule 30 cross product: mid-old-book x story voice off x 24 Dec x already-p
       const r = await f.assign(); assert.equal(r.status, 409);
       const account = f.account(); assert.equal(account.progress.current_pack, null); assert.ok(account.story_pack_history['old-book-pack'].paused_at);
       assert.equal(account.progress.packs_created, 3); assert.deepEqual(f.wallet(), wallet);
-      // 2. The already-paid story pays nothing and opens nothing, whatever the date.
+      // 2. A replay (R2L-SELF-READ) pays the 10 again but opens nothing and credits nothing, whatever the date.
       const paid = await (await f.finish(S(1))).json();
-      assert.equal(paid.already_completed, true); assert.equal(paid.diamonds_awarded, 0); assert.equal(paid.door_opened, null);
-      assert.equal(f.wallet().diamonds, wallet.diamonds); assert.equal(santaHatUnlocked(f.account()), false);
+      assert.equal(paid.already_completed, true); assert.equal(paid.diamonds_awarded, 10); assert.equal(paid.door_opened, null);
+      assert.equal(f.wallet().diamonds, wallet.diamonds + 10); assert.equal(f.wallet().completed_packs, 1); assert.equal(santaHatUnlocked(f.account()), false);
       // 3. A new story pays 10 and opens door 24: the hat unlocks.
       const fresh = await (await f.finish(S(2))).json();
       assert.equal(fresh.diamonds_awarded, 10); assert.equal(fresh.door_opened, 24); assert.equal(fresh.christmas.hat_unlocked, true);
-      assert.equal(f.wallet().diamonds, wallet.diamonds + 10); assert.equal(santaHatUnlocked(f.account()), true);
+      assert.equal(f.wallet().diamonds, wallet.diamonds + 20); assert.equal(santaHatUnlocked(f.account()), true);
       // 4. There is no 25th door: the next story still pays, opens nothing.
       const more = await (await f.finish(S(3))).json();
       assert.equal(more.diamonds_awarded, 10); assert.equal(more.door_opened, null); assert.equal(f.account().christmas_2026.doors.length, 24);
@@ -453,48 +453,48 @@ test('Santa hat flag in the public shop list: true at 24 doors even on 2 Jan 202
   } finally { f23.db.close(); }
 });
 
-test('daily cap: 5 paid, the 6th unpaid but recorded; the next Vietnam day pays again; doors unaffected', async () => {
+test('daily cap (shared 200): 20 listens pay, the 21st is unpaid but recorded; the next Vietnam day pays again; doors unaffected', async () => {
   const f = fixture();
   try {
     // 23:59 Vietnam on 5 Dec = 16:59Z; 00:00 on 6 Dec = 17:00Z.
     await at('2026-12-05T16:59:00Z', async () => {
-      for (let n = 1; n <= 5; n++) assert.equal((await (await f.finish(S(n))).json()).diamonds_awarded, 10);
-      const sixth = await f.finish(S(6)), body = await sixth.json();
-      assert.equal(sixth.status, 200); assert.equal(body.ok, true); assert.equal(body.diamonds_awarded, 0);
-      assert.equal(body.daily_limit_reached, true); assert.match(body.message, /^Hôm nay con đã nhận đủ kim cương/);
-      assert.equal(f.wallet().diamonds, 2050); assert.equal(f.wallet().completed_packs, 5);
-      assert.equal(f.account().library_completions[S(6)].diamonds, 0); // recorded for the parent history
-      assert.ok(f.account().progress.review_history.some(r => r.library_story_id === S(6)));
-      assert.equal(learningStarTotals(f.wallet().learning_receipts, { now: new Date(), startsAt: '2026-01-01T00:00:00Z' }).reading, 5);
-      assert.equal((await (await f.finish(S(6))).json()).already_completed, true); // still pay-once, no second record
-      assert.equal(body.door_opened, 6 > 5 ? null : body.door_opened); // door 6 is not available on 5 Dec; date rule, not the cap
+      for (let n = 1; n <= 20; n++) assert.equal((await (await f.finish(S(n))).json()).diamonds_awarded, 10);
+      const over = await f.finish(S(21)), body = await over.json();
+      assert.equal(over.status, 200); assert.equal(body.ok, true); assert.equal(body.diamonds_awarded, 0);
+      assert.equal(body.daily_limit_reached, true); assert.match(body.message, /^Hôm nay con đã nhận đủ 200/);
+      assert.deepEqual(body.day, { paid: 200, cap: 200 });
+      assert.equal(f.wallet().diamonds, 2200); assert.equal(f.wallet().completed_packs, 20);
+      assert.equal(f.account().library_completions[S(21)].diamonds, 0); // recorded for the parent history
+      assert.ok(f.account().progress.review_history.some(r => r.library_story_id === S(21)));
+      assert.equal(learningStarTotals(f.wallet().learning_receipts, { now: new Date(), startsAt: '2026-01-01T00:00:00Z' }).reading, 20);
+      assert.equal(body.door_opened, null); // doors are date-limited on 5 Dec; date rule, not the cap
     });
     await at('2026-12-05T17:00:00Z', async () => {
-      const next = await (await f.finish(S(7))).json();
+      const next = await (await f.finish(S(22))).json();
       assert.equal(next.diamonds_awarded, 10); assert.equal(next.daily_limit_reached, undefined);
-      assert.equal(f.wallet().diamonds, 2060);
+      assert.equal(f.wallet().diamonds, 2210);
     });
     // A capped story opens its door when the date allows (catch-up on 24 Dec).
     await at(AT.dec24, async () => {
       const g = fixture({ account: doors(3) });
       try {
-        for (let n = 1; n <= 5; n++) await g.finish(S(n));
-        const capped = await (await g.finish(S(6))).json();
-        assert.equal(capped.diamonds_awarded, 0); assert.equal(capped.door_opened, 9); assert.equal(g.account().christmas_2026.doors.length, 9);
+        for (let n = 1; n <= 20; n++) await g.finish(S(n));
+        const capped = await (await g.finish(S(21))).json();
+        assert.equal(capped.diamonds_awarded, 0); assert.equal(capped.door_opened, 24); assert.equal(g.account().christmas_2026.doors.length, 24);
       } finally { g.db.close(); }
     });
   } finally { f.db.close(); }
 });
 
-test('daily cap holds under 7 concurrent finishes of 7 different stories through the real runner', async () => {
+test('daily cap holds under 22 concurrent finishes of 22 different stories through the real runner', async () => {
   const f = fixture();
   try {
     await at(AT.nov28, async () => {
-      const bodies = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async n => (await f.finish(S(n))).json()));
+      const bodies = await Promise.all(Array.from({ length: 22 }, (_, i) => i + 1).map(async n => (await f.finish(S(n))).json()));
       const paid = bodies.filter(b => b.diamonds_awarded === 10).length;
-      assert.equal(paid, 5, JSON.stringify(bodies.map(b => [b.ok, b.diamonds_awarded, b.error])));
-      assert.equal(f.wallet().diamonds, 2050); assert.equal(f.wallet().completed_packs, 5);
-      assert.equal(Object.values(f.account().library_completions).filter(r => r.diamonds > 0).length, 5);
+      assert.equal(paid, 20, JSON.stringify(bodies.map(b => [b.ok, b.diamonds_awarded, b.error])));
+      assert.equal(f.wallet().diamonds, 2200); assert.equal(f.wallet().completed_packs, 20);
+      assert.equal(Object.values(f.account().library_completions).filter(r => r.diamonds > 0).length, 20);
     });
   } finally { f.db.close(); }
 });
