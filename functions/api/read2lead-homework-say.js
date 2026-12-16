@@ -30,20 +30,23 @@ export const SAY_ENGINE_CAP_MS = 7000;
 export const SAY_RATE_PREFIX = 'hwsay-rl:';
 const RATE_TTL_SECONDS = 172_800;
 
-const fail = (status, error, message) => json({ ok: false, error, message }, status);
+export const fail = (status, error, message) => json({ ok: false, error, message }, status);
 const invalidForm = () => fail(400, 'invalid_form', 'Dữ liệu gửi lên không hợp lệ.');
-const unavailable = () => fail(503, 'scorer_unavailable', 'Minny chưa nghe được. Con đi tiếp nhé!');
+export const unavailable = () => fail(503, 'scorer_unavailable', 'Minny chưa nghe được. Con đi tiếp nhé!');
 const whole = (value) => (typeof value === 'string' && /^\d{1,6}$/.test(value.trim()) ? Number(value.trim()) : null);
 
-/** Step 1 (outside the account queue). -> { response } or { form:{code, taskId, panel, round, unit, blob} }. */
-export async function readHomeworkSayForm(request) {
+/**
+ * Step 1 (outside the account queue), shared with read2lead-self-say. `idField` = the form field that names the thing scored
+ * ('task_id' here, 'story_id' for self-reading). -> { response } or { form:{code, id, panel, round, unit, blob} }.
+ */
+export async function readSayForm(request, idField) {
   const tooLarge = () => fail(413, 'audio_too_large', 'Bản ghi quá dài. Con nói ngắn hơn nhé.');
   const declared = Number(request.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > SAY_MAX_BYTES) return { response: tooLarge() };
   let data;
   try { data = await request.formData(); } catch { return { response: invalidForm() }; }
   const code = data.get('code');
-  const taskId = data.get('task_id');
+  const taskId = data.get(idField);
   const panel = whole(data.get('panel'));
   const round = whole(data.get('round'));
   const rawUnit = data.get('unit');
@@ -57,15 +60,23 @@ export async function readHomeworkSayForm(request) {
   const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
   const text = (from, to) => String.fromCharCode(...head.slice(from, to));
   if (head.length < 12 || text(0, 4) !== 'RIFF' || text(8, 12) !== 'WAVE') return { response: fail(400, 'audio_invalid', 'Bản ghi không hợp lệ.') };
-  return { form: { code: code.trim(), taskId: taskId.trim(), panel, round, unit, blob } };
+  return { form: { code: code.trim(), id: taskId.trim(), panel, round, unit, blob } };
 }
 
-/** The rate counter's next state, or null when the call is refused. Pure. */
-export function nextRateState(stored, nowMs, today) {
+/** Step 1 of the homework route: { response } or { form:{code, taskId, panel, round, unit, blob} }. */
+export async function readHomeworkSayForm(request) {
+  const read = await readSayForm(request, 'task_id');
+  if (read.response) return read;
+  const { id, ...rest } = read.form;
+  return { form: { ...rest, taskId: id } };
+}
+
+/** The rate counter's next state, or null when the call is refused. Pure. Limits default to the homework route's. */
+export function nextRateState(stored, nowMs, today, limits = { perMinute: SAY_PER_MINUTE, perDay: SAY_PER_DAY }) {
   const minute = Math.floor(nowMs / 60_000);
   const m = stored?.m?.k === minute && Number.isInteger(stored.m.n) ? stored.m.n : 0;
   const d = stored?.d?.k === today && Number.isInteger(stored.d.n) ? stored.d.n : 0;
-  if (m >= SAY_PER_MINUTE || d >= SAY_PER_DAY) return null;
+  if (m >= limits.perMinute || d >= limits.perDay) return null;
   return { m: { k: minute, n: m + 1 }, d: { k: today, n: d + 1 } };
 }
 
@@ -73,7 +84,7 @@ export function nextRateState(stored, nowMs, today) {
  * The stored counter. Read as plain text and parsed here: a damaged row (not JSON) is "no counter", never a failed read, because any
  * read error inside the account transaction turns the whole call into 503 and rolls it back. The next accepted call writes a good row.
  */
-async function readCounter(kv, key) {
+export async function readCounter(kv, key) {
   const raw = await kv.get(key);
   if (typeof raw !== 'string') return null;
   try { const value = JSON.parse(raw); return value && typeof value === 'object' ? value : null; } catch { return null; }
@@ -104,7 +115,7 @@ export async function prepareHomeworkSay(context, form) {
 }
 
 /** The speech engine with a hard cap. A late answer is dropped; a throw or a missing engine is an error. */
-async function listen(env, blob) {
+export async function listen(env, blob) {
   if (!env.AI) throw Error('no_engine');
   let timer;
   // An engine answer without a text string is OUR failure (503), never an empty take; a real "" text stays a low take.
@@ -120,14 +131,25 @@ export async function completeHomeworkSay(context, prepared) {
   const { env } = context;
   const wakeStories = await loadWakeStories(env, prepared.classId);
   if (!wakeStories.has(prepared.storyKey)) return fail(400, 'game_invalid', 'Trò chơi không hợp lệ.');
-  let pack = null;
-  try {
-    const object = await env.R2L_MEDIA.get(gamePackKey(prepared.storyKey, 'data.json'));
-    if (object) pack = typeof object.json === 'function' ? await object.json() : JSON.parse(await object.text());
-  } catch { pack = null; }
-  if (!pack || !validateGamePack(pack).ok) {
+  const pack = await loadApprovedPack(env, prepared.storyKey);
+  if (!pack) {
     return fail(404, 'game_not_ready', 'Thầy Felix đang chuẩn bị trò chơi cho truyện này. Con nghe truyện và quay video trước nhé!');
   }
+  return scorePackTake(env, pack, prepared);
+}
+
+/** The approved data.json of a story, or null when it is missing or invalid (a draft serves nothing). Shared with self-say. */
+export async function loadApprovedPack(env, storyKey) {
+  let pack = null;
+  try {
+    const object = await env.R2L_MEDIA.get(gamePackKey(storyKey, 'data.json'));
+    if (object) pack = typeof object.json === 'function' ? await object.json() : JSON.parse(await object.text());
+  } catch { pack = null; }
+  return pack && validateGamePack(pack).ok ? pack : null;
+}
+
+/** Picture check, speech engine (7 s cap) and scoring of ONE take. prepared = { panel, round, unit, blob }. Shared with self-say. */
+export async function scorePackTake(env, pack, prepared) {
   const picture = buildPictures(pack.sentences)[prepared.panel];
   if (!picture || picture.free || !picture.units.length || (prepared.round < 3 && !picture.units[prepared.unit])) {
     return fail(400, 'panel_invalid', 'Bức tranh không hợp lệ.');

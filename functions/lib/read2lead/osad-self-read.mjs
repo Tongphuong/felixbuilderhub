@@ -8,6 +8,9 @@
 //   listens:{ [story_id]: n }
 //   weeks:  { [monday]: [story_id...] }   distinct stories listened to or played, newest 12 weeks
 //   day:    { date, paid, n }             paid = 💎 from self-reading today (Vietnam date); n = events
+//   wake:   { [story_id]: { awake, voiced, np, plays, runs, secs, tries?, first_at, last_at } }
+//           "Wake the Story" (the retell). awake / voiced = pictures of the run in progress; a completed run
+//           empties them and adds 1 to runs. Old records have no `wake`: it reads as empty.
 //
 // Dependency note: read2lead-library-complete imports this file and must keep a SMALL dependency set (no R2,
 // no media streamer). So this file imports nothing, and does not reuse osad-homework.mjs date helpers.
@@ -20,11 +23,16 @@ export const SELF_PAY_BY_STARS = Object.freeze([0, 0, 10, 15]);
 export const SELF_DAILY_EVENT_CAP = 400;
 export const SELF_LISTEN_GUARD_MS = 20 * 1000;
 export const SELF_WEEKS_KEPT = 12;
+export const SELF_WAKE_DIAMONDS = 10;
+export const SELF_WAKE_REASON = 'Kể lại truyện (tự đọc)';
 
 export const CODE_EXPIRED = Object.freeze({ error: 'code_expired', message: 'Mã đã hết hạn. Vui lòng liên hệ Felix qua Zalo để gia hạn.' });
 
 const isInt = (n) => Number.isInteger(n);
 const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const sortedUnique = (list) => [...new Set((Array.isArray(list) ? list : []).filter((n) => isInt(n) && n >= 0))].sort((a, b) => a - b);
+const count = (n) => (isInt(n) && n > 0 ? n : 0);
+const TRIES_FIELDS = ['said', 'low', 'off'];
 
 // ---------------------------------------------------------------------------
 // Ids: library `c{L}-b{MM}-s{DD}`  <->  story key `L{L}_{Mon}_{DD}`
@@ -75,7 +83,26 @@ export const weekStartOf = (date) => addDays(date, -((new Date(`${date}T00:00:00
 
 export const selfRecordKey = (code) => `${SELF_RECORD_PREFIX}${String(code || '').trim().toUpperCase()}`;
 
-export const emptySelfRecord = () => ({ schema_version: 1, games: {}, listens: {}, weeks: {}, day: { date: null, paid: 0, n: 0 } });
+export const emptySelfRecord = () => ({ schema_version: 1, games: {}, listens: {}, weeks: {}, day: { date: null, paid: 0, n: 0 }, wake: {} });
+
+/** One stored wake entry, or null when it holds nothing worth keeping. */
+function normalizeWakeEntry(raw) {
+  const w = plain(raw);
+  const awake = sortedUnique(w.awake);
+  const entry = {
+    awake,
+    voiced: sortedUnique(w.voiced).filter((p) => awake.includes(p)),
+    np: count(w.np),
+    plays: count(w.plays),
+    runs: count(w.runs),
+    secs: count(w.secs),
+    first_at: typeof w.first_at === 'string' ? w.first_at : null,
+    last_at: typeof w.last_at === 'string' ? w.last_at : null,
+  };
+  const t = plain(w.tries);
+  if (TRIES_FIELDS.some((f) => t[f] !== undefined)) entry.tries = Object.fromEntries(TRIES_FIELDS.map((f) => [f, count(t[f])]));
+  return entry.plays || entry.runs || awake.length ? entry : null;
+}
 
 /** Defensive read of whatever is stored: anything unusable is dropped, never thrown. */
 export function normalizeSelfRecord(raw) {
@@ -96,6 +123,11 @@ export function normalizeSelfRecord(raw) {
   for (const w of weeks) {
     const ids = Array.isArray(src.weeks[w]) ? src.weeks[w].filter((id) => isSelfStoryId(id)) : [];
     out.weeks[w] = [...new Set(ids)];
+  }
+  for (const [id, raw] of Object.entries(plain(src.wake))) {
+    if (!isSelfStoryId(id)) continue;
+    const entry = normalizeWakeEntry(raw);
+    if (entry) out.wake[id] = entry;
   }
   const day = plain(src.day);
   out.day = {
@@ -164,6 +196,40 @@ export function applySelfListen(record, { storyId, weekStart }) {
   return { ...record, listens: { ...listens, [storyId]: (isInt(listens[storyId]) ? listens[storyId] : 0) + 1 }, weeks: touchWeek(record, weekStart, storyId) };
 }
 
+const EMPTY_WAKE = Object.freeze({ awake: [], voiced: [], np: 0, plays: 0, runs: 0, secs: 0, first_at: null, last_at: null });
+
+/**
+ * One woken picture (pure). `panels` = the pack's pictures; `secs` and `tries` arrive already cleaned by the route
+ * (cleanSecs / cleanTries of osad-wake.mjs: this file imports nothing). The picture joins awake, and voiced when
+ * `voiced`. A run is complete when every picture is voiced: runs + 1 and awake / voiced start empty for the next run.
+ * Returns { record, runDone, view }: `view` = { awake, voiced, np, runs, plays, run_done }; on the event that completes a
+ * run its lists are the COMPLETED ones (the stored ones are already empty). The story joins this week's list.
+ */
+export function applySelfWake(record, { storyId, panels, panel, voiced, secs, tries, weekStart, nowIso }) {
+  const prev = { ...EMPTY_WAKE, ...(plain(record.wake)[storyId] || {}) };
+  const awake = sortedUnique([...(prev.awake || []), panel]);
+  const voicedNow = voiced ? sortedUnique([...(prev.voiced || []), panel]) : sortedUnique(prev.voiced);
+  const runDone = panels.length > 0 && panels.every((p) => voicedNow.includes(p));
+  const was = prev.tries || null;
+  const totals = was || tries ? Object.fromEntries(TRIES_FIELDS.map((f) => [f, count(was?.[f]) + count(tries?.[f])])) : null;
+  const next = {
+    awake: runDone ? [] : awake,
+    voiced: runDone ? [] : voicedNow,
+    np: panels.length,
+    plays: count(prev.plays) + 1,
+    runs: count(prev.runs) + (runDone ? 1 : 0),
+    secs: count(prev.secs) + count(secs),
+    first_at: prev.first_at || nowIso,
+    last_at: nowIso,
+    ...(totals ? { tries: totals } : {}),
+  };
+  return {
+    runDone,
+    record: { ...record, wake: { ...plain(record.wake), [storyId]: next }, weeks: touchWeek(record, weekStart, storyId) },
+    view: { awake, voiced: voicedNow, np: next.np, runs: next.runs, plays: next.plays, run_done: runDone },
+  };
+}
+
 /** True when the last listen of THIS story was under 20 seconds before `nowIso`. */
 export function listenTooSoon(lastIso, nowIso) {
   const last = Date.parse(lastIso);
@@ -177,13 +243,34 @@ export const selfReadCountOf = (record, weekStart) => {
   return Array.isArray(ids) ? ids.length : 0;
 };
 
-/** Best stars per game and the listen count for the screens: { listens, pic, boss, fix_mem }. */
-export function mineView(record) {
+/** The library story ids a child already finished: `library_completions` of the account (the authority) plus the `library:{id}` keys of completed_pack_ids. */
+export function completedLibraryIds(account, completedPackIds) {
+  const ids = new Set(Object.keys(plain(plain(account).library_completions)).filter(isSelfStoryId));
+  for (const key of Array.isArray(completedPackIds) ? completedPackIds : []) {
+    if (typeof key === 'string' && key.startsWith('library:') && isSelfStoryId(key.slice(8))) ids.add(key.slice(8));
+  }
+  return [...ids];
+}
+
+/**
+ * What the screens show per story: { listens, pic, boss, fix_mem (best stars), plays:{pic,boss,fix_mem}, listened, wake? }.
+ * `listened` = listens > 0 OR the story is in `completedIds` (finished in the library before self-reading existed): such a
+ * story is in the map even with no self record. `wake` only when there is wake state.
+ */
+export function mineView(record, completedIds = []) {
   const out = {};
-  const ids = new Set([...Object.keys(record.listens || {}), ...Object.keys(record.games || {})]);
+  const done = new Set(completedIds);
+  const ids = new Set([...Object.keys(record.listens || {}), ...Object.keys(record.games || {}), ...Object.keys(record.wake || {}), ...done]);
   for (const id of ids) {
     const g = plain(record.games?.[id]);
-    out[id] = { listens: record.listens?.[id] || 0, pic: g.pic?.best || 0, boss: g.boss?.best || 0, fix_mem: g.fix_mem?.best || 0 };
+    const listens = record.listens?.[id] || 0;
+    const w = record.wake?.[id];
+    out[id] = {
+      listens, pic: g.pic?.best || 0, boss: g.boss?.best || 0, fix_mem: g.fix_mem?.best || 0,
+      plays: { pic: g.pic?.plays || 0, boss: g.boss?.plays || 0, fix_mem: g.fix_mem?.plays || 0 },
+      listened: listens > 0 || done.has(id),
+      ...(w ? { wake: { awake: w.awake, voiced: w.voiced, np: w.np, runs: w.runs, plays: w.plays } } : {}),
+    };
   }
   return out;
 }
@@ -211,8 +298,8 @@ export async function loadSelfRecord(kv, code) {
 }
 
 export async function saveSelfRecord(kv, code, record) {
-  const { schema_version, games, listens, weeks, day } = normalizeSelfRecord(record);
-  await kv.put(selfRecordKey(code), JSON.stringify({ schema_version, games, listens, weeks, day, updated_at: new Date().toISOString() }));
+  const { schema_version, games, listens, weeks, day, wake } = normalizeSelfRecord(record);
+  await kv.put(selfRecordKey(code), JSON.stringify({ schema_version, games, listens, weeks, day, wake, updated_at: new Date().toISOString() }));
 }
 
 /** The class board count: never throws, a missing or damaged record is 0. */

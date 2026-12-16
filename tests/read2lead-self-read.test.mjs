@@ -249,7 +249,7 @@ test('A2 stories list: ready ids, my results, the day, a failed list never an er
   const r = await getJson(storiesGet, env, `/s?code=${KID}`);
   assert.equal(r.res.status, 200);
   assert.deepEqual(r.body.ready, [ID, ID2]); // the draft-only story is not ready
-  assert.deepEqual(r.body.mine[ID], { listens: 1, pic: 3, boss: 0, fix_mem: 0 });
+  assert.deepEqual(r.body.mine[ID], { listens: 1, pic: 3, boss: 0, fix_mem: 0, plays: { pic: 1, boss: 0, fix_mem: 0 }, listened: true });
   assert.deepEqual(r.body.day, { paid: 25, cap: 200 });
   assert.equal(r.body.ready_unavailable, undefined);
   const lists = bucket.lists;
@@ -506,4 +506,178 @@ test('ready cache: a failing list leaves nothing cached, even when two requests 
   assert.deepEqual(await readyStories(bucket, dayStart), [ID, ID2], 'the next request lists again');
   assert.equal(isCachedReady(ID, dayStart), true); assert.equal(isCachedReady(DRAFT_ID, dayStart), false);
   assert.equal(isCachedReady(ID, dayStart + 10 * 60 * 1000), false, 'stale after 10 minutes');
+});
+
+// ---- R2L-SELF-PATH: wake record, stories fields, wake event ---------------------------------------------------------
+
+import { panelsOf } from '../functions/lib/read2lead/osad-wake.mjs';
+import { applySelfWake, completedLibraryIds, mineView, saveSelfRecord, loadSelfRecord, applySelfGame, applySelfListen } from '../functions/lib/read2lead/osad-self-read.mjs';
+
+const PANELS = panelsOf(packOf(KEY));
+const wake = (env, panel, voiced = true, now = dayStart, extra = {}, id = ID, code = KID) => play(env, { code, story_id: id, event: 'wake', panel, voiced, ...extra }, now);
+const runAll = async (env, now = dayStart, id = ID) => { let last; for (const p of PANELS) last = await wake(env, p, true, now, {}, id); return last; };
+
+test('B1 record: wake survives normalize and save; a game or a listen save never drops it, and the other way round', async () => {
+  assert.ok(PANELS.length >= 2, 'the fixture pack has several pictures');
+  const kv = memoryKv();
+  const w = applySelfWake(emptySelfRecord(), { storyId: ID, panels: PANELS, panel: PANELS[0], voiced: true, secs: 12, tries: { said: 1 }, weekStart: WEEK, nowIso: '2026-12-09T03:00:00.000Z' });
+  await saveSelfRecord(kv, KID, w.record);
+  let rec = await loadSelfRecord(kv, KID);
+  assert.deepEqual(rec.wake[ID].awake, [PANELS[0]]); assert.deepEqual(rec.wake[ID].tries, { said: 1, low: 0, off: 0 });
+  rec = applySelfGame(rec, { storyId: ID, game: 'pic', stars: 3, weekStart: WEEK, nowIso: 'x' });
+  rec = applySelfListen(rec, { storyId: ID, weekStart: WEEK });
+  await saveSelfRecord(kv, KID, rec);
+  const after = await loadSelfRecord(kv, KID);
+  assert.deepEqual(after.wake, w.record.wake, 'wake kept through game + listen saves');
+  assert.equal(after.games[ID].pic.best, 3);
+  const w2 = applySelfWake(after, { storyId: ID, panels: PANELS, panel: PANELS[1], voiced: false, secs: 0, tries: null, weekStart: WEEK, nowIso: 'y' });
+  assert.deepEqual([w2.record.games, w2.record.listens], [after.games, after.listens], 'a wake event keeps games and listens');
+  assert.deepEqual(w2.record.wake[ID].awake, [PANELS[0], PANELS[1]].sort((a, b) => a - b));
+  // old records and damaged wake read as empty, never throw
+  assert.deepEqual(normalizeSelfRecord({ games: {} }).wake, {});
+  assert.deepEqual(normalizeSelfRecord({ wake: 'junk' }).wake, {});
+  assert.deepEqual(normalizeSelfRecord({ wake: { [ID]: { awake: 'x', voiced: [1], plays: -3 }, bad: { plays: 2 } } }).wake, {});
+  assert.deepEqual(normalizeSelfRecord({ wake: { [ID]: { awake: [2, 2, 1], voiced: [1, 9], plays: 2, runs: 1.5 } } }).wake[ID].voiced, [1], 'voiced is a subset of awake');
+  assert.deepEqual(normalizeSelfRecord(emptySelfRecord()), emptySelfRecord());
+});
+
+test('B1 stories: plays, listened, wake; old fields keep their form; a pre-existing library completion is listened with no self record', async () => {
+  const { env, kv } = world({ codes: { [KID]: { origin: 'self_serve', student_profile: { student_name: 'S' }, progress: { review_history: [] }, library_completions: { [ID2]: { at: '2026-11-01T00:00:00.000Z', last_at: '2026-11-01T00:00:00.000Z', diamonds: 5, title: 'x' } } } } });
+  assert.equal(kv.values.has(selfRecordKey(KID)), false);
+  let r = await getJson(storiesGet, env, `/s?code=${KID}`);
+  assert.deepEqual(r.body.mine[ID2], { listens: 0, pic: 0, boss: 0, fix_mem: 0, plays: { pic: 0, boss: 0, fix_mem: 0 }, listened: true });
+  assert.equal(r.body.mine[ID], undefined);
+  await game(env, 'boss', 2); await game(env, 'boss', 3);
+  await wake(env, PANELS[0], true);
+  r = await getJson(storiesGet, env, `/s?code=${KID}`);
+  assert.deepEqual(Object.keys(r.body.mine[ID]).sort(), ['boss', 'fix_mem', 'listened', 'listens', 'pic', 'plays', 'wake']);
+  assert.deepEqual(r.body.mine[ID].plays, { pic: 0, boss: 2, fix_mem: 0 }); assert.equal(r.body.mine[ID].boss, 3);
+  assert.equal(r.body.mine[ID].listened, false, 'playing is not listening');
+  assert.deepEqual(r.body.mine[ID].wake, { awake: [PANELS[0]], voiced: [PANELS[0]], np: PANELS.length, runs: 0, plays: 1 });
+  assert.equal(r.body.mine[ID2].wake, undefined, 'no wake state, no wake field');
+  // completed_pack_ids is read too
+  assert.deepEqual(completedLibraryIds({ library_completions: { [ID]: {}, 'bad': {} } }, ['library:c1-b01-s06', 'x', 'library:nope']).sort(), [ID, ID2]);
+  assert.deepEqual(mineView(emptySelfRecord(), [ID])[ID].listened, true);
+});
+
+test('B1 stories: if the second read fails the answer still goes out', async () => {
+  const { env } = world();
+  const real = env.READ2LEAD_CODES.get.bind(env.READ2LEAD_CODES);
+  env.READ2LEAD_CODES.get = async (key, o) => { if (String(key).includes('progress')) throw new Error('kv down'); return real(key, o); };
+  const r = await getJson(storiesGet, env, `/s?code=${KID}`);
+  assert.equal(r.res.status, 200); assert.deepEqual(r.body.ready, [ID, ID2]);
+});
+
+test('B2 wake run: pays once per COMPLETED run; a skipped picture pays 0 and can be repaired; the second run pays again', async () => {
+  const { env, kv } = world();
+  const start = await diamondsOf(env);
+  const first = PANELS[0];
+  const skip = await wake(env, first, false);
+  assert.equal(skip.res.status, 200); assert.equal(skip.body.diamonds_awarded, 0);
+  assert.deepEqual(skip.body.wake, { awake: [first], voiced: [], np: PANELS.length, runs: 0, plays: 1, run_done: false });
+  for (const p of PANELS.slice(1)) assert.equal((await wake(env, p, true)).body.diamonds_awarded, 0, 'not complete yet');
+  assert.equal(selfOf(kv).wake[ID].runs, 0, 'one picture is awake but not voiced: the run stays open');
+  const done = await wake(env, first, true); // the repair
+  assert.deepEqual([done.body.diamonds_awarded, done.body.wake.run_done, done.body.wake.runs], [10, true, 1]);
+  assert.deepEqual(done.body.wake.voiced, PANELS, 'the COMPLETED list is returned');
+  assert.equal(done.body.daily_limit_reached, undefined);
+  assert.deepEqual(selfOf(kv).wake[ID].awake, []); assert.deepEqual(selfOf(kv).wake[ID].voiced, []);
+  assert.deepEqual(done.body.day, { paid: 10, cap: 200 });
+  const again = await runAll(env);
+  assert.deepEqual([again.body.diamonds_awarded, again.body.wake.runs], [10, 2], 'a second run pays again');
+  assert.equal(await diamondsOf(env), start + 20, 'the real balance moved');
+  assert.ok(selfOf(kv).weeks[WEEK].includes(ID), 'a wake event adds the story to the week list');
+});
+
+test('B2 wake run: at 195 paid it pays 5; at 200 it pays 0, still counts and says so; a new day pays again', async () => {
+  const { env, kv } = world();
+  await seedPaid(kv, 195);
+  const start = await diamondsOf(env);
+  const cut = await runAll(env);
+  assert.deepEqual([cut.body.diamonds_awarded, cut.body.daily_limit_reached, cut.body.day.paid], [5, true, 200]);
+  assert.match(cut.body.message, /200/);
+  const none = await runAll(env);
+  assert.deepEqual([none.body.diamonds_awarded, none.body.daily_limit_reached, none.body.wake.runs, none.body.wake.run_done], [0, true, 2, true]);
+  assert.equal(await diamondsOf(env), start + 5);
+  assert.equal(selfOf(kv).day.paid, 200);
+  const next = await runAll(env, dayStart + 24 * 3600 * 1000);
+  assert.equal(next.body.diamonds_awarded, 10, 'a new Vietnam day starts at 0');
+});
+
+test('B2 cross product: the daily limit reached x a run that completes, with games and listens sharing the same 200', async () => {
+  const { env, kv } = world();
+  await seedPaid(kv, 190);
+  assert.equal((await game(env, 'pic', 3)).body.diamonds_awarded, 10); // 200 now
+  const r = await runAll(env);
+  assert.deepEqual([r.body.diamonds_awarded, r.body.daily_limit_reached, r.body.wake.runs], [0, true, 1]);
+  assert.equal(selfOf(kv).day.paid, 200);
+  assert.equal((await listen(env, ID)).body.diamonds_awarded, 0);
+  assert.ok(selfOf(kv).day.paid <= SELF_PAID_PER_DAY);
+});
+
+test('B2 a duplicated last event never pays beyond what a new run honestly pays', async () => {
+  const { env, kv } = world();
+  const start = await diamondsOf(env);
+  await runAll(env); // 10
+  const last = PANELS[PANELS.length - 1];
+  const dup = await wake(env, last, true); // the retry of a lost answer: it opens a fresh run with ONE picture
+  assert.equal(dup.body.diamonds_awarded, 0, 'a many-picture story: the repeat alone completes nothing');
+  assert.equal(await diamondsOf(env), start + 10);
+  assert.deepEqual(selfOf(kv).wake[ID].voiced, [last]);
+  // a mid-run duplicate changes nothing but the play count
+  const mid = await wake(env, last, true);
+  assert.deepEqual([mid.body.diamonds_awarded, mid.body.wake.voiced], [0, [last]]);
+  // many repeats can never push the total over the cap
+  for (let i = 0; i < 30; i += 1) await runAll(env);
+  assert.ok(selfOf(kv).day.paid <= 200 && selfOf(kv).day.n <= 400);
+  assert.equal(await diamondsOf(env), start + selfOf(kv).day.paid);
+});
+
+test('B2 wake validation: panel_invalid, event_invalid, game_not_ready, expired, 400 events a day, bad id', async () => {
+  const { env, kv } = world();
+  for (const bad of [{ panel: 999, voiced: true }, { panel: -1, voiced: true }, { panel: '0', voiced: true }, { panel: PANELS[0], voiced: 'yes' }, { panel: PANELS[0] }, { voiced: true }]) {
+    const r = await play(env, { code: KID, story_id: ID, event: 'wake', ...bad });
+    assert.deepEqual([r.res.status, r.body.error, r.body.message], [400, 'panel_invalid', 'Bức tranh không hợp lệ.'], JSON.stringify(bad));
+  }
+  const ev = await play(env, { code: KID, story_id: ID, event: 'sing', panel: PANELS[0], voiced: true });
+  assert.deepEqual([ev.res.status, ev.body.error], [400, 'event_invalid']);
+  const draft = await wake(env, 0, true, dayStart, {}, DRAFT_ID);
+  assert.deepEqual([draft.res.status, draft.body.error], [404, 'game_not_ready']);
+  assert.equal((await wake(env, 0, true, dayStart, {}, 'c9-b01-s01')).body.error, 'invalid_story_id');
+  assert.equal(kv.values.has(selfRecordKey(KID)), false, 'refused events wrote nothing');
+  const gone = world({ codes: { [KID]: { origin: 'self_serve', expires_at: '2020-01-01', progress: {} } } });
+  assert.equal((await wake(gone.env, PANELS[0])).res.status, 403);
+  await kv.put(selfRecordKey(KID), JSON.stringify({ ...emptySelfRecord(), day: { date: '2026-12-09', paid: 0, n: 400 } }));
+  const capped = await wake(env, PANELS[0]);
+  assert.deepEqual([capped.res.status, capped.body.error], [429, 'too_many']);
+});
+
+test('B2 wake: secs and tries add up with clean values; the answer never carries them', async () => {
+  const { env, kv } = world();
+  const r = await wake(env, PANELS[0], true, dayStart, { secs: 5000, said: 2, low: 99, off: 1 });
+  assert.equal(JSON.stringify(r.body).includes('tries'), false);
+  const w = selfOf(kv).wake[ID];
+  assert.equal(w.secs, 1800); assert.deepEqual(w.tries, { said: 2, low: 0, off: 1 });
+});
+
+test('B4 osad_hw is byte-identical across wake events, and homework keeps its own records', async () => {
+  const { env, kv } = world();
+  await saveOsadRecord(kv, KID, { submissions: [], games: { [KEY]: { pic: { best: 2, plays: 1, paid: 10 } } }, missed: {}, listens: {}, listen_last: {}, day: { date: '2026-12-09', n: 3 } });
+  const before = kv.values.get(`osad_hw:${KID}`);
+  await runAll(env); await wake(env, PANELS[0], false);
+  assert.equal(kv.values.get(`osad_hw:${KID}`), before);
+});
+
+test('B9 the live page of today: a body without event is today\'s game play, answers unchanged', async () => {
+  const { env } = world();
+  const r = await game(env, 'pic', 2);
+  assert.deepEqual(Object.keys(r.body).sort(), ['day', 'diamonds', 'diamonds_awarded', 'game', 'ok']);
+  const n = await play(env, { code: KID, story_id: ID, event: undefined, game: 'pic', stars: 3 });
+  assert.equal(n.body.diamonds_awarded, 15);
+});
+
+test('B2 routes: self-say is registered with the account state host', () => {
+  const route = ACCOUNT_ROUTES.find((r) => r.pattern === '/api/read2lead-self-say');
+  assert.ok(route); assert.equal(route.state, 'self-say'); assert.deepEqual([...route.methods], ['POST']);
+  assert.equal(route.file, 'functions/api/read2lead-self-say.js');
 });
