@@ -24,9 +24,10 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
         <p class="r2l-b-l ph-lead">Read2Lead là góc đọc truyện tiếng Anh miễn phí, bổ trợ cho việc học tại nhà. Mỗi câu chuyện 3 bước:</p>
         <ol id="entry-steps" class="ph-steps" data-design="parents.steps" aria-label="Các bước cho mỗi câu chuyện">
           <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">1</span><span class="ph-step-text"><b>Nghe truyện</b><span>Con đọc và nghe truyện tiếng Anh.</span></span></li>
-          <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">2</span><span class="ph-step-text"><b>Chơi 3 trò chơi</b><span>Chọn tranh, đánh Boss, sửa truyện.</span></span></li>
+          <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">2</span><span class="ph-step-text"><b>Vượt thử thách</b><span>Chọn tranh, đánh Boss, sửa truyện, rồi kể lại truyện.</span></span></li>
           <li class="ph-step"><span class="r2l-node ph-num" aria-hidden="true">3</span><span class="ph-step-text"><b>Nhận kim cương</b><span>Con chơi lại bao nhiêu lần cũng được.</span></span></li>
         </ol>
+        <p id="entry-voice-note" class="ph-voice-note" style="grid-column:cs / ce;margin:10px 0 0;font-weight:800;font-size:15px;line-height:1.35;z-index:1">Khi con kể lại truyện, máy nghe để chấm sao. Read2Lead không lưu giọng nói của con.</p>
         {TURNSTILE_SITE_KEY
           ? <div class="ph-jump ph-jumps" data-design="parents.jump">
               <a class="r2l-btn r2l-btn-sun r2l-btn-w" href="#signup-card">Tạo mã miễn phí <span aria-hidden="true">↓</span></a>

@@ -16,7 +16,41 @@ let bootCode='';try{bootCode=new URLSearchParams(location.search).get('code')||'
 function accessCode(){try{return new URLSearchParams(location.search).get('code')||bootCode||sessionStorage.getItem('r2l_access_code')||'';}catch{return bootCode;}}
 /* ---- R2L-SELF-READ: library stories with the three homework games. If GET /api/read2lead-self-stories fails, answers 404 or anything unexpected, selfOk stays false and the library behaves exactly as before. ---- */
 let selfOk=false,selfReady=new Set(),selfMine={},selfDay=null;
-const SELF_GAMES=[{id:'pic',icon:'👂',title:'Which picture?',vi:'Nghe câu, chọn đúng tranh'},{id:'boss',icon:'⚔️',title:'Boss Battle',vi:'Trả lời câu hỏi về truyện'},{id:'fix_mem',icon:'🧠',title:'Fix the Story',vi:'Tìm từ sai, không có tiếng: nhớ truyện nhé!'}];
+/* ---- R2L-SELF-PATH (spec 9): a ready story with a code is a path story: picture, title, listen, book pages, five stations. ----
+   The unlock rule below is a VERBATIM copy of the block between the markers in src/lib/osad-games/self-path.mjs (this file ships as a standalone
+   asset and cannot import from src/; tests/read2lead-self-path.test.mjs asserts the two blocks are identical). */
+/*path:start*/
+const PATH_GAMES=['pic','boss','fix_mem'];
+const nn=v=>{const n=Math.trunc(Number(v));return Number.isFinite(n)&&n>0?n:0;};
+function pathFacts(mine){
+ const m=mine&&typeof mine==='object'?mine:{},hasPlays=!!m.plays&&typeof m.plays==='object',g={};
+ for(const id of PATH_GAMES){
+  const raw=m[id],best=Math.min(3,nn(raw&&typeof raw==='object'?raw.best:raw)),plays=hasPlays&&m.plays[id]!==undefined?nn(m.plays[id]):(best>0?1:0);
+  g[id]={best,plays:Math.max(plays,best>0?1:0)};
+ }
+ const w=m.wake&&typeof m.wake==='object'?m.wake:{},awake=Array.isArray(w.awake)?w.awake.length:0,np=nn(w.np),runs=nn(w.runs),wplays=Math.max(nn(w.plays),awake>0?1:0,runs);
+ return {g,wplays,wakeDone:runs>=1||(np>0&&awake>=np),listened:m.listened===true||(m.listened===undefined&&nn(m.listens)>0)};
+}
+function pathStations(mine){
+ const f=pathFacts(mine),done1=f.listened||PATH_GAMES.some(id=>f.g[id].plays>0)||f.wplays>0;
+ const rows=[{id:'listen',n:1,done:done1,best:0,plays:done1?1:0}];
+ PATH_GAMES.forEach((id,i)=>rows.push({id,n:i+2,done:f.g[id].best>=2,best:f.g[id].best,plays:f.g[id].plays}));
+ rows.push({id:'wake',n:5,done:f.wakeDone,best:0,plays:f.wplays});
+ rows.forEach((r,i)=>{const p=rows[i-1];r.open=i===0||p.done||p.plays>=2||r.plays>0;r.state=r.done?'done':r.open?'now':'lock';});
+ return {rows,done:rows.filter(r=>r.done).length};
+}
+function pathIsOpen(mine,id){const r=pathStations(mine).rows.find(x=>x.id===id);return !!r&&r.open;}
+function pathNextOpen(mine,id){const rows=pathStations(mine).rows,i=rows.findIndex(x=>x.id===id),n=i>=0?rows[i+1]:null;return n&&n.open?n.id:null;}
+function pathAfterPlay(mine,game,stars,played){
+ const m={...(mine&&typeof mine==='object'?mine:{})},cur=pathFacts(m).g[game];
+ m[game]=Math.max(cur.best,Math.min(3,nn(stars)));
+ m.plays={...(m.plays&&typeof m.plays==='object'?m.plays:{}),[game]:played&&played.plays!==undefined?nn(played.plays):cur.plays+1};
+ return m;
+}
+/*path:end*/
+const PATH_META={listen:{icon:'🎧',title:'Nghe và đọc truyện',vi:'Nghe hết truyện một lần · +10💎'},pic:{icon:'👂',title:'Which picture?',vi:'Nghe câu, chọn đúng tranh'},boss:{icon:'⚔️',title:'Boss Battle',vi:'Trả lời câu hỏi về truyện'},fix_mem:{icon:'🧠',title:'Fix the Story',vi:'Tìm từ sai, nhớ truyện nhé!'},wake:{icon:'🌅',title:'Wake the Story',vi:'Nhìn tranh, kể lại truyện bằng giọng của con'}};
+const LOCK_SVG='<svg role="img" aria-label="Chưa mở" width="22" height="22" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" fill="#8A9AAB"/><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8A9AAB" stroke-width="2.6" fill="none"/></svg>';
+let pathMode=false,visitListened=false,claimFailed=false,pathSpeed='slow',audioStage=0,srcSeq=0,wallet=null;
 const STAR_SVG=on=>`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.1l1.5-7L2 9.3l7-.8z" fill="${on?'#FFC83D':'#fff'}" stroke="#17324D" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 async function fetchSelfStories(){
  try{const code=accessCode();if(!code)return;const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),6000);
@@ -27,55 +61,125 @@ async function fetchSelfStories(){
  }catch{selfOk=false;selfReady=new Set();selfMine={};selfDay=null;}
 }
 function renderPlayDay(){
- const line=$('play-day');if(!selfDay){line.textContent='';return;}
- line.textContent=selfDay.paid>=selfDay.cap?`Hôm nay con đã nhận đủ ${selfDay.cap} 💎. Con vẫn chơi và nghe tiếp được nhé!`:`Hôm nay con đã nhận ${selfDay.paid}/${selfDay.cap} 💎 từ tự đọc.`;
+ const line=$('path-day');if(!selfDay){line.textContent='';return;}
+ line.textContent=selfDay.paid>=selfDay.cap?`Hôm nay con đã nhận đủ ${selfDay.cap} 💎. Con vẫn chơi và nghe tiếp được nhé!`:`Hôm nay con đã nhận ${selfDay.paid}/${selfDay.cap} 💎`;
 }
-function renderPlay(){
- const card=$('play-card'),id=selected&&selected.id;
- if(!selfOk||!id||!selfReady.has(id)||!accessCode()){card.hidden=true;return;}
- const got=selfMine[id]||{};
- card.querySelector('ul').replaceChildren(...SELF_GAMES.map((g,i)=>{
-  const best=Math.max(0,Math.min(3,Math.trunc(Number(got[g.id]&&typeof got[g.id]==='object'?got[g.id].best:got[g.id])||0)));
-  const q=new URLSearchParams({story:id,play:g.id});if(bootCode)q.set('code',bootCode);
-  const li=el('li'),a=el('a','play-row'+(best?'':' now'));a.href='/read2lead/homework?'+q.toString();a.dataset.game=g.id;
-  const ic=el('span','play-ic',g.icon);ic.setAttribute('aria-hidden','true');
-  const tx=el('div','play-tx'),b=el('b','',`${i+1} · ${g.title}`);b.lang='en';tx.append(b,el('small','',g.vi));
-  const go=el('div','play-go');
-  if(best){const st=el('span','play-stars');st.setAttribute('role','img');st.setAttribute('aria-label',best+' sao');st.innerHTML=[1,2,3].map(k=>STAR_SVG(best>=k)).join('');go.append(st);}
-  go.append(el('span','btn btn-sun btn-sm',best?'Chơi lại':'Chơi'));a.append(ic,tx,go);li.append(a);return li;}));
- renderPlayDay();card.hidden=false;
+/* What this visit knows about the story: the server's `mine[story]` plus "listened on this visit" (so a failed claim never blocks station 2 now). */
+function pathMine(){const id=selected&&selected.id,m={...(id&&selfMine[id]&&typeof selfMine[id]==='object'?selfMine[id]:{})};if(visitListened)m.listened=true;return m;}
+const gamePays=best=>best>=3?15:best>=2?10:0;
+function paintWallet(){const chip=$('path-wallet');chip.hidden=!(pathMode&&Number.isFinite(wallet));if(!chip.hidden)$('path-wallet-n').textContent=String(Math.trunc(wallet));}
+function renderPath(){
+ const id=selected&&selected.id;if(!pathMode||!id)return;
+ const st=pathStations(pathMine());$('path-count').textContent=st.done+'/5 trạm';$('path-listen').classList.toggle('btn-sun',!st.rows[0].done);
+ $('path-rows').replaceChildren(...st.rows.map(r=>{
+  const meta=PATH_META[r.id],li=el('li'),lock=r.state==='lock',tag=lock||r.id==='listen'?'div':'a';
+  const row=el(tag,'st '+r.state);row.dataset.station=r.id;row.dataset.state=r.state;
+  if(tag==='a'){const q=new URLSearchParams({story:id,play:r.id});if(bootCode)q.set('code',bootCode);row.href='/read2lead/homework?'+q.toString();}
+  const dot=el('span','st-dot',meta.icon);dot.setAttribute('aria-hidden','true');
+  const tx=el('div','st-tx'),t=el('div','st-t'),name=el('span','',meta.title);if(r.id!=='listen')name.lang='en';t.append(`${r.n} · `,name);tx.append(t,el('div','st-s',meta.vi));
+  const go=el('div','st-go');
+  if(lock)go.innerHTML=LOCK_SVG;
+  else if(r.state==='done'){const raw=selfMine[id]&&typeof selfMine[id]==='object'?selfMine[id]:{},rw=raw.wake&&typeof raw.wake==='object'?raw.wake:{};
+   /* a payout label only for what was really paid: a failed listen claim or a retell passed without a voice (runs 0) pays nothing */
+   const pay=r.id==='pic'||r.id==='boss'||r.id==='fix_mem'?gamePays(r.best):r.id==='wake'?(Number(rw.runs)>=1?10:0):(raw.listened===true||(raw.listened===undefined&&Number(raw.listens)>0)?10:0);
+   const box=el('div','st-res');
+   if(r.best){const s=el('span','play-stars');s.setAttribute('role','img');s.setAttribute('aria-label',r.best+' sao');s.innerHTML=[1,2,3].map(k=>STAR_SVG(r.best>=k)).join('');box.append(s);}
+   box.append(el('div','st-gem',(pay?'+'+pay+'💎 ':'')+'✓'));go.append(box);
+   if(r.id==='wake'&&!pay)go.append(el('span','btn btn-sun btn-sm','Kể lại'));}
+  else if(r.id==='listen'){const b=el('button','btn btn-sun btn-sm','Nghe');b.type='button';b.dataset.act='listen';go.append(b);}
+  else{if(r.best){const s=el('span','play-stars');s.setAttribute('role','img');s.setAttribute('aria-label',r.best+' sao');s.innerHTML=[1,2,3].map(k=>STAR_SVG(r.best>=k)).join('');go.append(s);}
+   go.append(el('span','btn btn-sun btn-sm',r.id==='wake'?'Kể':r.plays>0?'Chơi lại':'Chơi'));}
+  row.append(dot,tx,go);li.append(row);return li;}));
+ renderPlayDay();
+}
+/* The page layout of a story: a path story (ready + code) or exactly today's page. */
+function setPathMode(on){
+ pathMode=on;const reader=$('reader');reader.classList.toggle('is-path',on);document.body.classList.toggle('path-open',on);
+ for(const [id,hide] of [['path-top',!on],['path-card',!on],['path',!on]])$(id).hidden=hide;
+ reader.querySelector('.reader-heading').hidden=on;reader.querySelector('.audio-panel').hidden=on;$('finish').hidden=on;$('reader-layout').hidden=on;
+ if(on)$('path-card').append($('paper-panel'));else $('reader-layout').prepend($('paper-panel'));
+ if(!on){const pic=$('path-pic');pic.removeAttribute('src');$('path-bar').hidden=true;$('path-note').textContent='';$('path-done').hidden=true;$('path-say').hidden=true;$('path-wallet').hidden=true;}
+}
+const selfAudioUrl=name=>'/api/read2lead-self-asset?code='+encodeURIComponent(accessCode())+'&story='+encodeURIComponent(selected.id)+'&name='+name;
+function pathSrc(){return audioStage===0?selfAudioUrl(pathSpeed==='slow'?'a85.mp3':'a100.mp3'):audioStage===1&&selected.audio[0]?selected.audio[0]:'';}
+function pathLabel(){const mid=audio.currentTime>0&&!audio.ended&&!!audio.getAttribute('src');$('path-listen-label').textContent=!audio.paused&&!audio.ended?'Dừng':mid?'Nghe tiếp':'Nghe truyện';}
+/* The sound loads on the first tap only. Failure ladder: the story's own two files, then the library's recording, then after 60 s "Con đọc xong rồi!". */
+function onPathAudioError(tok){
+ if(!pathMode||!selected||tok!==srcSeq)return;srcSeq++;
+ if(audioStage===0&&selected.audio[0]){audioStage=1;const t=srcSeq;audio.src=selected.audio[0];audio.play().catch(()=>{if(audio.error)onPathAudioError(t);});return;}
+ audioStage=2;audio.removeAttribute('src');audio.load();$('path-note').textContent='Chưa nghe được truyện. Con đọc theo sách nhé!';armFallback();pathLabel();
+}
+async function pathToggle(){
+ if(!pathMode||!selected)return;
+ if(!audio.paused){audio.pause();return;}
+ if(!audio.getAttribute('src')){const s=pathSrc();if(!s){onPathAudioError(srcSeq);return;}audio.src=s;}
+ $('path-note').textContent='';const t=srcSeq;
+ try{await audio.play();}catch{if(audio.error)onPathAudioError(t);}
+ pathLabel();
+}
+function setPathSpeed(v){
+ if(v===pathSpeed)return;const d=audio.duration,ratio=d>0?audio.currentTime/d:0,was=!audio.paused;pathSpeed=v;
+ for(const b of $('path-speed').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.v===v));
+ if(audioStage===0&&audio.getAttribute('src')){
+  audio.pause();audio.src=selfAudioUrl(v==='slow'?'a85.mp3':'a100.mp3');
+  audio.addEventListener('loadedmetadata',()=>{if(Number.isFinite(audio.duration)&&ratio>0)audio.currentTime=ratio*audio.duration;if(was)audio.play().catch(()=>{});},{once:true});audio.load();
+ }
+}
+function onPathEnded(){
+ const d=audio.duration,real=!Number.isFinite(d)||!(d>0)||playedSincePay>=d*REPLAY_SHARE;pathLabel();$('path-fill').style.width='100%';
+ if(finishBusy)return;
+ if(!finishDone){claimListen();return;}
+ if(real){finishDone=false;playedSincePay=0;finishOpen=false;say('');claimListen();}
 }
 function fmtTime(sec){const s=Math.max(0,Math.round(Number(sec)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
-function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;}
-function say(text,kind){finishResult.textContent=text;finishResult.hidden=!text;if(kind)finishResult.dataset.kind=kind;else delete finishResult.dataset.kind;}
-function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;playedSincePay=0;lastTime=0;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
-function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':'Con nghe xong rồi!');}
+function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;if(pathMode){const b=$('path-done');b.hidden=!enabled;b.textContent=claimFailed?'Thử lại':text;}}
+function say(text,kind){const box=pathMode?$('path-say'):finishResult;box.textContent=text;box.hidden=!text;if(kind)box.dataset.kind=kind;else delete box.dataset.kind;}
+function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;claimFailed=false;playedSincePay=0;lastTime=0;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
+function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':pathMode&&audioStage===2?'Con đọc xong rồi!':'Con nghe xong rồi!');}
 function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
-audio.addEventListener('ended',()=>{listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;const realPlay=!Number.isFinite(audio.duration)||!(audio.duration>0)||playedSincePay>=audio.duration*REPLAY_SHARE;
+audio.addEventListener('ended',()=>{if(pathMode){onPathEnded();return;}listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;const realPlay=!Number.isFinite(audio.duration)||!(audio.duration>0)||playedSincePay>=audio.duration*REPLAY_SHARE;
  if(selfOk&&finishDone&&!finishBusy&&realPlay){finishDone=false;playedSincePay=0;finishOpen=false;say('');}openFinish();});
 audio.addEventListener('timeupdate',()=>{const t=audio.currentTime||0,d=t-lastTime;if(d>0&&d<2)playedSincePay+=d;lastTime=t;});
 for(const name of ['seeked','play','loadedmetadata'])audio.addEventListener(name,()=>{lastTime=audio.currentTime||0;});
-audio.addEventListener('error',()=>{if(audio.getAttribute('src'))armFallback();});
-finishBtn.onclick=async()=>{
- if(finishBtn.disabled||finishBusy||!selected)return;const code=accessCode();
+audio.addEventListener('error',()=>{if(pathMode){onPathAudioError(srcSeq);return;}if(audio.getAttribute('src'))armFallback();});
+for(const name of ['play','pause','playing'])audio.addEventListener(name,()=>{if(pathMode){pathLabel();if(name!=='pause')$('path-bar').hidden=false;}});
+audio.addEventListener('timeupdate',()=>{if(!pathMode)return;const d=audio.duration,p=d>0?Math.min(100,Math.round(100*(audio.currentTime||0)/d)):0;$('path-fill').style.width=p+'%';$('path-bar').setAttribute('aria-valuenow',String(p));});
+/* The claim of the 10 diamonds: the finish button on a plain page, by itself at the end of the sound on a path page ("Thử lại" if it failed). */
+async function claimListen(){
+ if(finishBusy||!selected)return;const code=accessCode();
  if(!code){say('Con mở link riêng của con ở trang nhà để nhận kim cương nhé. Con vẫn đọc và nghe được.');return;}
+ const id=selected.id,gen=generation,stale=()=>gen!==generation||!selected||selected.id!==id;
  finishBusy=true;finishBtn.disabled=true;setFinish(false,'Đang gửi…');say('');
+ const failed=text=>{if(stale())return;say(text);finishBusy=false;if(pathMode){claimFailed=true;visitListened=true;}setFinish(true,'Con nghe xong rồi!');if(pathMode)renderPath();};
  try{
-  const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:selected.id})});
+  const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:id})});
   let body=null;try{body=await response.json();}catch{body=null;}
-  if(!response.ok||!body||body.ok===false){const vi=/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.';say(vi);finishBusy=false;setFinish(true,'Con nghe xong rồi!');return;}
-  finishDone=true;finishBusy=false;playedSincePay=0;$('next-story').classList.add('is-primary');
-  const parts=[];
+  if(!response.ok||!body||body.ok===false){failed(/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.');return;}
   const paid=Number(body.diamonds_awarded)>0?Math.trunc(Number(body.diamonds_awarded)):0;
+  /* what the server now knows is kept for this library visit even if the child has already left the story (a late answer never writes into another story's screen) */
+  if(selfOk&&selfDay){selfDay.paid=body.daily_limit_reached?selfDay.cap:Math.min(selfDay.cap,selfDay.paid+paid);}
+  if(selfOk){const m=selfMine[id]&&typeof selfMine[id]==='object'?selfMine[id]:(selfMine[id]={});m.listened=true;m.listens=(Number(m.listens)||0)+1;}
+  if(Number.isFinite(Number(body.diamonds)))wallet=Number(body.diamonds);
+  if(stale())return;
+  claimFailed=false;finishDone=true;finishBusy=false;playedSincePay=0;$('next-story').classList.add('is-primary');
+  const parts=[];
   if(body.daily_limit_reached)parts.push(selfOk?'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!':(body.message||'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!'));
   else if(body.already_completed&&!paid)parts.push('Con đã nhận thưởng truyện này rồi. Giỏi lắm!');
   else if(paid>0)parts.push('+'+paid+' kim cương! Giỏi lắm!');
-  if(selfOk&&selfDay){selfDay.paid=body.daily_limit_reached?selfDay.cap:Math.min(selfDay.cap,selfDay.paid+paid);renderPlayDay();}
+  if(selfOk&&selfDay)renderPlayDay();
   if(Number.isInteger(body.door_opened)&&document.documentElement.getAttribute('data-season')==='christmas')parts.push('Mở cửa '+body.door_opened+' của Lịch Giáng sinh!');
   say(parts.join(' ')||'Giỏi lắm!',body.daily_limit_reached?'':'ok');
   setFinish(false,'Đã nhận thưởng');finishBtn.disabled=true;
- }catch{say('Mất kết nối. Con bấm thử lại nhé, truyện của con vẫn ở đây.');finishBusy=false;setFinish(true,'Con nghe xong rồi!');}
-};
+  if(pathMode){paintWallet();renderPath();}
+ }catch{failed('Mất kết nối. Con bấm thử lại nhé, truyện của con vẫn ở đây.');}
+}
+finishBtn.onclick=()=>{if(finishBtn.disabled)return;void claimListen();};
+$('path-done').onclick=()=>{void claimListen();};
+$('path-listen').onclick=()=>{void pathToggle();};
+$('path-back').onclick=()=>{const id=selected?.id;leaveReader();document.querySelector(`[data-story="${id}"]`)?.focus();};
+$('path-speed').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.v)setPathSpeed(b.dataset.v);};
+$('path-rows').addEventListener('click',e=>{if(e.target.closest('[data-act="listen"]'))void pathToggle();});
+$('path-pic').onerror=()=>{$('path-pic').hidden=true;};
 function stopAudio(){audio.pause();audio.removeAttribute('src');audio.load();}
 function updateUrl(){const u=new URL(location.href);u.search='';if(selected)u.searchParams.set('story',selected.id);history.replaceState(null,'',u);}
 let activeBook='all';
@@ -142,7 +246,7 @@ let assignedTitle='';
 async function fetchAssignedTitle(){
  try{let c='';try{c=new URLSearchParams(location.search).get('code')||sessionStorage.getItem('r2l_access_code')||'';}catch{}
   const r=await fetch('/api/read2lead-progress'+(c?'?code='+encodeURIComponent(c):''),{credentials:'same-origin'});if(!r.ok)return '';
-  const j=await r.json();return String(j?.progress?.current_pack?.story_title||'').trim().toLowerCase();}catch{return '';}
+  const j=await r.json();{const d=j?.read2lead_state?.diamonds??j?.progress?.diamonds;if(Number.isFinite(Number(d)))wallet=Number(d);}return String(j?.progress?.current_pack?.story_title||'').trim().toLowerCase();}catch{return '';}
 }
 function todayStory(){
  const assigned=assignedTitle&&catalogue.stories.find(s=>s.pages.length&&s.title.trim().toLowerCase()===assignedTitle);if(assigned)return assigned;
@@ -178,29 +282,37 @@ function listStories(){
  a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();openStory(s.id);};return a;}));
 }
 function leaveReader(){
- generation++;renderGeneration++;stopAudio();resetFinish();renderTask?.cancel();loading?.destroy().catch(()=>{});loading=null;pdf=null;selected=null;
+ generation++;renderGeneration++;stopAudio();srcSeq++;visitListened=false;setPathMode(false);resetFinish();renderTask?.cancel();loading?.destroy().catch(()=>{});loading=null;pdf=null;selected=null;
  $('reader').hidden=true;$('catalogue').hidden=false;status.textContent='';updateUrl();
 }
 async function renderPage(){
  if(!pdf||!selected?.pages.length)return;const token=++renderGeneration,doc=pdf,story=selected,index=page;
  if(renderTask){renderTask.cancel();try{await renderTask.promise;}catch{}if(token!==renderGeneration)return;renderTask=null;}
  $('previous-page').disabled=index<=0;$('next-page').disabled=index>=story.pages.length-1;
- $('page-total').textContent=`Trang ${index+1} / ${story.pages.length}`;$('page-status').textContent='Đang mở trang…';
+ $('page-total').textContent=`Trang ${index+1} / ${story.pages.length}`;$('page-status').textContent='Đang mở trang…';$('paper-panel').classList.remove('perr');
  try{
   const source=await doc.getPage(story.pages[index]);if(token!==renderGeneration)return;
   const available=$('canvas-wrap').clientWidth,base=source.getViewport({scale:1}),scale=Math.min(2,devicePixelRatio||1)*available/base.width,viewport=source.getViewport({scale});
   const canvas=$('pdf-page');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=available+'px';canvas.dataset.sourcePage=String(story.pages[index]);
   renderTask=source.render({canvasContext:canvas.getContext('2d'),viewport});await renderTask.promise;if(token!==renderGeneration)return;
   $('page-status').textContent=`Trang ${index+1} của câu chuyện đã mở.`;
- }catch(error){if(error.name!=='RenderingCancelledException'&&token===renderGeneration)$('page-status').textContent='Chưa mở được trang. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}
+ }catch(error){if(error.name!=='RenderingCancelledException'&&token===renderGeneration){$('paper-panel').classList.add('perr');$('page-status').textContent='Chưa mở được trang. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}}
 }
 function chooseAudio(index=0){stopAudio();if(selected?.audio[index]){audio.src=selected.audio[index];audio.hidden=false;$('audio-status').textContent='Bấm phát để nghe câu chuyện này.';}else{audio.hidden=true;$('audio-status').textContent='Chưa tìm thấy bản ghi âm của câu chuyện này trong các tệp đã cung cấp.';if(selected)armFallback();}}
 async function openStory(id){
  const story=catalogue.stories.find(s=>s.id===id);if(!story){status.textContent='Không tìm thấy câu chuyện này. Con chọn một bài trong thư viện nhé.';return;}
  const book=catalogue.books.find(b=>b.id===story.bookId),token=++generation;rememberBook(book.id);renderGeneration++;stopAudio();renderTask?.cancel();pdf=null;
  if(loading)await loading.destroy().catch(()=>{});if(token!==generation)return;loading=null;
- selected=story;page=0;resetFinish();renderPlay();$('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-title').focus({preventScroll:true});$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
- $('audio-variant').replaceChildren(...story.audio.map((_,i)=>new Option(i?`Bản ghi ${i+1}`:'Bản ghi chính',String(i))));$('audio-variants').hidden=story.audio.length<2;chooseAudio();
+ selected=story;page=0;
+ /* R2L-SELF-PATH: a ready story with a code gets the path page; everything else keeps today's page. The picture starts loading here, together with the scanned page below; the sound waits for a tap. */
+ const path=selfOk&&selfReady.has(story.id)&&!!accessCode();visitListened=false;audioStage=0;srcSeq++;pathSpeed='slow';setPathMode(path);resetFinish();
+ $('reader').hidden=false;$('catalogue').hidden=true;$('story-title').textContent=story.title;$('story-location').textContent=`${label(book)} · Bài ${story.number}`;
+ if(path){
+  $('path-title').textContent=story.title;const pic=$('path-pic');pic.hidden=false;pic.src=selfAudioUrl('pic.jpg');
+  for(const b of $('path-speed').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.v==='slow'));
+  $('path-fill').style.width='0%';$('path-bar').hidden=true;$('path-note').textContent='';pathLabel();paintWallet();renderPath();$('path-title').focus({preventScroll:true});
+ }else $('story-title').focus({preventScroll:true});
+ $('audio-variant').replaceChildren(...story.audio.map((_,i)=>new Option(i?`Bản ghi ${i+1}`:'Bản ghi chính',String(i))));$('audio-variants').hidden=story.audio.length<2;if(!path)chooseAudio();
  $('paper-content').hidden=!story.pages.length;$('missing-pages').hidden=!!story.pages.length;
  $('page-status').textContent='';$('pdf-page').width=0;$('pdf-page').removeAttribute('data-source-page');updateUrl();
  const siblings=catalogue.stories.filter(s=>s.bookId===book.id),position=siblings.findIndex(s=>s.id===id);

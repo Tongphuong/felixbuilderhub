@@ -19,7 +19,7 @@ test('parents: hero copy is the approved wording at every width (no "10–15 ph�
   assert.ok(text(entry).includes('Read2Lead là góc đọc truyện tiếng Anh miễn phí, bổ trợ cho việc học tại nhà. Mỗi câu chuyện 3 bước:'));
   assert.doesNotMatch(home, /10–15|10-15 phút/);
   assert.doesNotMatch(entry, /qua các bức tranh/);
-  for (const s of ['Nghe truyện', 'Con đọc và nghe truyện tiếng Anh.', 'Chơi 3 trò chơi', 'Chọn tranh, đánh Boss, sửa truyện.', 'Nhận kim cương', 'Con chơi lại bao nhiêu lần cũng được.']) {
+  for (const s of ['Nghe truyện', 'Con đọc và nghe truyện tiếng Anh.', 'Vượt thử thách', 'Chọn tranh, đánh Boss, sửa truyện, rồi kể lại truyện.', 'Nhận kim cương', 'Con chơi lại bao nhiêu lần cũng được.']) {
     assert.ok(entry.includes(s), s);
   }
 });

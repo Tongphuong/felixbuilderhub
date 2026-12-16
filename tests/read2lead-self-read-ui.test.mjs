@@ -28,8 +28,8 @@ test('library: self-stories is optional, guarded, and every failure leaves selfO
 });
 
 test('library: card text and the exact limit sentence', () => {
-  assert.match(libHtml, /Chơi với truyện này/);
-  for (const s of ['Which picture?', 'Boss Battle', 'Fix the Story', 'Chơi lại', 'từ tự đọc.', 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!']) assert.ok(lib.includes(s), s);
+  assert.match(libHtml, /Thử 2 lần chưa qua thì trạm sau vẫn mở\. Trạm đã qua thì con chơi lại bao nhiêu lần cũng được\./);
+  for (const s of ['Which picture?', 'Boss Battle', 'Fix the Story', 'Chơi lại', 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!']) assert.ok(lib.includes(s), s);
   assert.doesNotMatch(lib, /Trạm|Thầy Felix|bài tập/, 'nothing about homework in the library script');
 });
 
@@ -54,7 +54,7 @@ test('homework page: ?task= output is unchanged; ?story= is a separate path that
   assert.match(hw, /const assetUrl = \(task: string, name: string\) => '\/api\/read2lead-homework-asset\?code='/);
   assert.match(hw, /selfStory = !taskId \? params\.get\('story'\)/, 'task wins over story');
   assert.match(hw, /\/api\/read2lead-self-play/); assert.match(hw, /\/api\/read2lead-self-pack/); assert.match(hw, /\/api\/read2lead-self-asset/);
-  assert.match(hw, /const SELF_GAMES = \['pic', 'boss', 'fix_mem'\]/);
+  assert.match(hw, /const SELF_GAMES = \['pic', 'boss', 'fix_mem', 'wake'\]/);
   assert.match(hw, /story_id: selfStory/); assert.doesNotMatch(hw.slice(hw.indexOf('async function selfPostPlay'), hw.indexOf('async function startSelf')), /task_id/);
 });
 
@@ -62,13 +62,13 @@ test('games: homework paths keep their wording; self paths have their own', () =
   assert.match(games, /'\/api\/read2lead-homework-pack\?code='/);
   assert.match(games, /a\.textContent = next \? 'Trạm tiếp →' : 'Đường truyện'/);
   assert.match(games, /'Chưa lưu được điểm\. Con bấm “Lưu lại” nhé\.'/);
-  for (const s of ['Truyện này chưa có trò chơi. Con về truyện và nghe tiếp nhé!', 'Về truyện', 'Thử lại', 'Trò tiếp →']) assert.ok(games.includes(s), s);
+  for (const s of ['Truyện này chưa có trò chơi. Con về truyện và nghe tiếp nhé!', 'Về truyện', 'Thử lại', 'Trạm tiếp →']) assert.ok(games.includes(s), s);
   assert.doesNotMatch(games.match(/MSG_NOT_READY_SELF[^;]*;/)[0] + games.match(/MSG_LIMIT_SELF[^;]*;/)[0], /Thầy|bài tập|Trạm/);
 });
 
 test('public page: lead, steps and removed promises', () => {
   assert.ok(home.includes('Read2Lead là góc đọc truyện tiếng Anh miễn phí, bổ trợ cho việc học tại nhà. Mỗi câu chuyện 3 bước:'));
-  for (const s of ['<b>Nghe truyện</b><span>Con đọc và nghe truyện tiếng Anh.</span>', '<b>Chơi 3 trò chơi</b><span>Chọn tranh, đánh Boss, sửa truyện.</span>', '<b>Nhận kim cương</b><span>Con chơi lại bao nhiêu lần cũng được.</span>']) assert.ok(home.includes(s), s);
+  for (const s of ['<b>Nghe truyện</b><span>Con đọc và nghe truyện tiếng Anh.</span>', '<b>Vượt thử thách</b><span>Chọn tranh, đánh Boss, sửa truyện, rồi kể lại truyện.</span>', '<b>Nhận kim cương</b><span>Con chơi lại bao nhiêu lần cũng được.</span>']) assert.ok(home.includes(s), s);
   const entry = home.slice(home.indexOf('<section id="home-entry"'), home.indexOf('<section id="home-error"'));
   assert.doesNotMatch(entry, /Trả lời Minny|Kể qua tranh|luyện nói/);
   for (const s of ['Tên con sẽ hiện trên bảng xếp hạng công khai.', 'Read2Lead miễn phí cho mọi bạn nhỏ. Nếu ba mẹ thấy hữu ích, có thể ủng hộ để duy trì trang.', 'MB Bank · 0396868675']) assert.ok(home.includes(s), s + ' word for word');
@@ -111,7 +111,7 @@ test('round 2: public hero has sign-up first only when the card is rendered; the
 });
 
 test('round 2: page meta, gifts spacing and the 403 wording', () => {
-  assert.match(read('src/pages/read2lead.astro'), /description="Read2Lead: nghe truyện tiếng Anh One Story a Day, chơi 3 trò chơi và nhận kim cương\. Miễn phí cho mọi bạn nhỏ\."/);
+  assert.match(read('src/pages/read2lead.astro'), /description="Read2Lead: nghe truyện tiếng Anh One Story a Day, vượt thử thách \(chọn tranh, đánh Boss, sửa truyện, kể lại truyện\) và nhận kim cương\. Miễn phí cho mọi bạn nhỏ\."/);
   assert.match(gifts, /id="gifts-closed-text" class="r2l-b-l" style="margin:0 0 20px"/);
   for (const f of ['read2lead-gifts-list', 'read2lead-gifts-redeem', 'read2lead-gift-goal']) {
     const src = read(`functions/api/${f}.js`);
@@ -131,7 +131,7 @@ test('round 3: a public child (gifts closed, no homework, no lesson started) get
   assert.match(childHome, /el\('home-zz'\)\.hidden = !empty \|\| pub;/, 'the companion stays awake');
   assert.match(childHome, /'Mình nghe truyện nhé!'/);
   assert.match(childHome, /'Hôm nay mình nghe truyện nhé!'/);
-  assert.match(childHome, /'Nghe truyện, chơi 3 trò chơi và nhận kim cương\.'/);
+  assert.match(childHome, /'Nghe truyện, vượt thử thách và nhận kim cương\.'/);
   assert.match(childHome, /giftsClosed \? 'Nghe hết' : 'Nộp bài tập hoặc nghe hết'/);
   assert.match(home, /<span id="home-cal-lead">Nộp bài tập hoặc nghe hết<\/span> 1 truyện để mở 1 cửa/, 'a class child keeps today\'s sentence');
   assert.match(home, /<a id="home-library"[^>]*>Mở thư viện/);
@@ -150,7 +150,7 @@ test('round 3: the shop link and the diamonds wording follow gifts_open', () => 
 test('round 3: failed self-reading send hides "Chơi lại", and a late reply cannot write into a newer win', () => {
   assert.match(games, /\$\('hp-wagain'\)\.hidden = fail;/);
   assert.match(games, /const mine = \+\+winSeq;/);
-  assert.match(games, /X\.setWallet\(resp\.diamonds\);\s*\n\s*if \(mine !== winSeq\) return;/);
+  assert.match(games, /X\.setWallet\(resp\.diamonds\);[\s\S]*?if \(mine !== winSeq\) return;/);
   assert.match(games, /\$\('hp-win'\)\.hidden = true; winSeq\+\+;/, 'leaving the pop-up retires its send');
   // the hiding sits after the homework early return, so homework mode keeps its buttons
   assert.ok(games.indexOf("if (!X.selfRead) return;") < games.indexOf("$('hp-wagain').hidden = fail;"));

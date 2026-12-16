@@ -11,6 +11,7 @@ import { logRows, walletText,logSummary, markedView, weekCardState } from '../li
 import {
   GAME_INFO, STATION_IDS, BONUS_IDS, dmy, weekRangeText, listenPct, listenText, miniDots, doneCount, starSummary, stationRow, videoRow, bonusRow, isGameId, playBody,
 } from '../lib/osad-games/solo.mjs';
+import { pathIsOpen } from '../lib/osad-games/self-path.mjs';
 
 // Homework mode (R2L-OSAD-HOMEWORK-PATH lane UA). One page, views by query:
 //   (none) week list + "Các tuần trước" | ?task= story path | ?task=&play=<game> a game | ?task=&film=1 R1's film/submit flow.
@@ -246,7 +247,8 @@ const goneText = 'Thầy Felix chưa giao bài này cho con. Con về trang nhà
 // Everything that differs from homework lives in the ctx below, so the game code has one path.
 let selfStory = '', selfCarryCode = false;
 const SELF_ID = /^c[1-3]-b(0[1-9]|1[0-2])-s(0[1-9]|[12]\d|3[01])$/;
-const SELF_GAMES = ['pic', 'boss', 'fix_mem'];
+const SELF_GAMES = ['pic', 'boss', 'fix_mem', 'wake'];
+const SELF_SAY_URL = '/api/read2lead-self-say'; // = SELF_SAY_URL in lib/osad-games/wake.mjs (a test keeps them equal)
 function selfUrl(extra: Record<string, string> = {}) {
   const q = new URLSearchParams(); q.set('story', selfStory);
   if (extra.play) q.set('play', extra.play);
@@ -255,8 +257,15 @@ function selfUrl(extra: Record<string, string> = {}) {
 }
 async function selfPostPlay(body: any): Promise<any> {
   try {
-    const payload: any = { code, story_id: selfStory, game: body.game, stars: body.stars };
-    if (Array.isArray(body.wrong) && body.wrong.length) payload.wrong = body.wrong;
+    let payload: any;
+    if (body && body.event === 'wake') {
+      // one woken picture (spec 9.3); the optional counters ride along only when the game sent them
+      payload = { code, story_id: selfStory, event: 'wake', panel: body.panel, voiced: body.voiced === true };
+      for (const k of ['secs', 'said', 'low', 'off']) if (body[k] !== undefined) payload[k] = body[k];
+    } else {
+      payload = { code, story_id: selfStory, game: body.game, stars: body.stars };
+      if (Array.isArray(body.wrong) && body.wrong.length) payload.wrong = body.wrong;
+    }
     const r = await fetch('/api/read2lead-self-play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), keepalive: true });
     const j = await r.json().catch(() => null);
     return r.ok && j && j.ok !== false ? j : null;
@@ -272,16 +281,34 @@ async function startSelf(story: string, playId: string) {
     const r = await fetch('/api/read2lead-progress?code=' + encodeURIComponent(code)); const d = await r.json();
     if (r.ok && d && d.ok !== false) setWallet(d.read2lead_state?.diamonds ?? d.progress?.diamonds);
   } catch { /* wallet stays hidden */ }
+  // The story's own state: the unlock rule (screens only) and the half-done retell. If it cannot be loaded the game simply opens (never a dead end).
+  const info = await selfState();
+  const mine: any = info && info.mine && typeof info.mine === 'object' && info.mine[story] && typeof info.mine[story] === 'object' ? info.mine[story] : {};
+  if (info && Array.isArray(info.ready) && info.ready.includes(story) && !pathIsOpen(mine, playId === 'wake' ? 'wake' : playId)) { location.replace(selfUrl()); return; }
   view = 'game'; main.dataset.game = playId; show('game');
   const q = '?code=' + encodeURIComponent(code) + '&story=' + encodeURIComponent(story);
+  const wk = mine.wake && typeof mine.wake === 'object' ? mine.wake : null;
   const ctx = {
-    code, story: { open: false, title: '' }, taskId: story, game: playId, selfRead: true, setWallet, home, week: null,
+    code, story: { open: false, title: '', ...(wk ? { wake: { awake: Array.isArray(wk.awake) ? wk.awake : [], voiced: Array.isArray(wk.voiced) ? wk.voiced : [], paid: 0 } } : {}) },
+    taskId: story, game: playId, selfRead: true, setWallet, home, week: null,
+    selfMine: mine, day: info && info.day && typeof info.day === 'object' ? { paid: Number(info.day.paid) || 0, cap: Number(info.day.cap) || 200 } : null,
+    sayUrl: SELF_SAY_URL,
     pageUrl: (extra: Record<string, string> = {}) => selfUrl(extra),
     assetUrl: (_id: string, name: string) => '/api/read2lead-self-asset' + q + '&name=' + name,
     packUrl: () => '/api/read2lead-self-pack' + q,
     postPlay: selfPostPlay,
   };
+  if (playId === 'wake') { void noticeIfInApp(); const w = await import('./osad-homework-wake'); await w.startWake(ctx); return; }
   const m = await import('./osad-homework-games'); await m.startGame(ctx);
+}
+async function selfState(): Promise<any> {
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+    let r: Response; try { r = await fetch('/api/read2lead-self-stories?code=' + encodeURIComponent(code), { signal: ctl.signal }); } finally { clearTimeout(timer); }
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.ok === true && Array.isArray(j.ready) ? j : null;
+  } catch { return null; }
 }
 
 async function load() {
