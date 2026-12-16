@@ -19,14 +19,15 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/hw-alert-rc1** (2026-12-15 homework alert, main c219e6a, manifest 6036d614…; its wrangler.release.json holds absolute paths — do not move it); live Worker **1a1bd914** (rollback 593a3415 + Pages 139a2d9, candidate osad-wake-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/self-read-rc1** (2026-12-16 self-reading, code 54f507e, manifest bc20fcc7…; its wrangler.release.json holds absolute paths — do not move it); live Worker **a9dbc1ac** + Pages **f07eb74f** (rollback Worker bf676502 + Pages 8858ddea, candidate say-solo-results-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
 
 - Task ID: R2L-SELF-READ (self-reading with the three homework games, replays that pay, and the opening to the public)
-- Status: active
+- Status: released
 - Status notes:
+  - 2026-12-16 evening: RELEASED on Phương's "deploy to production": 02ed486 = Pages f07eb74f, then Worker a9dbc1ac @100%. Public page checked live at 390 and 1280. NOT checked live: a logged-in child and the story speed (no Testbot link on file). Open: his phone check, then he opens sign-up himself.
   - 2026-12-16: Phương: "I want to release the full read2lead page to the public as soon as possible, so this is the utmost priority. Plan and build now". Plan approved the same day. It goes ahead of the new shop and the weekly game mix, which are paused.
   - 2026-12-16: his answers: the publisher agreed in writing that anyone may use the books (his statement, the letter was not seen here); public sign-up is OFF; replays pay 💎 again, up to 200 a day.
 - Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
