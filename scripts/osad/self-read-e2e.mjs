@@ -406,7 +406,8 @@ try {
           head: document.getElementById('home-heading').textContent, sub: document.getElementById('home-instruction').textContent, label: document.getElementById('home-library').textContent.trim(), bubble: bubbles.map(e => e.textContent), cal: document.getElementById('home-cal-lead').textContent,
           overlap: !!b && !(b.left >= name.right - 1 || b.right <= name.left + 1 || b.top >= name.bottom - 1 || b.bottom <= name.top + 1), sun: document.querySelectorAll('.rh .r2l-btn-sun:not([hidden])').length };
       });
-      assert.equal(v.state, 'public'); assert.ok(v.library && !v.open && !v.map && !v.libA && !v.libB, 'one library button, no old map, no duplicate link');
+      assert.equal(await h.page.evaluate(() => [!document.getElementById('home-cover').hidden, document.getElementById('home-nostory-tile').hidden].join()), 'true,true', 'landscape picture, no dashed tile');
+      assert.equal(v.state, 'public');assert.ok(v.library && !v.open && !v.map && !v.libA && !v.libB, 'one library button, no old map, no duplicate link');
       assert.equal(v.head, 'Hôm nay mình nghe truyện nhé!'); assert.equal(v.sub, 'Nghe truyện, chơi 3 trò chơi và nhận kim cương.'); assert.ok(v.label.startsWith('Mở thư viện'));
       assert.ok(!v.zz, 'companion awake'); assert.ok(v.bubble.includes('Mình nghe truyện nhé!'), 'bubble ' + v.bubble);
       assert.equal(v.cal, 'Nghe hết'); if (w < 720) assert.ok(!v.overlap, 'the bubble must not cover the name at ' + w);

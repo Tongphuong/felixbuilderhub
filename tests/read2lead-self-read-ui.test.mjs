@@ -150,7 +150,7 @@ test('round 3: the shop link and the diamonds wording follow gifts_open', () => 
 test('round 3: failed self-reading send hides "Chơi lại", and a late reply cannot write into a newer win', () => {
   assert.match(games, /\$\('hp-wagain'\)\.hidden = fail;/);
   assert.match(games, /const mine = \+\+winSeq;/);
-  assert.match(games, /const resp = await X\.postPlay\(body\);\s*\n\s*if \(mine !== winSeq\) return;/);
+  assert.match(games, /X\.setWallet\(resp\.diamonds\);\s*\n\s*if \(mine !== winSeq\) return;/);
   assert.match(games, /\$\('hp-win'\)\.hidden = true; winSeq\+\+;/, 'leaving the pop-up retires its send');
   // the hiding sits after the homework early return, so homework mode keeps its buttons
   assert.ok(games.indexOf("if (!X.selfRead) return;") < games.indexOf("$('hp-wagain').hidden = fail;"));
@@ -183,4 +183,27 @@ test('round 3: phone bubble wraps at every width; start page and send-failure co
 test('round 3: pdf.js reads small pieces (at most 64 KB) so a story opens fast on a phone', () => {
   const m = lib.match(/rangeChunkSize:(\d+)/);
   assert.ok(m && Number(m[1]) <= 65536, 'rangeChunkSize ' + (m && m[1]));
+});
+
+test('round 4: the public home shows the landscape picture, not the dashed no-story tile', () => {
+  assert.match(childHome, /el\('home-nostory-tile'\)\.hidden = !empty \|\| pub;/);
+  assert.match(childHome, /el\('home-cover'\)\.hidden = empty && !pub;/);
+});
+
+test('round 4: "Chơi lại" waits for the reply in self-reading; a late reply still updates the wallet but never the pop-up', () => {
+  assert.match(games, /if \(X\.selfRead\) \$\('hp-wagain'\)\.hidden = true;\s*\n\s*const resp = await X\.postPlay\(body\);/);
+  const i = games.indexOf('const resp = await X.postPlay(body);');
+  const wallet = games.indexOf("X.setWallet(resp.diamonds)", i), stale = games.indexOf('if (mine !== winSeq) return;', i);
+  assert.ok(wallet > i && wallet < stale, 'the wallet is updated before the stale check');
+  assert.equal(games.split('X.setWallet(resp.diamonds)').length - 1, 1, 'and only once');
+});
+
+test('round 4: a public child with finished stories reads only "Con đã đọc n truyện."', () => {
+  assert.match(childHome, /\$\{resting \|\| publicHome \? '' : ' Mình tiếp tục từng bước nhé!'\}/);
+});
+
+test('round 4: Christmas story path: the "Đường truyện" line and the note turn light, only in season', () => {
+  const css = read('src/styles/r2l-season-christmas.css');
+  assert.match(css, /html\[data-season="christmas"\] \.hw\[data-state="path"\] \.hp-line \.hp-d[^{]*\.hp-note \{ color: #FFF8E7; \}/);
+  assert.ok(!/\.hp-note/.test(read('src/styles/osad-homework.css').replace(/^\.hp-note.*$/m, '')), 'the plain look is untouched');
 });

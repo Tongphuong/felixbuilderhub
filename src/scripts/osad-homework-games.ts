@@ -245,7 +245,11 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   $('hp-win').hidden = false; $('hp-wtitle').focus({ preventScroll: true });
   const send = async () => {
     $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
+    // Self-reading: "Chơi lại" waits until the reply arrives, so the result is never dropped in flight.
+    if (X.selfRead) $('hp-wagain').hidden = true;
     const resp = await X.postPlay(body);
+    // The wallet is the child's, whichever pop-up asked: a late reply still updates it. A stale reply never touches the pop-up.
+    if (resp && typeof resp.diamonds === 'number') X.setWallet(resp.diamonds);
     if (mine !== winSeq) return;
     const v = S.winView({ game: X.game, stars, hearts, resp, weekOpen: X.story.open !== false });
     if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; failLayout(true); return; }
@@ -255,7 +259,6 @@ export function showWin(stars: number, hearts: number | null, body: any) {
     if (v.gemBox) { $('hp-wgem-n').textContent = '+' + v.awarded; $('hp-wgem-t').textContent = `Con nhận ${v.awarded} kim cương!`; }
     $('hp-whint').hidden = !(v.hint && v.gemBox) && !v.hint; $('hp-whint').textContent = v.hint ? v.hint + (v.hint.includes('+5') ? ' kim cương' : '') : '';
     if (X.selfRead && resp.daily_limit_reached) { $('hp-whint').hidden = false; $('hp-whint').textContent = MSG_LIMIT_SELF; }
-    if (typeof resp.diamonds === 'number') X.setWallet(resp.diamonds);
     win.__lastPlay = { body, resp };
   };
   X.resend = send;

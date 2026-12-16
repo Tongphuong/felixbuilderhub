@@ -50,8 +50,9 @@ if (root) {
     else if (name === 'hw-todo') el('hw-go').setAttribute('data-design', 'home.primary');
     else if (name !== 'rest') button.setAttribute('data-design', 'home.primary');
     document.querySelectorAll<HTMLElement>('.rh__new').forEach(tag => { tag.hidden = name !== 'first-visit'; });
-    el('home-nostory-tile').hidden = !empty;
-    el('home-cover').hidden = empty;
+    // The public state shows the normal landscape picture; the dashed book tile is for the real no-story state only.
+    el('home-nostory-tile').hidden = !empty || pub;
+    el('home-cover').hidden = empty && !pub;
     el('home-map').hidden = empty || hw || name === 'rest';
     el('home-rankings').closest('aside')!.hidden = empty && !pub;
     if (empty && !pub) el('home-rank-progress').hidden = true;
@@ -298,7 +299,7 @@ if (root) {
       }
       paintMap(started ? Math.min(2, statusMeta(data.state, pack).step) : 0, started);
       const count = Number(progress.completed_packs || state.completed_packs || 0);
-      el('home-personal-progress').textContent = count > 0 ? `Con đã đọc ${number(count)} truyện.${resting ? '' : ' Mình tiếp tục từng bước nhé!'}` : 'Bắt đầu câu chuyện đầu tiên của con nhé.';
+      el('home-personal-progress').textContent = count > 0 ? `Con đã đọc ${number(count)} truyện.${resting || publicHome ? '' : ' Mình tiếp tục từng bước nhé!'}` : 'Bắt đầu câu chuyện đầu tiên của con nhé.';
       el<HTMLAnchorElement>('home-companion').href = '/read2lead/companion?code=' + code;
       el<HTMLAnchorElement>('home-board-link').href = '/read2lead/leaderboard?code=' + code;
       el<HTMLAnchorElement>('home-library').href = '/read2lead/library?code=' + code;

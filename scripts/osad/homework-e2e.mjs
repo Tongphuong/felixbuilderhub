@@ -578,13 +578,29 @@ async function shots(browser, base, dir) {
   console.log('Screenshots:\n' + names.map(n => '  ' + path.join(dir, n)).join('\n'));
 }
 
+// ---------- Christmas look of the story path: the "Đường truyện" line and the note stay readable at every width ----------
+async function xmasPath(browser, base, dir) {
+  const lum = c => { const m = c.match(/[\d.]+/g).map(Number); const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
+  for (const w of [360, 390, 768, 1280]) {
+    const h = await newPage(browser, base, makeSv(), { size: { width: w, height: w >= 768 ? 900 : 844 }, season: '2026-12-09T05:00:00Z' });
+    await h.page.goto(url(base, BIRDS)); await h.page.waitForSelector('#hp-stations .hp-st'); await sleep(700);
+    const cs = await h.page.evaluate(() => ['#hp-line .hp-d', '#hp-line-n', '#hp-pathnote'].map(s => { const e = document.querySelector(s); return { s, c: getComputedStyle(e).color, vis: !e.closest('[hidden]') }; }));
+    for (const x of cs) { assert.ok(x.vis, x.s + ' visible at ' + w); assert.ok(lum(x.c) > 0.6, `${x.s} is light at ${w}: ${x.c}`); }
+    if (dir && (w === 390 || w === 1280)) { fs.mkdirSync(dir, { recursive: true }); await h.page.screenshot({ path: path.join(dir, `sr-hw-xmas-${w}.png`), fullPage: true }); }
+    await h.context.close();
+  }
+  ok('Christmas look: the "Đường truyện" line and the note are light at 360, 390, 768 and 1280');
+}
+
 // ---------- main ----------
 if (!fs.existsSync(path.join(DIST, 'read2lead/homework/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const { srv, base } = await serveDist();
 const browser = await launch();
 try {
-  if (shotsDir) await shots(browser, base, shotsDir);
+  if (process.argv.includes('--xmas-only')) { await xmasPath(browser, base, shotsDir); console.log('xmas-only done'); }
+  else if (shotsDir) await shots(browser, base, shotsDir);
   else {
+    await xmasPath(browser, base, null);
     await robustness(browser, base);
     await allGames(browser, base, 'T-FOX');
     if (hasReal) await allGames(browser, base, 'T-BIRDS');
