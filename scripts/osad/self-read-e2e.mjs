@@ -19,6 +19,9 @@ const DIST = path.join(ROOT, 'dist');
 const args = process.argv.slice(2);
 const shotsDir = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
 const quick = args.includes('--quick');
+// --title-only runs just the Christmas story-title check; --css <file> serves that stylesheet instead of the source one (used to prove the check fails on the old CSS).
+const titleOnly = args.includes('--title-only');
+const cssOverride = args.includes('--css') ? path.resolve(args[args.indexOf('--css') + 1]) : null;
 if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'self-read-e2e-'));
 const CODE = 'R2L-PUBLIC1';
@@ -72,7 +75,7 @@ function serve() {
     // The library is a standalone Worker asset, not part of dist: serve it from source.
     if (p === '/read2lead/library') return send(res, path.join(ROOT, 'src/pages/read2lead/library.html'));
     if (p === '/read2lead/library-assets/library.mjs') return send(res, path.join(ROOT, 'src/scripts/read2lead-book-library.mjs'));
-    if (p === '/read2lead/library-assets/library.css') return send(res, path.join(ROOT, 'src/styles/read2lead-book-library.css'));
+    if (p === '/read2lead/library-assets/library.css') return send(res, cssOverride || path.join(ROOT, 'src/styles/read2lead-book-library.css'));
     if (p === '/read2lead/library-assets/pdfjs/pdf.mjs') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end('export const getDocument=()=>{throw Error("no pdf in this test")};export const GlobalWorkerOptions={};'); }
     let file = path.join(DIST, p);
     if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
@@ -213,11 +216,69 @@ const winView = page => page.evaluate(() => ({
   stars: document.querySelectorAll('#hp-wstars svg path[fill="#FFC83D"]').length, text: document.getElementById('hp-win').innerText,
 }));
 
+// ---------- Christmas story page: the location line and the title must be readable (R2L-XMAS-STORY-TITLE) ----------
+// Made-up titles only. For each width and each title: take the real text colour, hide the text, screenshot the exact line boxes, and measure what lies behind them.
+const SHORT_TITLE = 'Pip the Fox', LONG_TITLE = 'The Very Quiet Lantern Who Counted Every Single Cloud Above the Sleepy Harbour on the Longest Winter Night of the Whole Year';
+const lum = ([r, g, b]) => { const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+async function titleLook(browser, base) {
+  const report = [];
+  for (const w of [360, 390, 768, 1024, 1280, 1440]) {
+    for (const [kind, title] of [['short', SHORT_TITLE], ['two-line', LONG_TITLE]]) {
+      const h = await newPage(browser, base, makeSv(), { size: { width: w, height: w >= 768 ? 900 : 844 }, season: '2026-12-16T05:00:00Z' });
+      await openLibrary(h); await openStoryPage(h, IDS[1]);
+      await h.page.evaluate(t => { // two-line: add words until the title just wraps
+        const el = document.getElementById('story-title'), words = t.split(' ');
+        if (t.split(' ').length < 6) el.textContent = t;
+        else { let n = 3; do { el.textContent = words.slice(0, ++n).join(' '); } while (el.getClientRects()[0] && el.getBoundingClientRect().height < 1.8 * (parseFloat(getComputedStyle(el).lineHeight) || 1.2 * parseFloat(getComputedStyle(el).fontSize)) && n < words.length); }
+        window.scrollTo(0, 0); }, title); await sleep(100);
+      const m = await h.page.evaluate(() => {
+        const out = { season: document.documentElement.getAttribute('data-season'), lines: [] };
+        for (const id of ['story-location', 'story-title']) {
+          const el = document.getElementById(id), cs = getComputedStyle(el), r = document.createRange(); r.selectNodeContents(el);
+          const rects = [...r.getClientRects()].filter(b => b.width > 1 && b.height > 1);
+          const lines = []; for (const b of rects) { const l = lines.find(x => Math.abs(x.top - b.top) < 4); if (l) { l.left = Math.min(l.left, b.left); l.right = Math.max(l.right, b.right); l.bottom = Math.max(l.bottom, b.bottom); } else lines.push({ top: b.top, left: b.left, right: b.right, bottom: b.bottom }); }
+          out.lines.push({ id, color: cs.color, boxes: lines });
+        }
+        const st = document.createElement('style'); st.id = 'probe-hide'; st.textContent = '#story-title,#story-location{color:transparent!important;text-shadow:none!important}'; document.head.appendChild(st);
+        return out;
+      });
+      assert.equal(m.season, 'christmas', 'the Christmas date is on');
+      const png = await h.page.screenshot({ type: 'png' });
+      const px = await h.page.evaluate(async ({ b64, boxes }) => {
+        const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        return boxes.map(b => { const l = Math.max(0, Math.floor(b.left)), t = Math.max(0, Math.floor(b.top)), wd = Math.max(1, Math.ceil(b.right) - l), ht = Math.max(1, Math.ceil(b.bottom) - t); const d = x.getImageData(l, t, wd, ht).data, set = new Map(); for (let i = 0; i < d.length; i += 4) set.set(d[i] + ',' + d[i + 1] + ',' + d[i + 2], 1); return [...set.keys()].map(k => k.split(',').map(Number)); });
+      }, { b64: png.toString('base64'), boxes: m.lines.flatMap(l => l.boxes) });
+      let i = 0, worst = Infinity; const sides = new Set();
+      for (const l of m.lines) {
+        const col = l.color.match(/\d+/g).slice(0, 3).map(Number);
+        assert.ok(l.boxes.length >= 1, `${l.id}: has text at ${w} (${kind})`);
+        if (l.id === 'story-title') assert.ok(kind === 'short' ? l.boxes.length === 1 : l.boxes.length >= 2, `title is ${l.boxes.length} line(s) at ${w} (${kind})`);
+        for (const box of l.boxes) {
+          const colours = px[i++]; let sky = 0, snow = 0;
+          for (const c of colours) { const L = lum(c); worst = Math.min(worst, ratio(col, c)); if (L < 0.2) sky++; else if (L > 0.7) snow++; else { sky++; snow++; } }
+          assert.ok(!(sky && snow), `${l.id} at ${w} (${kind}) crosses the edge between sky and snow (line at y=${Math.round(box.top)}..${Math.round(box.bottom)})`);
+          sides.add(sky ? 'sky' : 'snow');
+        }
+      }
+      assert.equal(sides.size, 1, `both lines sit on the same side at ${w} (${kind}): ${[...sides]}`);
+      assert.ok(worst >= 4.5, `text contrast at ${w} (${kind}) is ${worst.toFixed(2)}:1, needs 4.5:1`);
+      report.push(`${w}/${kind}: ${[...sides][0]} ${worst.toFixed(1)}:1`);
+      await h.page.evaluate(() => document.getElementById('probe-hide').remove());
+      if (shotsDir && [390, 768, 1280].includes(w)) await shot(h.page, 'st-title-' + w + (kind === 'short' ? '' : '-twoline'));
+      await h.context.close();
+    }
+  }
+  ok('Christmas story page: location line + title readable (>= 4.5:1) and wholly on sky or snow, 6 widths x short/two-line  [' + report.join('; ') + ']');
+}
+
 // ================================ the run ================================
 if (!fs.existsSync(path.join(DIST, 'read2lead/homework/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const { srv, base } = await serve();
 const browser = await launch();
 try {
+  if (titleOnly) { await titleLook(browser, base); console.log(`\nALL GOOD: ${checks} checks passed`); await browser.close(); srv.close(); process.exit(0); }
   // ---- 1. list: ready stories first, tagged; the library works ----
   {
     const h = await newPage(browser, base, makeSv());
@@ -446,6 +507,7 @@ try {
     const w = await newPage(browser, base, makeSv(), { size: { width: 1280, height: 900 } });
     await startAndFinish(w, IDS[1], 'pic'); await shot(w.page, 'sr-win-1280'); await w.context.close();
   }
+  await titleLook(browser, base);
   console.log(`\nALL GOOD: ${checks} checks passed`);
 } catch (e) {
   console.error('FAIL', e && e.stack || e); process.exitCode = 1;

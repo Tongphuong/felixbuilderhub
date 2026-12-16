@@ -202,6 +202,15 @@ test('round 4: a public child with finished stories reads only "Con đã đọc 
   assert.match(childHome, /\$\{resting \|\| publicHome \? '' : ' Mình tiếp tục từng bước nhé!'\}/);
 });
 
+test('R2L-XMAS-STORY-TITLE: the story heading moves under the sky only in the Christmas look', () => {
+  const rules = libCss.split('\n').filter(l => /R2L-XMAS-STORY-TITLE|#reader:not\(\[hidden\]\)\) \.night|\[data-season="christmas"\] #reader\{/.test(l));
+  assert.ok(rules.some(l => /\[data-season="christmas"\] #reader\{margin-top:10px\}/.test(l)), 'phones: heading starts below the snow curve');
+  const sky = rules.filter(l => /\.night\{height:/.test(l));
+  assert.equal(sky.length, 2, 'one shorter sky for tablets, one for desktop');
+  for (const l of sky) assert.match(l, /^@media\(min-width:\d+px\)\{\[data-season="christmas"\] body:has\(#reader:not\(\[hidden\]\)\) \.night\{height:\d+px\}\}$/, 'scoped to Christmas and to an open story');
+  assert.ok(!/\n(?!@media|\[data-season)[^\n]*body:has\(#reader/.test(libCss), 'nothing outside Christmas');
+});
+
 test('round 4: Christmas story path: the "Đường truyện" line and the note turn light, only in season', () => {
   const css = read('src/styles/r2l-season-christmas.css');
   assert.match(css, /html\[data-season="christmas"\] \.hw\[data-state="path"\] \.hp-line \.hp-d[^{]*\.hp-note \{ color: #FFF8E7; \}/);
