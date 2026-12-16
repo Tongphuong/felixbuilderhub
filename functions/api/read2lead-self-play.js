@@ -15,6 +15,7 @@ import { classKv, rewardStudent } from './admin/_classes.js';
 import { loadProgressState, publicProgressState } from './_read2lead-v2-state.js';
 import { resolveNow, vietnamToday } from '../lib/read2lead/osad-listen.mjs';
 import { listGamePackFiles } from '../lib/read2lead/osad-homework.mjs';
+import { isCachedReady } from '../lib/read2lead/osad-self-ready.mjs';
 import {
   CODE_EXPIRED,
   addSelfPaid,
@@ -62,8 +63,10 @@ export async function onRequestPost(context) {
   if (!env.R2L_MEDIA) return json({ ok: false, error: 'config_error', message: 'Hệ thống chưa được cấu hình.' }, 500);
 
   try {
-    const files = await listGamePackFiles(env, storyKey);
-    if (!files.has('data.json')) {
+    // A story in the fresh cached ready list needs no R2 call; otherwise ask R2 about this one story
+    // (a story approved minutes ago still works).
+    const ready = isCachedReady(storyId, now.getTime()) || (await listGamePackFiles(env, storyKey)).has('data.json');
+    if (!ready) {
       return json({ ok: false, error: 'game_not_ready', message: 'Truyện này chưa có trò chơi. Con nghe truyện trước nhé!' }, 404);
     }
 

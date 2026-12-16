@@ -5,7 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { onRequestGet as storiesGet, readyStories } from '../functions/api/read2lead-self-stories.js';
+import { onRequestGet as storiesGet } from '../functions/api/read2lead-self-stories.js';
+import { isCachedReady, readyStories, resetReadyCache } from '../functions/lib/read2lead/osad-self-ready.mjs';
+import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { onRequestGet as packGet } from '../functions/api/read2lead-self-pack.js';
 import { onRequestGet as assetGet } from '../functions/api/read2lead-self-asset.js';
 import { onRequestPost as selfPlay } from '../functions/api/read2lead-self-play.js';
@@ -86,6 +89,7 @@ function libraryAssets() {
 }
 
 function world({ r2 = packs(), codes = {} } = {}) {
+  resetReadyCache(); // the ready list is cached per isolate; every test world starts cold
   const kv = memoryKv({
     'admin:classes:v1': { classes: [{ id: 'class-a', name: 'A', student_codes: [CLASSKID] }] },
     [KID]: { origin: 'self_serve', student_profile: { student_name: 'Self' }, progress: { review_history: [] } },
@@ -446,4 +450,47 @@ test('CHECK FIRST: a self-read reward changes the diamond balance only (no histo
   assert.ok(after.diamonds > before.diamonds);
   assert.deepEqual(await kv.get(KID, { type: 'json' }), rawBefore, 'the account record (where review_history and the homework marks live) is untouched');
   assert.ok(![...kv.values.keys()].some((k) => k.startsWith('osad_hw:') || k.startsWith('osad_assign:')));
+});
+
+// ---- the ready list is cached once per isolate, through the REAL account host ---------------
+
+test('ready cache: through the real account service two stories requests make ONE list(); a play and an asset for a ready story add none', async () => {
+  resetReadyCache();
+  const db = new DatabaseSync(':memory:');
+  const transaction = (work) => { db.exec('BEGIN'); try { const v = work(); db.exec('COMMIT'); return v; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  const bucket = fakeR2(packs()); // the host wraps this in a NEW read-only object for every request
+  const service = createRead2LeadAccountService({ db, transaction, infrastructure: { R2L_MEDIA: bucket, READ2LEAD_BACKEND_SECRET: 'x' } });
+  db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL) ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value')
+    .run('codes', KID, JSON.stringify({ origin: 'self_serve', student_profile: { student_name: 'Self' }, progress: { review_history: [] } }));
+  const get = (path) => service(new Request(`https://synthetic.test${path}`));
+  const post = (path, body) => service(new Request(`https://synthetic.test${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+  const first = await (await get(`/api/read2lead-self-stories?code=${KID}`)).json();
+  assert.deepEqual(first.ready, [ID, ID2]);
+  const second = await (await get(`/api/read2lead-self-stories?code=${KID}`)).json();
+  assert.deepEqual(second.ready, [ID, ID2]);
+  assert.equal(bucket.lists, 1, 'two stories requests, one list()');
+  const played = await post('/api/read2lead-self-play', { code: KID, story_id: ID, game: 'pic', stars: 3 });
+  assert.equal(played.status, 200); assert.equal((await played.json()).diamonds_awarded, 15);
+  const asset = await get(`/api/read2lead-self-asset?code=${KID}&story=${ID}&name=a100.mp3`);
+  assert.equal(asset.status, 200);
+  assert.equal(bucket.lists, 1, 'a ready story needs no list for play or asset');
+  // a story approved after the list was taken still works: one per-story list, as before
+  bucket.objects.set(`osad/games/L1_Jan_08/data.json`, JSON.stringify(packOf('L1_Jan_08')));
+  const fresh = await post('/api/read2lead-self-play', { code: KID, story_id: 'c1-b01-s08', game: 'pic', stars: 3 });
+  assert.equal(fresh.status, 200);
+  assert.equal(bucket.lists, 2);
+  db.close();
+});
+
+test('ready cache: a failing list leaves nothing cached, even when two requests arrive together', async () => {
+  resetReadyCache();
+  const bucket = fakeR2(packs());
+  bucket.failList = true;
+  const both = await Promise.all([readyStories(bucket, dayStart), readyStories(bucket, dayStart)]);
+  assert.deepEqual(both, [null, null]);
+  assert.equal(isCachedReady(ID, dayStart), false);
+  bucket.failList = false;
+  assert.deepEqual(await readyStories(bucket, dayStart), [ID, ID2], 'the next request lists again');
+  assert.equal(isCachedReady(ID, dayStart), true); assert.equal(isCachedReady(DRAFT_ID, dayStart), false);
+  assert.equal(isCachedReady(ID, dayStart + 10 * 60 * 1000), false, 'stale after 10 minutes');
 });
