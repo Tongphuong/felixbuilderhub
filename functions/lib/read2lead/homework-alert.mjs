@@ -42,9 +42,9 @@ function gamesBlock(games, withOthers) {
     for (const station of games.story.stations) text += `\n${stationLine(station)}`;
   }
   if (withOthers) {
-    if (!Array.isArray(games.others)) throw new Error('bad others');
-    for (const other of games.others) {
-      if (!isCount(other?.passed) || !isCount(other?.total)) throw new Error('bad other');
+    // Missing / non-list `others` is []; one malformed "other" is skipped and never costs a valid story block.
+    for (const other of Array.isArray(games.others) ? games.others : []) {
+      if (!isCount(other?.passed) || !isCount(other?.total) || !clean(other?.title, MAX.title)) continue;
       addTitleLine(other.title, `: qua ${other.passed}/${other.total} game${other.video_sent === true ? '' : ', chưa nộp video'}`);
     }
   }

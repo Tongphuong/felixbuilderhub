@@ -825,3 +825,25 @@ test('R2: the lookup asks again with basic only after a non-200 that is not a 40
   await run([() => Response.json({ ok: false, error: 'account_changed_retry' }, { status: 409 }), okAlertNow]);
   assert.deepEqual(calls.splice(0).map((p) => 'basic' in p), [false, false], 'a 409 retries the same call');
 });
+
+test('R2: a hanging R2 (pack list, or wake config) never stalls the account: the alert answers in about 1.5 s WITHOUT games, and another kid\'s save right behind it completes', async () => {
+  for (const hang of ['list', 'wake']) {
+    await inWorld(async (w) => {
+      if (hang === 'list') w.bucket.list = () => new Promise(() => {});
+      else { const real = w.bucket.get.bind(w.bucket); w.bucket.get = (key) => (key === 'osad/config/wake.json' ? new Promise(() => {}) : real(key)); }
+      const tg = telegram(); tg.release();
+      const started = Date.now();
+      const a = await w.run(videoRequest(), tg); // the alert lookup is now running in the background
+      const b = await w.run(videoRequest({ code: CODE_B, query: `code=${CODE_B}&task_id=${TASK}` }), tg); // queued behind it
+      assert.equal(a.response.status, 201, a.text);
+      assert.equal(b.response.status, 201, `${hang}: the other kid's save completes: ${b.text}`);
+      await settleAlerts(w);
+      const took = Date.now() - started;
+      assert.ok(took < 3500, `${hang}: everything done within the deadline plus a little, took ${took} ms`);
+      assert.equal(w.record(CODE_B).submissions.length, 1);
+      assert.equal(tg.calls.length, 2);
+      assert.equal(tg.calls[0].body.text, TODAYS_TEXT, `${hang}: the message without games`);
+      assert.deepEqual(w.alertBodies.map((x) => 'basic' in x), [false, false], 'a deadline is not a failure: no second try');
+    });
+  }
+});

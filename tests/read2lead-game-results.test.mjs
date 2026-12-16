@@ -53,7 +53,8 @@ function fakeR2(initial = {}) {
   return {
     objects,
     async get(key) { const v = objects.get(key); return v == null ? null : { size: 1, async json() { return JSON.parse(v); }, async text() { return v; } }; },
-    async list({ prefix = '' } = {}) { return { objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; },
+    lists: [],
+    async list({ prefix = '' } = {}) { this.lists.push(prefix); return { objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; },
     async put(key, value) { objects.set(key, value); },
   };
 }
@@ -447,4 +448,57 @@ test('R2: any failure while building games (a read that throws) leaves the alert
   assert.equal('games' in alert, false);
   assert.equal(alert.student_name, 'An');
   assert.equal(alert.title, 'Zork Fox');
+});
+
+// ---- review round: the R2 deadline, fewer reads, the lenient `others` ---------------------------------------------
+
+test('alert games: the pack files of a PLAYED story are not listed (it is shown anyway); an unplayed one is', async () => {
+  const { env, kv, bucket } = world();
+  await play(env, KID1, 'zz', 'pic', 2);
+  await withSub(kv, KID1, 'zz', 'L1_Zzz_01');
+  bucket.lists.length = 0;
+  const alert = await alertFor(env, KID1, 'zz');
+  assert.ok(alert.games.story);
+  assert.deepEqual(bucket.lists, ['osad/games/L1_Apr_02/'], 'only the other story (nothing played in it) is listed');
+  await play(env, KID1, 'tea', 'pic', 1);
+  bucket.lists.length = 0;
+  assert.equal((await alertFor(env, KID1, 'zz')).games.others.length, 1);
+  assert.deepEqual(bucket.lists, [], 'both stories played: no list at all');
+});
+
+test('alert games: a hanging pack list or wake config -> no games after ONE 1.5 s deadline; a late rejection touches nothing (no unhandled rejection)', async () => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (const hang of ['list', 'wake', 'rejects-late']) {
+      const { env, kv, bucket } = world();
+      await withSub(kv, KID1, 'zz', 'L1_Zzz_01');
+      if (hang === 'list') bucket.list = () => new Promise(() => {});
+      if (hang === 'rejects-late') bucket.list = () => new Promise((_, reject) => setTimeout(() => reject(new Error('late r2 failure')), 1700));
+      if (hang === 'wake') { const real = bucket.get.bind(bucket); bucket.get = (key) => (key === 'osad/config/wake.json' ? new Promise(() => {}) : real(key)); }
+      const started = Date.now();
+      const alert = await alertFor(env, KID1, 'zz');
+      const took = Date.now() - started;
+      assert.ok(alert, 'the alert itself is still built');
+      assert.equal('games' in alert, false, hang);
+      assert.ok(took >= 1400 && took < 2200, `${hang}: answered at the deadline, took ${took} ms`);
+      if (hang === 'rejects-late') await new Promise((res) => setTimeout(res, 400)); // let the late rejection happen
+    }
+    await new Promise((res) => setImmediate(res));
+    assert.deepEqual(unhandled, []);
+  } finally { process.off('unhandledRejection', onUnhandled); }
+});
+
+test('R1: a missing `others` counts as none; one malformed "other" is skipped; a malformed story still drops the whole games part', () => {
+  const o = (title, passed, video_sent) => ({ title, passed, total: 4, video_sent });
+  const missing = build({ story: FULL() });
+  assert.equal(missing.text, build({ story: FULL(), others: [] }).text);
+  assert.ok(missing.text.includes('🎮 Zorp Visits The Moon'));
+  const mixed = build({ story: FULL(), others: [{ title: 'Bad', passed: 'x', total: 4 }, null, { title: '  ', passed: 1, total: 4 }, o('Yellow', 4, true)] });
+  assert.ok(mixed.text.endsWith('\n🎮 Yellow: qua 4/4 game'));
+  assert.equal(mixed.text.includes('Bad'), false);
+  assert.deepEqual(boldParts(mixed), ['Testa', 'Zorp Visits The Moon', 'Yellow']);
+  const badStory = build({ story: { title: 'T', stations: [{ title: 'A', best: 'x', plays: 1 }] }, others: [o('Yellow', 4, true)] });
+  assert.equal(badStory.text, build(undefined).text);
 });

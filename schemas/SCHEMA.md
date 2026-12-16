@@ -163,5 +163,6 @@ day:    { date: 'YYYY-MM-DD', n }               // daily event counter (VN date)
 | `POST /api/read2lead-homework-play` | listen or finished game; record save and `rewardStudent` share one transaction |
 | `GET/POST /api/admin/classes/{id}/osad-week` | read / upsert one week |
 | `GET /api/admin/classes/{id}/osad-board` | class board for a week |
+| `GET /api/admin/classes/{id}/osad-results?code=&task=` or `?code=&week=` | one kid's game results (stations, bonus, listens, wrong questions, video state) for the marking screen / the board; read-only, damaged rows read as text (`unreadable:true`) |
 
 `GET /api/read2lead-progress` returns `homework_week` (null without a class) and no longer returns `homework_today`.

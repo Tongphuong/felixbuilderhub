@@ -15,6 +15,8 @@ import {
   publicMark,
 } from './osad-homework.mjs';
 import { storyResults } from './game-results.mjs';
+import { BONUS_GAMES, STATION_GAMES } from './osad-homework-play.mjs';
+import { readWake } from './osad-wake.mjs';
 
 /** Reads one stored value as PLAIN TEXT and parses it here: a `get(..., {type:'json'})` that hits bad JSON marks the
  * whole account transaction as failed, so one damaged row would sink every answer. Resolves { ok, value }:
@@ -89,10 +91,21 @@ export async function countWaiting(env) {
   return total;
 }
 
+const GAMES_R2_DEADLINE_MS = 1500;
+
+/** Anything stored that says the kid played this story (a station, a bonus game or the wake record). Needs no R2. */
+function playedAnything(record, storyKey) {
+  const games = record.games?.[storyKey];
+  if (!games || typeof games !== 'object') return false;
+  return [...STATION_GAMES, ...BONUS_GAMES].some((id) => Number(games[id]?.plays) >= 1) || readWake(games).plays >= 1;
+}
+
 /** R2L-GAME-RESULTS: how the kid did in this story's games, plus one line for each other story of the same week.
  * { story: { title, stations:[{title,best,plays}] } | null, others:[{ title, passed, total, video_sent }] }, or
- * undefined when it cannot be built (the message is then exactly the old one). Plain-text reads: a damaged row is
- * "no games", never a storage error. Never throws. */
+ * undefined when it cannot be built (the message is then exactly the old one). Runs inside the serial account queue, so:
+ * every account (KV) read comes FIRST (plain text: a damaged row is "no games", never a storage error), then the R2 reads
+ * (wake switch + pack file lists, in parallel) under ONE deadline; past it, no games. Never throws, never leaves a timer
+ * or an unhandled rejection behind. */
 async function alertGames(env, { code, classId, submission, catalogue, title }) {
   try {
     const kv = classKv(env);
@@ -103,23 +116,40 @@ async function alertGames(env, { code, classId, submission, catalogue, title }) 
     const mine = kidAssignments(await loadOsadAssignments({ get: async () => history.value }, classId), code);
     const here = mine.find((a) => a.task_id === submission.task_id);
     if (!here) return undefined;
-    const wake = await loadWakeStories(env, classId);
-    const view = async (entry, entryTitle) => {
-      let ready = false;
-      try { ready = (await listGamePackFiles(env, entry.story_key)).has('data.json'); } catch { ready = false; }
+    const entries = [here, ...mine.filter((a) => a.week_start === here.week_start && a.task_id !== here.task_id)];
+
+    // R2 only from here. A played story is shown anyway, so its pack files are listed only when nothing was played in it.
+    const r2 = (async () => {
+      const wake = await loadWakeStories(env, classId); // an R2 object (osad/config/wake.json), not an account read
+      const ready = new Map();
+      await Promise.all(entries.filter((e) => !playedAnything(record, e.story_key)).map(async (e) => {
+        let has = false;
+        try { has = (await listGamePackFiles(env, e.story_key)).has('data.json'); } catch { has = false; }
+        ready.set(e.story_key, has);
+      }));
+      return { wake, ready };
+    })().catch(() => null); // a late rejection is swallowed here: nothing is left unhandled
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), GAMES_R2_DEADLINE_MS); });
+    let got;
+    try { got = await Promise.race([r2, late]); } finally { clearTimeout(timer); }
+    if (!got) return undefined;
+    const { wake, ready } = got;
+
+    const view = (entry, entryTitle) => {
       const sent = record.submissions.some((s) => s.task_id === entry.task_id);
-      const result = storyResults({ record, entry: { ...entry, title: entryTitle }, weekStart: entry.week_start, wakeOn: wake.has(entry.story_key), pack: null, gameReady: ready, video: { status: sent ? 'submitted' : 'todo' } });
-      const played = result.stations.some((s) => s.plays >= 1) || result.bonus.length > 0;
-      return { result, show: ready || played, sent };
+      const show = playedAnything(record, entry.story_key) || ready.get(entry.story_key) === true;
+      const result = storyResults({ record, entry: { ...entry, title: entryTitle }, weekStart: entry.week_start, wakeOn: wake.has(entry.story_key), pack: null, gameReady: show, video: { status: sent ? 'submitted' : 'todo' } });
+      return { result, show, sent };
     };
-    const own = await view(here, title);
+    const own = view(here, title);
     const games = {
       story: own.show ? { title, stations: own.result.stations.map(({ title: stationTitle, best, plays }) => ({ title: stationTitle, best, plays })) } : null,
       others: [],
     };
-    for (const entry of mine.filter((a) => a.week_start === here.week_start && a.task_id !== here.task_id)) {
+    for (const entry of entries.slice(1)) {
       const entryTitle = catalogue?.stories?.get(entry.story_key)?.title || entry.story_key;
-      const other = await view(entry, entryTitle);
+      const other = view(entry, entryTitle);
       if (!other.show) continue;
       games.others.push({ title: entryTitle, passed: other.result.stations.filter((s) => s.state === 'passed').length, total: other.result.stations.length, video_sent: other.sent });
     }
