@@ -50,10 +50,20 @@
 - Runtime bindings/secrets: no new one. R2L_MEDIA and READ2LEAD_CODES as before.
 - State inventory: {class code / admin code without class / public code / expired} x {games ready / draft only / none} x {first / replay / limit reached / new day} x {self-stories ok / down} x {audio ok / failed} x 360, 390, 768, 1280.
 - Operational reality: Pages first, then the Worker, same commit, only on Phương's "Deploy to production", with sign-up still off. He opens sign-up himself after his phone check. Rollback = Worker bf676502 + Pages 8858ddea.
-- Design self-verification: pending. Built from the approved homework screens (`_ops/outbox/osad-homework/shots/`); Phương sees the finished screens before release (agreed in the plan).
-- Founder handoff: pending.
-- Verified commit: pending.
-- Founder-operated surface check: pending (one story on his phone, then "Bật đăng ký").
+- Release candidate: `~/work/r2l-candidates/self-read-rc1`, built from 54f507e, base say-solo-results-rc1, manifest bc20fcc7…; NOT uploaded.
+- Acceptance (spec §5 and §8), checked 2026-12-16 on 54f507e:
+  - A1, A2, A3, A5, A6, A7: PASS (unit tests in tests/read2lead-self-read.test.mjs; Buffet approved the server part).
+  - A4: PASS (unit tests; on the real-Worker copy a class child's homework answer is identical before and after playing the same story alone).
+  - A8: PASS (self-read-e2e 25 checks: self-stories down, pack 404, failed send, limit). PARTIAL: audio failure uses the existing library fallback and has no new browser check.
+  - A9: PASS on the real-Worker copy with real headers, public and class child, 360, 390, 768, 1280; nothing blocked by the security headers (`~/work/r2l-workshop/real-worker-check/run-journey-self.sh`, `run-slider.sh`).
+  - A10: PASS. 50 players at once, 0 errors, every 💎 total exact, homework p95 25 ms on this PC.
+  - Older checks on the same candidate: full `npm test` 4856 passed, 0 failed, 4 skipped; homework-e2e 45; live-e2e 15 team + 20 solo; run-results Wake off and on 21 + 21; run-say 19.
+  - SKIPPED: Buffet's mutation run (the write guard refused his script). Steve ran the new tests against the old commits: 8 and 4 of them fail there.
+- Known and left for a small follow-up: in the Christmas look at 768 and 1280 the story title on the library page is dark on navy. It is already live and does not come from this task.
+- Design self-verification: match. Rendered from the release candidate at 360, 390, 768, 1280 against the approved homework screens (`_ops/outbox/osad-homework/shots/`); shots in `~/work/r2l-workshop/self-read-shots/rc1/` and `_ops/outbox/osad-self-read/built/`.
+- Founder handoff: Phương got two picture sheets on 2026-12-16 (`~/work/r2l-workshop/self-read-shots/sheet-games.png`, `sheet-pages.png`) and said to keep going. Asked of him: "Deploy to production"; after the release, one story on his phone, then "Bật đăng ký" on the admin home.
+- Verified commit: 54f507e (local main, not pushed; the live pages are checked again right after the release).
+- Founder-operated surface check: pending (one story on his phone, then "Bật đăng ký"). The "Tự đọc" line on the class board is checked at 390 and 1280 in self-read-e2e.
 
 ## Previous task — R2L-GAME-RESULTS (released 2026-12-16; founder surface check still open)
 
