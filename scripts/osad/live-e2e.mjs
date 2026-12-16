@@ -96,7 +96,15 @@ function serveDist() {
 // ---------- API stub (route interception) ----------
 async function stubApi(context, assets, { holdAssets = null, approveReply = null, log = [] } = {}) {
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await context.route('**/fonts.g*/**', r => r.abort());
+  // The real Fredoka when OSAD_FONT_DIR holds fredoka-500/600/700.ttf (so wide names are measured in the real font); else no font, as before.
+  const fontDir = process.env.OSAD_FONT_DIR;
+  await context.route('**/fonts.g*/**', r => {
+    const u = new URL(r.request().url());
+    if (!fontDir) return r.abort();
+    if (u.hostname === 'fonts.googleapis.com') return r.fulfill({ status: 200, contentType: 'text/css', body: [500, 600, 700].map(w => `@font-face{font-family:Fredoka;font-weight:${w};src:url(https://fonts.gstatic.com/f/fredoka-${w}.ttf) format('truetype')}`).join('\n') });
+    const f = path.join(fontDir, path.basename(u.pathname));
+    return fs.existsSync(f) ? r.fulfill({ status: 200, contentType: 'font/ttf', body: fs.readFileSync(f), headers: { 'access-control-allow-origin': '*' } }) : r.abort();
+  });
   await context.route('**/api/admin/**', async route => {
     const u = new URL(route.request().url()), p = u.pathname;
     log.push(route.request().method() + ' ' + p + u.search);
@@ -594,6 +602,11 @@ async function soloMain(browser, assets, base, ok) {
   assert.deepEqual((await st(page)).scores, sc); await click(page, 'resume'); await page.context().setOffline(true);
   assert.deepEqual(await st(page), before4, 'state identical after reload');
   await sleep(1200); await expectScores(page, sc, 'reload does not pay again');
+  // the set that is already open is tapped again: nothing changes (it used to restart the set)
+  await click(page, 'r4-set', '[data-v="0"]'); await sleep(900);
+  await expectScores(page, sc, 'a tap on the open set pays nothing');
+  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'the closed set is still shown closed');
+  assert.equal(await page.locator('.stop').isDisabled(), true);
   // set 2: leave it after 3 sentences were read to their end (1 missed word in them), then back to set 1 and set 2 again
   await click(page, 'r4-set', '[data-v="1"]');
   await page.waitForFunction(() => /brown/.test(document.querySelector('.s.now')?.textContent || ''), null, { timeout: 30000 });
@@ -772,7 +785,7 @@ async function soloTimer(browser, assets, base, ok) {
 }
 
 // ---------- surprises in solo ----------
-async function soloSurprises(browser, assets, base, ok) {
+async function soloSurprises(browser, assets, base, ok, dir = null) {
   const { context, page } = await newPage(browser, assets, base, { init: fixNow });
   await startSolo(page, base, { name: 'Minh', surprises: true });
   await toRound(page, 3);
@@ -787,6 +800,13 @@ async function soloSurprises(browser, assets, base, ok) {
     assert.equal(await page.locator('.who .btn:not(.sun), .label').count(), 0, 'no "Which team?" step');
     const want = applySurprise(sc, 0, t.sp, 1);
     assert.deepEqual((await st(page)).scores, want, `${t.sp} at ${sc}`);
+    const card = (await page.locator('.card.q').innerText()).replace(/\s+/g, ' ');
+    const VI = { double: 'Nhân đôi điểm của con', steal5: 'Lấy 5 điểm của quái vật', give5: 'Tặng quái vật 5 điểm', swap: 'Đổi điểm với quái vật' };
+    assert.ok(card.includes(VI[t.sp]), `${t.sp}: the card says "${VI[t.sp]}" (got: ${card})`);
+    assert.doesNotMatch(card, /đội|team/i, `${t.sp}: nothing about a team on the card`);
+    const dk = want[0] - sc[0], dm = want[1] - sc[1];
+    if (dk !== dm) assert.equal(await page.locator(dm > dk ? '.team.mn.bump' : '.team.t1.bump').count(), 1, `${t.sp}: the bump is on the chip of the side that gained`);
+    if (dir) await page.screenshot({ path: path.join(dir, `surprise-${t.sp}.png`) });
     sc = want;
     await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
     assert.equal((await st(page)).turn, 0);
@@ -860,6 +880,79 @@ async function soloSetup(browser, assets, base, ok) {
   await context.close();
 }
 
+// ---------- the fix round: set tap, wide names, pressed team answer ----------
+const gameNow = page => page.evaluate(() => JSON.parse(sessionStorage.getItem('osad-live-v1')));
+const WIDE = 'WWWWWWWWWWWW';
+
+// Round 4, solo: tapping the set that is already open pays nothing and locks nothing; switching sets still pays once.
+async function soloSetTap(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', surprises: false });
+  await toRound(page, 4);
+  await page.waitForSelector('[data-act="r4-set"]');
+  const g0 = await gameNow(page);
+  assert.equal(g0.r4.set, 0);
+  for (let i = 0; i < 3; i++) { await click(page, 'r4-set', '[data-v="0"]'); await sleep(120); }
+  const g1 = await gameNow(page);
+  assert.deepEqual(g1.scores, [0, 0], 'the open set tapped again pays the Monster nothing');
+  assert.ok(!g1.r4.paid || !g1.r4.paid[0], 'and the set is not locked');
+  assert.equal(g1.r4.set, 0);
+  await click(page, 'r4-set', '[data-v="1"]'); await sleep(150);
+  const g2 = await gameNow(page);
+  assert.equal(g2.r4.set, 1, 'a tap on the other set still switches');
+  ok('Solo round 4: a tap on the open set does nothing (nothing paid, nothing locked); the other set still switches');
+  await context.close();
+}
+
+// A 12-letter wide name: the whole name readable on the end screen, the top bar and the setup field, at two sizes.
+async function soloWide(browser, assets, base, ok, dir) {
+  const real = !!process.env.OSAD_FONT_DIR;
+  for (const [w, h] of [[1280, 720], [1024, 768]]) {
+    const { context, page } = await newPage(browser, assets, base, { size: { width: w, height: h }, init: fixNow });
+    if (!real) await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#app,#app *{font-family:"DejaVu Sans",sans-serif !important;font-weight:700 !important}'; document.head.append(s); }); });
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', '[data-n="1"]');
+    await page.evaluate(() => document.fonts.ready);
+    await page.fill('input[data-kid]', WIDE);
+    const inp = await page.$eval('input[data-kid]', i => ({ sw: i.scrollWidth, cw: i.clientWidth, v: i.value }));
+    assert.equal(inp.v, WIDE); assert.ok(inp.sw <= inp.cw + 1, `${w}x${h}: the setup field shows the whole name (${inp.sw} > ${inp.cw})`);
+    if (dir) await page.screenshot({ path: path.join(dir, `wide-setup-${w}x${h}.png`) });
+    await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    const chip = await page.$eval('.team.t1', c => { const r = c.getBoundingClientRect(), b = c.parentElement.getBoundingClientRect(); return { r: r.right, pr: b.right, sw: c.scrollWidth, cw: c.clientWidth }; });
+    assert.ok(chip.r <= chip.pr + 1 && chip.sw <= chip.cw + 1, `${w}x${h}: the top-bar chip holds the name`);
+    for (const sc of [[85, 90], [120, 55]]) {
+      await injectEnd(page, sc);
+      await page.evaluate(() => document.fonts.ready); await sleep(100);
+      const r = await page.$eval('.duel .step.t1', s => { const n = s.querySelector('.nm'), sr = s.getBoundingClientRect(), nr = n.getBoundingClientRect(); return { sw: n.scrollWidth, cw: n.clientWidth, nl: nr.left, nr: nr.right, sl: sr.left, sr: sr.right, fs: getComputedStyle(n).fontSize, text: n.textContent }; });
+      assert.equal(r.text, WIDE, 'never cut');
+      assert.ok(r.nl >= r.sl - 1 && r.nr <= r.sr + 1, `${w}x${h} ${sc}: the name stays inside the step`);
+      assert.ok(r.sw <= r.cw + 1, `${w}x${h} ${sc}: the name fits its column (scroll ${r.sw} > client ${r.cw}, font ${r.fs})`);
+      if (dir && sc[0] === 85) await page.screenshot({ path: path.join(dir, `wide-end-${w}x${h}.png`) });
+    }
+    await context.close();
+  }
+  ok(`A 12-letter wide name (${WIDE}) is shrunk to fit, never cut: setup field, top bar and end step at 1280x720 and 1024x768 (${real ? 'real Fredoka' : 'wide fallback font'})`);
+}
+
+// A pressed answer in a TEAM game looks exactly as it does when it is not pressed (the same on the base build).
+async function teamPress(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startedPage(page, base);
+  await toRound(page, 3);
+  await page.locator('.tile').first().click(); await page.waitForSelector('.a');
+  const look = () => page.$eval('.a', a => { const c = getComputedStyle(a); return { t: c.transform, s: c.boxShadow }; });
+  const still = await look();
+  const box = await page.locator('.a').first().boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  const held = await look();
+  await page.mouse.up();
+  assert.deepEqual(held, still, 'a held team answer does not move or lose its shadow');
+  assert.equal(held.t, 'none');
+  ok('Team game: a team answer held down with the mouse looks the same as when it is not pressed');
+  await context.close();
+}
+
 async function solo(browser, assets, base) {
   const out = [];
   const ok = m => { out.push('PASS ' + m); console.log('PASS ' + m); };
@@ -867,6 +960,8 @@ async function solo(browser, assets, base) {
   await soloMain(browser, assets, base, ok);
   await soloEnds(browser, assets, base, ok);
   await soloSurprises(browser, assets, base, ok);
+  await soloSetTap(browser, assets, base, ok);
+  await soloWide(browser, assets, base, ok, null);
   await soloName(browser, assets, base, ok);
   await soloReload(browser, assets, base, ok);
   await soloTimer(browser, assets, base, ok);
@@ -1012,11 +1107,16 @@ try {
     console.log(`Dumped ${total} screens into ${dumpDir}`);
   } else if (soloShotsDir) {
     fs.mkdirSync(soloShotsDir, { recursive: true });
+    await soloSurprises(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
+    await soloWide(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
     for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, soloShotsDir, size); console.log(`PASS solo tour ${size.join('x')}: every screen laid out, nothing cut or outside the picture, targets >= 52 px`); }
   } else if (shotsDir) { await shots(browser, assets, base, shotsDir); await npShots(browser, assets, base, shotsDir); }
+  else if (argv('--only') === 'wide') { await soloWide(browser, assets, base, m => console.log('PASS ' + m), null); }
+  else if (argv('--only') === 'press') { await teamPress(browser, assets, base, m => console.log('PASS ' + m)); }
   else if (onlySolo) { const r = await solo(browser, assets, base); for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, null, size); console.log(`PASS solo layout ${size.join('x')}`); } console.log(`\nSolo e2e: ${r.length + 3} checks passed`); }
   else {
     const r = await ac6(browser, assets, base); await variants(browser, assets, base);
+    await teamPress(browser, assets, base, m => { r.push(m); console.log('PASS ' + m); });
     const s = await solo(browser, assets, base);
     for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, null, size); console.log(`PASS solo layout ${size.join('x')}: nothing cut or outside the picture, targets >= 52 px`); }
     console.log(`\nLive e2e: ${r.length + 2} team checks + ${s.length + 3} solo checks passed`);

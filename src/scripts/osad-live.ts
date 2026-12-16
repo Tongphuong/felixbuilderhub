@@ -5,7 +5,7 @@
 import {
   SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, mixSeed, answerOrder, tileBoard, nextTurn, applyAward,
   applySurprise, surpriseNote, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, winnerTitle, missedList,
-  soloAward, soloName, soloResult, soloHeights, soloAnswer2, soloCloseSet,
+  SOLO_SURPRISE_INFO, soloSetTap, soloBumpSide, soloAward, soloName, soloResult, soloHeights, soloAnswer2, soloCloseSet,
 } from '../lib/osad-games/engine.mjs';
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
@@ -189,6 +189,18 @@ function renderSetup() {
         <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' ? '' : ' disabled'}>Start ▶</button>${ready}</div>
       </div>
     </div></div>`;
+  if (solo) fitKidInput();
+}
+// A wide name is shrunk until the whole of it shows; it is never cut.
+function fitToWidth(el: HTMLElement, minFrac = 0.45) {
+  el.style.fontSize = '';
+  const base = parseFloat(getComputedStyle(el).fontSize);
+  let px = base;
+  while (el.scrollWidth > el.clientWidth + 1 && px > base * minFrac) { px -= 0.5; el.style.fontSize = px + 'px'; }
+}
+function fitKidInput() {
+  const i = app.querySelector<HTMLInputElement>('input[data-kid]');
+  if (i) fitToWidth(i);
 }
 
 async function fetchJson(url: string) {
@@ -424,7 +436,7 @@ function r3HtmlSolo() {
 function r3OverlaySolo(tile: any) {
   const R = G.r3;
   if (tile.kind === 'sp') {
-    const inf = (SURPRISE_INFO as any)[tile.sp];
+    const inf = (SOLO_SURPRISE_INFO as any)[tile.sp];
     return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${inf.en}</b><span>${inf.vi}</span></div></div><p class="note-big">${esc(R.note)}</p><div class="who"><span class="grow"></span><button class="btn sun" data-act="r3-ok">OK ▶</button></div></div>`;
   }
   const q = quiz()[tile.qi], decided = R.phase === 'done';
@@ -495,7 +507,7 @@ function applySp(kind: string, target: any) {
   G.scores = after;
   G.r3.note = surpriseNote(before, after, G.turn, kind, target, G.names);
   G.r3.phase = 'sp-done';
-  T.bump = G.turn;
+  T.bump = G.solo ? soloBumpSide(before, after) : G.turn; // solo: the chip of the side that gained (the Monster when the kid gives points)
   audio.ding(2);
 }
 function r3Close(res: any) {
@@ -759,10 +771,11 @@ function renderEndSolo() {
   app.innerHTML = `<div class="tv">${conf}
     <div class="bar"><div class="round"><span class="no">${res.kind === 'kid' ? '🏆' : '🏁'}</span><div><b>${esc(G.title)} · finished!</b><small>Hết 6 vòng</small></div></div><span class="grow"></span>${btns}</div>
     <div class="stage end soloend"><div class="left"><h1>${esc(res.title)}</h1>${res.line ? `<p class="endline">${res.line}</p>` : ''}
-      <div class="duel"><div class="col">${res.kind === 'kid' ? '<span class="crown">👑</span>' : ''}<div class="step t1" style="height:${H.kid / 16}rem"><span>${kid}</span><span class="pts">${G.scores[0]}</span></div></div>
+      <div class="duel"><div class="col">${res.kind === 'kid' ? '<span class="crown">👑</span>' : ''}<div class="step t1" style="height:${H.kid / 16}rem"><span class="nm">${kid}</span><span class="pts">${G.scores[0]}</span></div></div>
       <div class="col">${monsterSvg(face, 'mon ' + face + (res.kind === 'kid' ? ' lose' : ''))}<div class="step mn" style="height:${H.mon / 16}rem"><span>Monster</span><span class="pts">${G.scores[1]}</span></div></div></div></div>
       <div class="card right-card">${rematch}<div class="label">Explain again · Giảng lại</div>${miss}
       <div class="give">Nothing is saved about any child. · Không lưu gì về từng em.<br><b>Give 💎 by hand:</b> class page → <b>Thưởng</b> (as you do now).</div></div></div></div>`;
+  app.querySelectorAll<HTMLElement>('.duel .step .nm').forEach(el => fitToWidth(el, 0.3));
 }
 function renderEnd() {
   if (G.solo) { renderEndSolo(); return; }
@@ -896,7 +909,7 @@ function act(name: string, el: HTMLElement) {
     case 'r4-opt': r4Opt(d.o as string); break;
     case 'r4-keep': r4Keep(); break;
     case 'r4-again': r4Read(G.r4.si); break;
-    case 'r4-set': r4SetSwitch(+(d.v as string)); break;
+    case 'r4-set': { const v = soloSetTap(G.solo, G.r4.set, +(d.v as string)); if (v >= 0) r4SetSwitch(v); break; }
     // round 5
     case 'r5-auto': G.r5.auto = !G.r5.auto; render(); break;
     // round 6
@@ -919,7 +932,7 @@ app.addEventListener('click', onPress);
 app.addEventListener('input', e => {
   const el = e.target as HTMLInputElement, i = el.dataset.team;
   if (i !== undefined) SU.names[+i] = el.value;
-  else if (el.dataset.kid !== undefined) SU.kid = el.value;
+  else if (el.dataset.kid !== undefined) { SU.kid = el.value; fitKidInput(); }
 });
 app.addEventListener('change', e => {
   const t = e.target as HTMLSelectElement;

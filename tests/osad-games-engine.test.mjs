@@ -379,3 +379,35 @@ test('monster: three moods, anything else is calm, markup only', () => {
   for (const bad of ['', 'angry', undefined, '__proto__', 'toString']) assert.equal(monsterSvg(bad).replace(/class=""/, ''), monsterSvg('calm').replace(/class=""/, ''), String(bad));
   for (const s of [calm, yum, ouch]) { assert.doesNotMatch(s, /<script|onload|href=/i); assert.equal((s.match(/<svg/g) || []).length, 1); assert.match(s, /#7a4fd0/); }
 });
+
+import { SOLO_SURPRISE_INFO, SURPRISE_INFO, soloSetTap, soloBumpSide } from '../src/lib/osad-games/engine.mjs';
+
+test('solo: the surprise card never speaks of a team, and the team card is unchanged', () => {
+  const want = { double: 'Nhân đôi điểm của con', steal5: 'Lấy 5 điểm của quái vật', give5: 'Tặng quái vật 5 điểm', swap: 'Đổi điểm với quái vật' };
+  for (const k of SURPRISES) {
+    assert.equal(SOLO_SURPRISE_INFO[k].vi, want[k], k);
+    assert.doesNotMatch(JSON.stringify(SOLO_SURPRISE_INFO[k]), /đội|team|các con|cả lớp/i, k);
+    assert.equal(SOLO_SURPRISE_INFO[k].needsTarget, SURPRISE_INFO[k].needsTarget, k);
+    assert.equal(SOLO_SURPRISE_INFO[k].icon, SURPRISE_INFO[k].icon, k);
+  }
+  assert.equal(SURPRISE_INFO.double.vi, 'Nhân đôi điểm của đội'); assert.equal(SURPRISE_INFO.swap.vi, 'Đổi điểm với đội khác');
+  for (const k of SURPRISES) assert.doesNotMatch(surpriseNote([5, 9], applySurprise([5, 9], 0, k, 1), 0, k, 1, ['Minh', 'Monster']), /team/i, k);
+});
+
+test('solo round 4: tapping the open set does nothing; teams switch exactly as before', () => {
+  assert.equal(soloSetTap(true, 1, 1), -1); assert.equal(soloSetTap(true, 1, 0), 0); assert.equal(soloSetTap(true, 0, 2), 2);
+  assert.equal(soloSetTap(false, 1, 1), 1); assert.equal(soloSetTap(false, 1, 0), 0); assert.equal(soloSetTap(undefined, 0, 0), 0);
+});
+
+test('solo: the bump goes to the side that gained', () => {
+  assert.equal(soloBumpSide([10, 0], [5, 5]), 1); assert.equal(soloBumpSide([0, 8], [5, 3]), 0); assert.equal(soloBumpSide([10, 0], [20, 0]), 0); assert.equal(soloBumpSide([4, 4], [4, 4]), 0);
+});
+
+test('soloName: invisible-only is empty; the cut is on visible characters', () => {
+  for (const bad of ['​', '​​​', '  ㅤ ', 'ﾠ', 'ᅟᅠ', '‍', '\u0007']) assert.equal(soloName(bad), 'Player', JSON.stringify(bad));
+  assert.match(soloName('​Minh'), /Minh/);
+  const e = 'é'; // e + combining acute = one visible letter
+  assert.equal(soloName(e.repeat(12) + 'xx'), e.repeat(12), 'twelve letters, no accent cut off');
+  const fam = '👨‍👩‍👧'; assert.equal(soloName(fam.repeat(13)), fam.repeat(12), 'an emoji family is never split');
+  assert.equal(soloName('A' + e.repeat(20)).startsWith('Aé'), true);
+});

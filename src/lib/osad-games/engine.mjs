@@ -250,10 +250,29 @@ export function soloAward(scores, round, result, times = 1) {
 }
 
 // The kid's name on the Live screen: typed text, trimmed, at most 12 letters; empty gives "Player".
+// A name of only invisible characters counts as empty; the cut is at 12 visible characters (graphemes), so an accent or an emoji is never split.
+const INVISIBLE = /[\p{White_Space}\p{Cc}\p{Cf}\p{Zl}\p{Zp}ᅟᅠㅤﾠ]/gu;
 export function soloName(raw) {
-  const s = Array.from(String(raw ?? '').trim()).slice(0, 12).join('').trim();
-  return s || 'Player';
+  const t = String(raw ?? '').trim();
+  if (!t.replace(INVISIBLE, '')) return 'Player';
+  const parts = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map(x => x.segment) : Array.from(t);
+  const s = parts.slice(0, 12).join('').trim();
+  return s.replace(INVISIBLE, '') ? s : 'Player';
 }
+
+// The surprise card for one kid: the other side is the Monster, so no line speaks of a team. Teams keep SURPRISE_INFO.
+export const SOLO_SURPRISE_INFO = {
+  double: { icon: '×2', en: 'Double!', vi: 'Nhân đôi điểm của con', needsTarget: false },
+  steal5: { icon: '⇠5', en: 'Steal 5!', vi: 'Lấy 5 điểm của quái vật', needsTarget: true },
+  give5: { icon: '5⇢', en: 'Give 5!', vi: 'Tặng quái vật 5 điểm', needsTarget: true },
+  swap: { icon: '⇄', en: 'Swap!', vi: 'Đổi điểm với quái vật', needsTarget: true },
+};
+
+// Round 4 set buttons: in solo, tapping the set that is already open does nothing (returns -1); teams switch exactly as before.
+export const soloSetTap = (solo, current, v) => (solo && v === current ? -1 : v);
+
+// Which side gets the bump after a surprise in solo: the side that gained (0 = kid, 1 = Monster).
+export const soloBumpSide = (before, after) => ((after[1] - before[1]) > (after[0] - before[0]) ? 1 : 0);
 
 // Wrong words nobody found in the sentences the voice read to their end (sentence indexes below `readDone`).
 export function soloMissedIdx(model, readDone) {

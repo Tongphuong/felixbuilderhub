@@ -321,3 +321,16 @@ test('monster.mjs: markup only, no DOM, no storage, no network; the state is sav
   assert.match(s, /\.\.\.\(solo \? \{ solo: true, den: CALM\(\) \} : \{\}\)/, 'the saved game carries solo and the mood');
   assert.doesNotMatch(s, /fetch\([^)]*solo/, 'nothing is sent anywhere for a solo game');
 });
+
+test('solo fixes: solo surprise card, same-set tap, scoped press rule, names fitted not cut', () => {
+  const s = src('src/scripts/osad-live.ts'), css = src('src/styles/osad-live.css');
+  assert.match(s.match(/function r3OverlaySolo[\s\S]*?\n\}\n/)[0], /SOLO_SURPRISE_INFO/, 'the solo card uses the solo lines');
+  assert.doesNotMatch(s.match(/function r3OverlaySolo[\s\S]*?\n\}\n/)[0], /[^_]SURPRISE_INFO as any\)\[tile/, 'and not the team lines');
+  assert.match(s, /case 'r4-set': \{ const v = soloSetTap\(G\.solo, G\.r4\.set,/, 'a tap on the open set is ignored in solo');
+  assert.match(s, /T\.bump = G\.solo \? soloBumpSide\(before, after\) : G\.turn/, 'the bump goes to the side that gained');
+  assert.doesNotMatch(css, /(^|\n)\.a:(active|disabled)/, 'the press rules are not global: team answers stay as they were');
+  assert.match(css, /\.main \.a:active:not\(:disabled\)/); assert.match(css, /\.main \.a:disabled/);
+  assert.match(s, /querySelectorAll<HTMLElement>\('\.duel \.step \.nm'\)\.forEach\(el => fitToWidth/, 'end-screen names are fitted to the step');
+  assert.match(s, /fitKidInput\(\)/, 'the setup name field is fitted');
+  assert.match(css, /\.duel \.step \.nm[^{]*\{[^}]*white-space:nowrap/);
+});
