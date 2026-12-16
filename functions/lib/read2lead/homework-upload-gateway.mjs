@@ -47,8 +47,10 @@ async function peek(response) {
  * @param bucket      env.R2L_MEDIA (put/delete)
  * @param callAccount async (phase, jsonBody) => Response | null. null = receipt check failed. May throw.
  * @param unavailable () => Response, the gateway's own 503
+ * @param onSaved     optional ({code, id, replaced}) => void, called once after a real save (a throw or rejection
+ *                    is swallowed, nothing waits for it). `final` is returned untouched either way.
  */
-export async function streamHomeworkVideo({ request, url, bucket, callAccount, unavailable }) {
+export async function streamHomeworkVideo({ request, url, bucket, callAccount, unavailable, onSaved }) {
   const drop = () => { try { request.body?.cancel().catch(() => {}); } catch { /* nothing to cancel */ } };
   const refusal = (status, error, message) => { drop(); return refuse(status, error, message); };
 
@@ -103,6 +105,9 @@ export async function streamHomeworkVideo({ request, url, bucket, callAccount, u
   const notCommitted = (status >= 200 && status < 300 && data?.already_submitted === true) ||
     (status >= 400 && status < 500) || (status === 502 && data?.error === 'storage_error');
   if (notCommitted) await discard();
+  if (typeof onSaved === 'function' && (status === 200 || status === 201) && data?.ok === true && data.already_submitted !== true) {
+    try { Promise.resolve(onSaved({ code, id: upload.id, replaced: data.replaced === true })).catch(() => {}); } catch { /* the teacher's alert never costs the kid an answer */ }
+  }
   return final;
 }
 
