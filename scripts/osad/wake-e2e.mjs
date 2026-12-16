@@ -696,7 +696,11 @@ async function late(vb, base) {
   await click(k, '[data-act=again]'); s3 = await toResult(k, { t: 30000 });
   assert.equal(s3.result, 'low', 'take 2 shows its own (low) answer');
   await sleep(3500);
-  const s4 = await st(k.page); assert.equal(s4.result, 'low'); assert.equal(s4.screen, 'result'); assert.equal(s4.lows, 1);
+  const s4 = await st(k.page); assert.equal(s4.result, 'low'); assert.equal(s4.screen, 'result');
+  // 4.2b: take 1 timed out = "not scored" = the step is earned (off), so take 2's low is only a hint: no count, no dots, no Đi tiếp
+  assert.equal(s4.lows, 0); assert.equal(s4.goOnVisible, false);
+  assert.equal(await k.page.locator('.wk-tr').count(), 0, 'no try dots'); assert.equal(await k.page.locator('[data-act=goon]').count(), 0, 'no Đi tiếp');
+  assert.deepEqual((await btns(k)).filter(x => ['again', 'next', 'goon'].includes(x.act)).map(x => x.label), ['Nói lại', 'Tiếp →']);
   ok('a first answer that arrives after the 8 s limit and after "Nói lại" never replaces take 2');
   await clean(k, 'late retry'); await k.context.close();
 }
