@@ -331,6 +331,12 @@ footer{text-align:center;font-size:14px;padding:12px 16px 32px;max-width:1200px;
 [data-season="christmas"] .head h1{font-size:32px;margin:0}
 @media(min-width:768px){[data-season="christmas"] .head h1{font-size:40px}}
 [data-season="christmas"] .wrap{padding-bottom:40px}
+/* R2L-XMAS-STORY-TITLE: on the story page the location line + title (dark navy) must sit wholly on the pale snow, never on the night sky or across its edge.
+   Phones: the snow curve is at most 158px down, so start the heading a little lower. Tablet/desktop: the sky is a flat block, so when a story is open
+   the sky is cut to just hold "Trang nhà" + the heading, and the story heading starts under it. */
+[data-season="christmas"] #reader{margin-top:10px}
+@media(min-width:768px){[data-season="christmas"] body:has(#reader:not([hidden])) .night{height:148px}}
+@media(min-width:1100px){[data-season="christmas"] body:has(#reader:not([hidden])) .night{height:100px}}
 /* R2L-SELF-READ: "Chơi với truyện này" card (rows in the look of the approved homework path, hp-kid-path-390) + the list tag. */
 .play{display:flex;flex-direction:column;gap:10px}
 .play[hidden]{display:none}
