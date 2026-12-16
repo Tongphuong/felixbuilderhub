@@ -29,10 +29,13 @@ if (root) {
   };
   const setLabel = (text: string) => { el('home-open-label').textContent = text; };
   // The one yellow control per state: the story button, or "Mở thư viện" when there is no story.
-  const setHomeState = (name: 'first-visit' | 'mid-story' | 'no-story' | 'rest' | 'wait' | 'hw-todo' | 'hw-done') => {
+  const setHomeState = (name: 'first-visit' | 'mid-story' | 'no-story' | 'public' | 'rest' | 'wait' | 'hw-todo' | 'hw-done') => {
     const home = el('home-ready');
     home.setAttribute('data-home-state', name);
-    const empty = name === 'no-story';
+    // 'public' = a child outside the class (gifts closed) with no homework and no lesson started: the library is the one button,
+    // the companion stays awake and the rankings stay, but the old lesson map and the duplicate library link go.
+    const pub = name === 'public';
+    const empty = name === 'no-story' || pub;
     const hw = name === 'hw-todo' || name === 'hw-done';
     // Homework states replace the story card and the map; the library is a second button (or the primary when there is no homework).
     el('home-hw').hidden = !hw;
@@ -50,13 +53,13 @@ if (root) {
     el('home-nostory-tile').hidden = !empty;
     el('home-cover').hidden = empty;
     el('home-map').hidden = empty || hw || name === 'rest';
-    el('home-rankings').closest('aside')!.hidden = empty;
-    if (empty) el('home-rank-progress').hidden = true;
-    el('home-personal-progress').hidden = empty;
-    el('home-zz').hidden = !empty;
-    el('home-pet').classList.toggle('r2l-m-bob', !empty);
+    el('home-rankings').closest('aside')!.hidden = empty && !pub;
+    if (empty && !pub) el('home-rank-progress').hidden = true;
+    el('home-personal-progress').hidden = empty && !pub;
+    el('home-zz').hidden = !empty || pub;
+    el('home-pet').classList.toggle('r2l-m-bob', !empty || pub);
     const kid = (el('home-name').textContent || 'con').trim();
-    const bubble = name === 'hw-todo' ? 'Có bài tập mới!' : name === 'hw-done' ? 'Giỏi lắm, ' + kid + '!' : name === 'first-visit' ? 'Hôm nay có truyện mới!' : name === 'mid-story' ? 'Mình đọc tiếp nhé!' : '';
+    const bubble = name === 'hw-todo' ? 'Có bài tập mới!' : name === 'hw-done' ? 'Giỏi lắm, ' + kid + '!' : name === 'first-visit' ? 'Hôm nay có truyện mới!' : name === 'mid-story' ? 'Mình đọc tiếp nhé!' : pub ? 'Mình nghe truyện nhé!' : '';
     for (const id of ['home-bubble', 'home-bubble-phone']) { el(id).textContent = bubble; el(id).hidden = !bubble; }
   };
   // step: 0 = reading, 1 = Minny questions, 2 = picture retell, 3 = all done.
@@ -259,9 +262,12 @@ if (root) {
       // Homework (this week's class video) is the main card; with none, the library is. An old unfinished book is retired:
       // home never says "Đọc tiếp" for it.
       const hwState = hasWork ? 'hw-todo' : null;
-      const noWork = !hwState && retired;
-      setHomeState(hwState || (noWork ? 'no-story' : homeState));
+      const giftsClosed = data.gifts_open === false || state.gifts_open === false || progress.gifts_open === false;
+      const publicHome = giftsClosed && !hwState && !started;
+      const noWork = !hwState && !publicHome && retired;
+      setHomeState(hwState || (publicHome ? 'public' : noWork ? 'no-story' : homeState));
       setLabel(started ? 'Đọc tiếp' : 'Mở truyện'); button.disabled = waiting;
+      el('home-cal-lead').textContent = giftsClosed ? 'Nghe hết' : 'Nộp bài tập hoặc nghe hết';
       const lib = xmas ? await loadXmas() : null;
       if (id !== loadId) return;
       if (homeworkWeek?.latest_mark) await loadV2();
@@ -281,7 +287,11 @@ if (root) {
       el('home-instruction').hidden = hasTitle && !started && !pack?.review_only;
       const level = String(pack?.level || progress.current_level || '');
       el('home-level-tag').textContent = level; el('home-level-tag').hidden = !level || !hasTitle || started;
-      if (noWork) {
+      if (publicHome) {
+        el('home-heading').textContent = 'Hôm nay mình nghe truyện nhé!'; el('home-heading').removeAttribute('lang');
+        el('home-instruction').textContent = 'Nghe truyện, chơi 3 trò chơi và nhận kim cương.'; el('home-instruction').hidden = false;
+        el('home-level-tag').hidden = true;
+      } else if (noWork) {
         el('home-heading').textContent = 'Hôm nay chưa có bài tập'; el('home-heading').removeAttribute('lang');
         el('home-instruction').textContent = 'Con nghe một truyện One Story a Day nhé. Nghe hết 1 truyện: +10 kim cương.'; el('home-instruction').hidden = false;
         el('home-level-tag').hidden = true;

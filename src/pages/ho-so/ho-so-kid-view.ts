@@ -511,7 +511,7 @@ function renderSeason(host: HTMLElement, state: Record<string, unknown>) {
   host.innerHTML = `<div class="fx-card ho-so-season"><div class="ho-so-season__icon" aria-hidden="true">${escapeHtml(season.emoji)}</div><div class="ho-so-season__copy"><p class="fx-eyebrow ho-so-accent-eyebrow">${escapeHtml(season.name_vi)}</p><h3>${escapeHtml(season.ladder.label_vi)} · ${Number(season.rp) || 0} RP</h3><p>Còn ${days} ngày — mỗi bài hoàn thành giúp con tiến gần bậc tiếp theo.</p></div><a class="fx-btn fx-btn--secondary" href="/read2lead/leaderboard">Xem bảng xếp hạng →</a></div>`;
 }
 
-function renderDailyExtras(state: Record<string, unknown>, pack: Record<string, unknown> | null | undefined, data: ProgressPayload, name: string, shopHref: string) {
+function renderDailyExtras(state: Record<string, unknown>, pack: Record<string, unknown> | null | undefined, data: ProgressPayload, name: string, shopHref: string, giftsClosed = false) {
   const quests = ((state.daily_quests_view as { quests?: W2QuestRow[] } | undefined)?.quests || []);
   const questHtml = quests.map((quest) => {
     const percent = quest.target > 0 ? Math.min(100, Math.round((quest.progress / quest.target) * 100)) : 0;
@@ -524,7 +524,7 @@ function renderDailyExtras(state: Record<string, unknown>, pack: Record<string, 
   const v3 = isV3Enabled();
   const avatarStage = String(state.avatar_stage || 'basic');
   const builder = ''; // Dedicated free editor keeps this profile focused on saved progress.
-  return `<section class="fx-card ho-so-extra-card"><div class="ho-so-card-head"><h3>Nhiệm vụ hôm nay</h3>${chestHtml}</div>${questHtml ? `<div class="ho-so-quest-grid">${questHtml}</div>` : '<p class="ho-so-empty">Hoàn thành một bài để mở nhiệm vụ hôm nay.</p>'}${pack && !status.completed ? `<p class="ho-so-chart-note">${escapeHtml(pack.story_title || 'Bài đang mở')} · ${escapeHtml(status.label)}</p>` : ''}</section>${builder}<nav class="ho-so-extra-actions" aria-label="Tiện ích"><a class="fx-btn fx-btn--ghost" href="${shopHref}">Bạn đồng hành</a><a class="fx-btn fx-btn--ghost" href="/read2lead/games?code=${encodeURIComponent(currentAccessCode)}&v3=1">🎮 Mini game</a><a class="fx-btn fx-btn--ghost" href="/read2lead/leaderboard">🏆 Bảng hạng</a><a class="fx-btn fx-btn--ghost" href="/read2lead/gifts?code=${encodeURIComponent(currentAccessCode)}">🎁 Shop đổi quà</a></nav>`;
+  return `<section class="fx-card ho-so-extra-card"><div class="ho-so-card-head"><h3>Nhiệm vụ hôm nay</h3>${chestHtml}</div>${questHtml ? `<div class="ho-so-quest-grid">${questHtml}</div>` : '<p class="ho-so-empty">Hoàn thành một bài để mở nhiệm vụ hôm nay.</p>'}${pack && !status.completed ? `<p class="ho-so-chart-note">${escapeHtml(pack.story_title || 'Bài đang mở')} · ${escapeHtml(status.label)}</p>` : ''}</section>${builder}<nav class="ho-so-extra-actions" aria-label="Tiện ích"><a class="fx-btn fx-btn--ghost" href="${shopHref}">Bạn đồng hành</a><a class="fx-btn fx-btn--ghost" href="/read2lead/games?code=${encodeURIComponent(currentAccessCode)}&v3=1">🎮 Mini game</a><a class="fx-btn fx-btn--ghost" href="/read2lead/leaderboard">🏆 Bảng hạng</a>${giftsClosed ? '' : `<a class="fx-btn fx-btn--ghost" href="/read2lead/gifts?code=${encodeURIComponent(currentAccessCode)}">🎁 Shop đổi quà</a>`}</nav>`;
 }
 
 // §4 GiftGoalCard — "Con đang tiết kiệm cho…". `state.gift_goal` is only a
@@ -603,13 +603,13 @@ export function renderKidView(_container: Element, data: ProgressPayload, access
   // separate "🪙 Xu" stat card is removed — the one-currency story means 💎
   // now spends on BOTH monster decorations and real gifts, folded into a
   // single "Kim cương" card instead of two.
-  statsHost.innerHTML = `<article class="fx-card ho-so-stat"><span class="fx-eyebrow">⭐ XP tổng</span><strong>${Number(state.total_xp || 0).toLocaleString('vi-VN')}</strong><small>${Number(state.xp_in_level || 0)} / ${Number(state.xp_to_next_level || 0)} XP cấp hiện tại</small></article><article class="fx-card ho-so-stat"><span class="fx-eyebrow">💎 Kim cương</span><strong>${Number(state.diamonds || 0)}</strong><small>Dùng để trang trí quái vật & vào shop đổi quà</small></article><article class="fx-card ho-so-stat"><span class="fx-eyebrow">Chuỗi ngày</span><strong>🔥 ${Number(state.streak_days || 0)}</strong><small>Học thêm một bài để giữ nhịp</small></article>`;
+  const giftsClosed = (data as any).gifts_open === false || state.gifts_open === false || progress.gifts_open === false;
+  statsHost.innerHTML = `<article class="fx-card ho-so-stat"><span class="fx-eyebrow">⭐ XP tổng</span><strong>${Number(state.total_xp || 0).toLocaleString('vi-VN')}</strong><small>${Number(state.xp_in_level || 0)} / ${Number(state.xp_to_next_level || 0)} XP cấp hiện tại</small></article><article class="fx-card ho-so-stat"><span class="fx-eyebrow">💎 Kim cương</span><strong>${Number(state.diamonds || 0)}</strong><small>Dùng để trang trí quái vật${giftsClosed ? '' : ' & vào shop đổi quà'}</small></article><article class="fx-card ho-so-stat"><span class="fx-eyebrow">Chuỗi ngày</span><strong>🔥 ${Number(state.streak_days || 0)}</strong><small>Học thêm một bài để giữ nhịp</small></article>`;
   renderRankBoard(rankHost, state);
   renderBadges(badgesHost, state);
   renderSeason(seasonHost, state);
-  extrasHost.innerHTML = renderDailyExtras(state, pack, data, name, shopHref);
+  extrasHost.innerHTML = renderDailyExtras(state, pack, data, name, shopHref, giftsClosed);
   // Real gifts are for the class only: a public child never sees the gift goal or its shop link. Missing gifts_open means open.
-  const giftsClosed = (data as any).gifts_open === false || state.gifts_open === false || progress.gifts_open === false;
   if (!giftsClosed) void loadGiftGoalCard(accessCode, extrasHost, state);
 
   const ctaHtml = cta.action === 'lesson' && cta.href ? `<a class="fx-btn fx-btn--primary fx-btn--lg fx-btn--block" href="${escapeHtml(cta.href)}">${escapeHtml(cta.label)}</a>` : `<button id="ho-so-hero-cta" class="fx-btn fx-btn--primary fx-btn--lg fx-btn--block" type="button" ${cta.action === 'wait' ? 'disabled' : ''}>${escapeHtml(cta.label)}</button>`;

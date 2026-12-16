@@ -8,6 +8,8 @@ let catalogue,selected,pdf,loading,renderTask,generation=0,page=0,renderGenerati
 const label=b=>`Bộ ${b.collection} · Quyển ${b.month}`;
 /* ---- R2L-XMAS-OSAD: "Con nghe xong rồi!" (library finish). Enabled when the audio has played to the end (`ended`), or 60 s after the audio could not load (or the story has no audio), so a child is never stuck. Pays 10 diamonds once per story (server rule); the daily cap message and an already-completed story both read as success. ---- */
 const FINISH_FALLBACK_MS=60000;let finishTimer=0,finishOpen=false,finishBusy=false,finishDone=false;
+// Seconds really played since the last payment (small timeupdate steps only, so a drag of the slider adds nothing).
+const REPLAY_SHARE=0.7;let playedSincePay=0,lastTime=0;
 const finishBtn=$('finish-btn'),finishLabel=$('finish-label'),finishResult=$('finish-result'),listenStatus=$('listen-status');
 /* updateUrl() clears the query once a story opens, so the ?code= the page was opened with is kept here (it is carried on to the games). */
 let bootCode='';try{bootCode=new URLSearchParams(location.search).get('code')||'';}catch{/* optional */}
@@ -46,10 +48,13 @@ function renderPlay(){
 function fmtTime(sec){const s=Math.max(0,Math.round(Number(sec)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function setFinish(enabled,text){finishBtn.disabled=!enabled;finishLabel.textContent=text;}
 function say(text,kind){finishResult.textContent=text;finishResult.hidden=!text;if(kind)finishResult.dataset.kind=kind;else delete finishResult.dataset.kind;}
-function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
+function resetFinish(){$('next-story').classList.remove('is-primary');clearTimeout(finishTimer);finishTimer=0;finishOpen=false;finishBusy=false;finishDone=false;playedSincePay=0;lastTime=0;listenStatus.hidden=true;listenStatus.textContent='';say('');setFinish(false,'Nghe hết truyện để nhận thưởng');}
 function openFinish(){if(finishOpen||!selected)return;finishOpen=true;clearTimeout(finishTimer);finishTimer=0;setFinish(!finishDone,finishDone?'Đã nhận thưởng':'Con nghe xong rồi!');}
 function armFallback(){clearTimeout(finishTimer);const id=selected&&selected.id;finishTimer=setTimeout(()=>{if(selected&&selected.id===id)openFinish();},FINISH_FALLBACK_MS);}
-audio.addEventListener('ended',()=>{listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;if(selfOk&&finishDone&&!finishBusy){finishDone=false;finishOpen=false;say('');}openFinish();});
+audio.addEventListener('ended',()=>{listenStatus.textContent=Number.isFinite(audio.duration)&&audio.duration>0?'Đã nghe hết · '+fmtTime(audio.duration):'Đã nghe hết';listenStatus.hidden=false;const realPlay=!Number.isFinite(audio.duration)||!(audio.duration>0)||playedSincePay>=audio.duration*REPLAY_SHARE;
+ if(selfOk&&finishDone&&!finishBusy&&realPlay){finishDone=false;playedSincePay=0;finishOpen=false;say('');}openFinish();});
+audio.addEventListener('timeupdate',()=>{const t=audio.currentTime||0,d=t-lastTime;if(d>0&&d<2)playedSincePay+=d;lastTime=t;});
+for(const name of ['seeked','play','loadedmetadata'])audio.addEventListener(name,()=>{lastTime=audio.currentTime||0;});
 audio.addEventListener('error',()=>{if(audio.getAttribute('src'))armFallback();});
 finishBtn.onclick=async()=>{
  if(finishBtn.disabled||finishBusy||!selected)return;const code=accessCode();
@@ -59,7 +64,7 @@ finishBtn.onclick=async()=>{
   const response=await fetch('/api/read2lead-library-complete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,story_id:selected.id})});
   let body=null;try{body=await response.json();}catch{body=null;}
   if(!response.ok||!body||body.ok===false){const vi=/[àáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(body&&body.message||'')?body.message:'Chưa gửi được. Con bấm thử lại nhé, truyện của con vẫn ở đây.';say(vi);finishBusy=false;setFinish(true,'Con nghe xong rồi!');return;}
-  finishDone=true;finishBusy=false;$('next-story').classList.add('is-primary');
+  finishDone=true;finishBusy=false;playedSincePay=0;$('next-story').classList.add('is-primary');
   const parts=[];
   const paid=Number(body.diamonds_awarded)>0?Math.trunc(Number(body.diamonds_awarded)):0;
   if(body.daily_limit_reached)parts.push(selfOk?'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!':(body.message||'Hôm nay con đã nhận đủ kim cương nghe truyện. Mai nghe tiếp nhé!'));
@@ -201,7 +206,8 @@ async function openStory(id){
  const siblings=catalogue.stories.filter(s=>s.bookId===book.id),position=siblings.findIndex(s=>s.id===id);
  for(const [button,offset] of [['previous-story',-1],['next-story',1]]){const target=siblings[position+offset];$(button).disabled=!target;$(button).onclick=()=>{if(target)openStory(target.id);};}
  status.textContent=story.pages.length?'Đang mở câu chuyện…':'';if(!story.pages.length)return;
- try{loading=getDocument({url:book.pdf,disableAutoFetch:true,disableStream:true,rangeChunkSize:524288,isEvalSupported:false,useWasm:false,standardFontDataUrl:'/read2lead/library-assets/pdfjs/standard_fonts/',cMapUrl:'/read2lead/library-assets/pdfjs/cmaps/',cMapPacked:true});const doc=await loading.promise;if(token!==generation)return;pdf=doc;status.textContent='';await renderPage();}
+ // Small pieces on purpose: the scans are 23-48 MB and pdf.js reads a small record beside every page before showing the first one; at 10 Mbit/s, 512 KB pieces took 30 s and 32 MB, 32 KB took 7 s and 3 MB.
+ try{loading=getDocument({url:book.pdf,disableAutoFetch:true,disableStream:true,rangeChunkSize:32768,isEvalSupported:false,useWasm:false,standardFontDataUrl:'/read2lead/library-assets/pdfjs/standard_fonts/',cMapUrl:'/read2lead/library-assets/pdfjs/cmaps/',cMapPacked:true});const doc=await loading.promise;if(token!==generation)return;pdf=doc;status.textContent='';await renderPage();}
  catch{if(token===generation)status.textContent='Chưa mở được câu chuyện. Con bấm “Mở lại câu chuyện” để thử lại nhé.';}
 }
 $('search').oninput=()=>{if(!searching&&$('search').value.trim()){searching=true;activeBook='all';activeCollection='all';listBooks();}listStories();};

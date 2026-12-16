@@ -90,7 +90,7 @@ async function stubApi(context, sv) {
     const u = new URL(route.request().url()), p = u.pathname, q = u.searchParams, method = route.request().method();
     if (p === '/api/read2lead-library') return json(route, catalogue);
     if (p.startsWith('/api/read2lead-library-media/')) return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: A100 });
-    if (p === '/api/read2lead-progress') return json(route, { ok: true, progress: { student_name: 'Minh', current_pack: null }, read2lead_state: { diamonds: sv.diamonds, streak_days: 2 }, ...(sv.giftsOpen === false ? { gifts_open: false } : {}) });
+    if (p === '/api/read2lead-progress') return json(route, { ok: true, progress: { student_name: sv.name || 'Minh', current_pack: null }, read2lead_state: { diamonds: sv.diamonds, streak_days: 2 }, ...(sv.giftsOpen === false ? { gifts_open: false } : {}) });
     if (p === '/api/read2lead-self-stories') {
       if (sv.selfStories === '404') return json(route, { ok: false, error: 'not_found' }, 404);
       if (sv.selfStories === '500') return route.fulfill({ status: 500, contentType: 'text/html', body: '<html>oops</html>' });
@@ -391,6 +391,36 @@ try {
     await h.page.goto(`${base}/admin/osad-board?class=c1`); await h.page.waitForSelector('button.kid', { timeout: 15000 });
     const lines = await h.page.$$eval('td.nm .selfread', e => e.map(x => x.textContent)); assert.deepEqual(lines, ['Tự đọc: 4 truyện', 'Tự đọc: 0 truyện', 'Tự đọc: 0 truyện']);
     await shot(h.page, 'sr-board-390'); ok('class board: "Tự đọc: n truyện" on each kid row (a missing count reads 0)'); await h.context.close();
+  }
+  // ---- 7b. the home of a child outside the class (gifts closed): the library is the one yellow button ----
+  {
+    let lessonAsks = 0;
+    for (const w of [360, 390, 414, 1280]) {
+      const h = await newPage(browser, base, makeSv({ giftsOpen: false, name: 'Ngọc Anh' }), { size: { width: w, height: w >= 1024 ? 900 : 844 }, season: '2026-12-16T05:00:00Z' });
+      await h.page.route('**/api/**lesson-assign**', r => { lessonAsks++; return r.abort(); });
+      await h.page.goto(`${base}/read2lead`); await h.page.waitForSelector('#home-ready:not([hidden])', { timeout: 15000 }); await sleep(300);
+      const v = await h.page.evaluate(() => { const vis = id => { const e = document.getElementById(id); return !!e && !e.hidden && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none'; };
+        const bubbles = ['home-bubble', 'home-bubble-phone'].map(id => document.getElementById(id)).filter(e => e && !e.hidden && getComputedStyle(e).display !== 'none');
+        const name = document.getElementById('home-name').getBoundingClientRect(), b = bubbles[0] && bubbles[0].getBoundingClientRect();
+        return { state: document.getElementById('home-ready').dataset.homeState, library: vis('home-library'), open: vis('home-open'), map: vis('home-map'), libA: vis('home-lib'), libB: vis('home-lib-b'), rank: vis('home-rank-progress') || vis('home-rankings'), zz: vis('home-zz'),
+          head: document.getElementById('home-heading').textContent, sub: document.getElementById('home-instruction').textContent, label: document.getElementById('home-library').textContent.trim(), bubble: bubbles.map(e => e.textContent), cal: document.getElementById('home-cal-lead').textContent,
+          overlap: !!b && !(b.left >= name.right - 1 || b.right <= name.left + 1 || b.top >= name.bottom - 1 || b.bottom <= name.top + 1), sun: document.querySelectorAll('.rh .r2l-btn-sun:not([hidden])').length };
+      });
+      assert.equal(v.state, 'public'); assert.ok(v.library && !v.open && !v.map && !v.libA && !v.libB, 'one library button, no old map, no duplicate link');
+      assert.equal(v.head, 'Hôm nay mình nghe truyện nhé!'); assert.equal(v.sub, 'Nghe truyện, chơi 3 trò chơi và nhận kim cương.'); assert.ok(v.label.startsWith('Mở thư viện'));
+      assert.ok(!v.zz, 'companion awake'); assert.ok(v.bubble.includes('Mình nghe truyện nhé!'), 'bubble ' + v.bubble);
+      assert.equal(v.cal, 'Nghe hết'); if (w < 720) assert.ok(!v.overlap, 'the bubble must not cover the name at ' + w);
+      await layoutOk(h.page, 'public home ' + w);
+      if (w !== 414) await shot(h.page, w === 1280 ? 'sr-home-public-1280' : 'sr-home-public-' + w);
+      if (w === 390) await shot(h.page, 'sr-home-name-390');
+      noErrors(h, 'public home ' + w); await h.context.close();
+    }
+    assert.equal(lessonAsks, 0, 'a public child never asks for the old lesson');
+    const c = await newPage(browser, base, makeSv({ name: 'Ngọc Anh', giftsOpen: true }), { size: { width: 390, height: 844 } });
+    await c.page.goto(`${base}/read2lead`); await c.page.waitForSelector('#home-ready:not([hidden])', { timeout: 15000 });
+    const cv = await c.page.evaluate(() => ({ state: document.getElementById('home-ready').dataset.homeState, open: !document.getElementById('home-open').hidden, map: !document.getElementById('home-map').hidden, lead: document.getElementById('home-cal-lead').textContent }));
+    assert.deepEqual({ state: cv.state, open: cv.open, map: cv.map }, { state: 'first-visit', open: true, map: true }, 'a class child keeps today\'s home'); await c.context.close();
+    ok('child home: public child gets the library button, class child keeps today\'s home, bubble clears "Ngọc Anh" at 360/390/414/1280');
   }
   // ---- 8. every width: no sideways scroll, tap targets >= 44 px ----
   for (const w of [360, 390, 768, 1280]) {

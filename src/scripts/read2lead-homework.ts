@@ -332,7 +332,7 @@ async function load() {
     if (taskId) { view = 'path'; renderPath(); show('path'); return; }
     view = 'list'; renderList(); show('list'); void loadLog();
   } catch (error: any) {
-    unavailable(error?.title || (selfStory ? 'Chưa mở được trò chơi' : 'Chưa mở được bài tập'),error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false, error?.back);
+    unavailable(error?.title || (selfStory ? 'Chưa mở được trò chơi' : 'Chưa mở được bài tập'), error?.vi || (error instanceof TypeError ? 'Chưa kết nối được. Con kiểm tra mạng rồi thử lại nhé.' : 'Con thử lại nhé.'), error?.retry !== false, error?.back);
   }
 }
 

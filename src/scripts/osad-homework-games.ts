@@ -93,7 +93,7 @@ function setup() {
   $('hp-board').addEventListener('click', onBoardClick);
   $('hp-ctl').addEventListener('click', onCtlClick);
   document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#hp-picker,.hp-fw')) closePicker(); });
-  $('hp-wagain').addEventListener('click', () => { $('hp-win').hidden = true; if (X.restart) X.restart(); });
+  $('hp-wagain').addEventListener('click', () => { $('hp-win').hidden = true; winSeq++; if (X.restart) X.restart(); });
   $('hp-wretry').addEventListener('click', () => { if (X.resend) void X.resend(); });
 }
 
@@ -208,7 +208,10 @@ export function finish(stars: number, hearts: number | null = G && typeof G.hear
   showWin(G.stars, hearts, body);
   audio.tada();
 }
+// One number per pop-up: a late reply from an older send must never write into a newer win.
+let winSeq = 0;
 export function showWin(stars: number, hearts: number | null, body: any) {
+  const mine = ++winSeq;
   const info: any = (S.GAME_INFO as any)[X.game];
   $('hp-wpic').setAttribute('src', L.picUrl);
   $('hp-wtitle').textContent = S.endTitle(stars);
@@ -232,6 +235,8 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   const failLayout = (fail: boolean) => {
     if (!X.selfRead) return;
     const retry = $('hp-wretry'), btns = document.querySelector('.hp-win__btns') as HTMLElement;
+    // "Chơi lại" would throw away the stars the message says are safe, so it waits until the result is saved.
+    $('hp-wagain').hidden = fail;
     if (fail) { btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); }
     else { $('hp-wback').after(retry); retry.className = 'hp-btn hp-btn--dash'; retry.style.marginTop = '12px'; retry.style.marginBottom = ''; $('hp-wnext').classList.add('hp-btn--sun'); }
   };
@@ -241,6 +246,7 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   const send = async () => {
     $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
     const resp = await X.postPlay(body);
+    if (mine !== winSeq) return;
     const v = S.winView({ game: X.game, stars, hearts, resp, weekOpen: X.story.open !== false });
     if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; failLayout(true); return; }
     failLayout(false);

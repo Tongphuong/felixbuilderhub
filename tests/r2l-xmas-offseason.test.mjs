@@ -74,7 +74,7 @@ test('one sun control in the library: "Bài tiếp theo" is white until the rewa
   assert.match(libCss, /#next-story:not\(\.is-primary\)\{background:#fff;/);
   assert.match(libCss, /#next-story\.is-primary\{background:#FFC83D\}/);
   const js = read('src/scripts/read2lead-book-library.mjs');
-  assert.match(js, /finishDone=true;finishBusy=false;\$\('next-story'\)\.classList\.add\('is-primary'\)/);
+  assert.match(js, /finishDone=true;finishBusy=false;playedSincePay=0;\$\('next-story'\)\.classList\.add\('is-primary'\)/);
   assert.match(js, /function resetFinish\(\)\{\$\('next-story'\)\.classList\.remove\('is-primary'\)/);
 });
 

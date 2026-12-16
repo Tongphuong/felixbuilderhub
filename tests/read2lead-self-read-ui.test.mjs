@@ -39,7 +39,7 @@ test('library: no new inline script and no import from src (standalone asset)', 
 });
 
 test('library: the finish button re-opens after a replay only when the new server answered; the old path is untouched', () => {
-  assert.match(lib, /if\(selfOk&&finishDone&&!finishBusy\)\{finishDone=false;finishOpen=false;/);
+  assert.match(lib, /if\(selfOk&&finishDone&&!finishBusy&&realPlay\)\{finishDone=false;playedSincePay=0;finishOpen=false;/);
   assert.match(lib, /else if\(body\.already_completed&&!paid\)parts\.push\('Con đã nhận thưởng truyện này rồi\. Giỏi lắm!'\)/);
 });
 
@@ -117,4 +117,70 @@ test('round 2: page meta, gifts spacing and the 403 wording', () => {
     const src = read(`functions/api/${f}.js`);
     assert.ok(src.includes('Shop đổi quà chỉ dành cho học sinh lớp thầy Felix nhé.'), f); assert.doesNotMatch(src, /Quà thật chỉ/, f);
   }
+});
+
+const childHome = read('src/scripts/read2lead-child-home.ts');
+const homeCss = read('src/styles/read2lead-home-island.css');
+const libCss = read('src/styles/read2lead-book-library.css');
+
+test('round 3: a public child (gifts closed, no homework, no lesson started) gets the library home, never the old lesson', () => {
+  assert.match(childHome, /const giftsClosed = data\.gifts_open === false \|\| state\.gifts_open === false \|\| progress\.gifts_open === false;/);
+  assert.match(childHome, /const publicHome = giftsClosed && !hwState && !started;/, 'a started lesson keeps "Đọc tiếp"');
+  assert.match(childHome, /setHomeState\(hwState \|\| \(publicHome \? 'public'/);
+  assert.match(childHome, /const pub = name === 'public';\s*\n\s*const empty = name === 'no-story' \|\| pub;/, 'library is the one button, map and duplicate links go');
+  assert.match(childHome, /el\('home-zz'\)\.hidden = !empty \|\| pub;/, 'the companion stays awake');
+  assert.match(childHome, /'Mình nghe truyện nhé!'/);
+  assert.match(childHome, /'Hôm nay mình nghe truyện nhé!'/);
+  assert.match(childHome, /'Nghe truyện, chơi 3 trò chơi và nhận kim cương\.'/);
+  assert.match(childHome, /giftsClosed \? 'Nghe hết' : 'Nộp bài tập hoặc nghe hết'/);
+  assert.match(home, /<span id="home-cal-lead">Nộp bài tập hoặc nghe hết<\/span> 1 truyện để mở 1 cửa/, 'a class child keeps today\'s sentence');
+  assert.match(home, /<a id="home-library"[^>]*>Mở thư viện/);
+  // the class child path is unchanged: the same ternary chain still ends in the old states
+  assert.match(childHome, /: noWork \? 'no-story' : homeState\)/);
+  assert.match(childHome, /const noWork = !hwState && !publicHome && retired;/);
+});
+
+test('round 3: the shop link and the diamonds wording follow gifts_open', () => {
+  assert.match(kid, /\$\{giftsClosed \? '' : `<a class="fx-btn fx-btn--ghost" href="\/read2lead\/gifts\?code=/);
+  assert.match(kid, /Dùng để trang trí quái vật\$\{giftsClosed \? '' : ' & vào shop đổi quà'\}/);
+  assert.match(parent, /dùng để trang trí quái vật\$\{giftsClosed\(data\) \? '' : ' & vào shop đổi quà'\}/);
+  assert.ok(!/<a[^>]*>🎁 Shop đổi quà<\/a><\/nav>`;/.test(kid), 'no bare shop link left');
+});
+
+test('round 3: failed self-reading send hides "Chơi lại", and a late reply cannot write into a newer win', () => {
+  assert.match(games, /\$\('hp-wagain'\)\.hidden = fail;/);
+  assert.match(games, /const mine = \+\+winSeq;/);
+  assert.match(games, /const resp = await X\.postPlay\(body\);\s*\n\s*if \(mine !== winSeq\) return;/);
+  assert.match(games, /\$\('hp-win'\)\.hidden = true; winSeq\+\+;/, 'leaving the pop-up retires its send');
+  // the hiding sits after the homework early return, so homework mode keeps its buttons
+  assert.ok(games.indexOf("if (!X.selfRead) return;") < games.indexOf("$('hp-wagain').hidden = fail;"));
+});
+
+test('round 3: a paid story re-arms only after about 70% of real play (timeupdate steps under 2 s)', () => {
+  assert.match(lib, /REPLAY_SHARE=0\.7/);
+  assert.match(lib, /d>0&&d<2\)playedSincePay\+=d/);
+  assert.match(lib, /playedSincePay>=audio\.duration\*REPLAY_SHARE/);
+  assert.match(lib, /!Number\.isFinite\(audio\.duration\)\|\|!\(audio\.duration>0\)\|\|/, 'unknown duration re-arms as before');
+  assert.match(lib, /if\(selfOk&&finishDone&&!finishBusy&&realPlay\)/, 'only the replay is gated; the first listen is not');
+  assert.match(lib, /finishDone=true;finishBusy=false;playedSincePay=0;/, 'a payment resets the count');
+  // a dragged slider produces big jumps: the step rule drops them
+  const add = (t, last, total) => { const d = t - last; return d > 0 && d < 2 ? total + d : total; };
+  assert.equal(add(100, 3, 5), 5);
+  assert.equal(add(3.5, 3, 5), 5.5);
+});
+
+test('round 3: no focus box on the script-focused story title; real controls keep theirs', () => {
+  assert.match(libCss, /#story-title:focus,#story-title:focus-visible\{outline:none\}/);
+});
+
+test('round 3: phone bubble wraps at every width; start page and send-failure copy', () => {
+  assert.ok(!/@media \(max-width: 389px\) \{ \.rh__bubble--phone/.test(homeCss));
+  assert.match(homeCss, /\.rh__bubble--phone \{ white-space: normal; width: 150px;/);
+  assert.match(read('src/pages/r2l/start.astro'), /description="Con nghe truyện tiếng Anh và chơi trò chơi\."/);
+  assert.match(hw, /'Chưa mở được bài tập'\), error\?\.vi/);
+});
+
+test('round 3: pdf.js reads small pieces (at most 64 KB) so a story opens fast on a phone', () => {
+  const m = lib.match(/rangeChunkSize:(\d+)/);
+  assert.ok(m && Number(m[1]) <= 65536, 'rangeChunkSize ' + (m && m[1]));
 });
