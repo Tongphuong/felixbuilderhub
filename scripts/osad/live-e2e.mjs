@@ -12,12 +12,19 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { applySurprise } from '../../src/lib/osad-games/engine.mjs';
+import { applySurprise, buildUnits, shuffleSeeded, mixSeed, answerOrder, tileBoard } from '../../src/lib/osad-games/engine.mjs';
 
+// Also: --dist <dir> (serve another build, e.g. the base build, for the old-vs-new HTML comparison),
+//       --dump <dir> (play the same fixed team journeys and save the HTML of every screen, seed and clock fixed),
+//       --solo-shots <dir> (the pictures for the 1-kid game at 3 sizes, with the overflow checks), --only solo (just the 1-kid scenarios).
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const DIST = path.join(ROOT, 'dist');
 const args = process.argv.slice(2);
-const shotsDir = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
+const argv = n => (args.includes(n) ? args[args.indexOf(n) + 1] : null);
+const DIST = argv('--dist') ? path.resolve(argv('--dist')) : path.join(ROOT, 'dist');
+const shotsDir = argv('--shots');
+const dumpDir = argv('--dump');
+const soloShotsDir = argv('--solo-shots');
+const onlySolo = argv('--only') === 'solo';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'osad-e2e-'));
 
 // ---------- synthetic content ----------
@@ -89,7 +96,15 @@ function serveDist() {
 // ---------- API stub (route interception) ----------
 async function stubApi(context, assets, { holdAssets = null, approveReply = null, log = [] } = {}) {
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await context.route('**/fonts.g*/**', r => r.abort());
+  // The real Fredoka when OSAD_FONT_DIR holds fredoka-500/600/700.ttf (so wide names are measured in the real font); else no font, as before.
+  const fontDir = process.env.OSAD_FONT_DIR;
+  await context.route('**/fonts.g*/**', r => {
+    const u = new URL(r.request().url());
+    if (!fontDir) return r.abort();
+    if (u.hostname === 'fonts.googleapis.com') return r.fulfill({ status: 200, contentType: 'text/css', body: [500, 600, 700].map(w => `@font-face{font-family:Fredoka;font-weight:${w};src:url(https://fonts.gstatic.com/f/fredoka-${w}.ttf) format('truetype')}`).join('\n') });
+    const f = path.join(fontDir, path.basename(u.pathname));
+    return fs.existsSync(f) ? r.fulfill({ status: 200, contentType: 'font/ttf', body: fs.readFileSync(f), headers: { 'access-control-allow-origin': '*' } }) : r.abort();
+  });
   await context.route('**/api/admin/**', async route => {
     const u = new URL(route.request().url()), p = u.pathname;
     log.push(route.request().method() + ' ' + p + u.search);
@@ -413,14 +428,726 @@ async function npShots(browser, assets, base, dir) {
   setNp(5);
 }
 
+// ====================== 1 kid against the Monster (R2L-OSAD-LIVE-SOLO) ======================
+// Seed and clock are fixed (Date.now), so the test can work out, with the engine's own functions, which picture, tile and answer is right.
+const FIXED = 1700000000123, SEED = (FIXED % 900000) + 1;
+const fixNow = () => { Date.now = () => 1700000000123; };
+const range = n => Array.from({ length: n }, (_, i) => i);
+const nPanels = () => Math.max(...sentences.map(s => s.si)) + 1;
+const plan = {
+  units: () => buildUnits(sentences),
+  queue: () => shuffleSeeded(plan.units().map((_, i) => i), mixSeed(SEED, 'r2queue', 0)),
+  rightPos: k => shuffleSeeded(range(nPanels()), mixSeed(SEED, 'r2panels', k)).indexOf(plan.units()[plan.queue()[k]].si) + 1, // 1-based, as the key and the badge
+  board: surprises => tileBoard(pack.extra.quiz.length, { surprises, seed: SEED }),
+  correct: qi => answerOrder(pack.extra.quiz[qi].a, mixSeed(SEED, 'answers', qi)).findIndex(a => a.correct),
+};
+const FORBIDDEN = /các con|cả lớp|đội|\bteams?\b/i;
+const noTeamWords = async (page, where) => { const t = await page.locator('#app').innerText(); assert.doesNotMatch(t, FORBIDDEN, `${where}: no team words in the 1-kid game`); };
+
+async function startSolo(page, base, { name = 'Minh', surprises = false, timer = false } = {}) {
+  await page.goto(base + '/admin/live');
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  await click(page, 'teams-n', '[data-n="1"]');
+  await page.fill('input[data-kid]', name);
+  if (surprises === false) await click(page, 'opt', '[data-o="surprises"]');
+  if (timer) await click(page, 'opt', '[data-o="timer"]');
+  await click(page, 'start');
+  await page.waitForFunction(() => window.__state().round === 1);
+}
+const toRound = async (page, r) => { while ((await st(page)).round < r) { await click(page, 'next-round'); await sleep(60); } };
+const tileNo = (board, pred) => board.find(pred).no;
+const mood = async page => (await st(page)).mood;
+const sayText = async page => (await page.locator('.say').count()) ? (await page.locator('.say').innerText()).replace(/\s+/g, ' ') : '';
+
+// Where something is on screen: nothing cut off, nothing outside the picture, every target big enough.
+async function layoutCheck(page, label) {
+  const bad = await page.evaluate(() => {
+    const W = innerWidth, H = innerHeight, out = [];
+    if (document.documentElement.scrollWidth > W + 1 || document.documentElement.scrollHeight > H + 1) out.push('the page scrolls');
+    document.querySelectorAll('#app *').forEach(el => {
+      if (el.classList.contains('conf') || el.classList.contains('dim') || el.closest('.pc') && el.tagName === 'IMG') return;
+      const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      const r = el.getBoundingClientRect(); if (!r.width && !r.height) return;
+      if (r.right > W + 1 || r.bottom > H + 1 || r.left < -1 || r.top < -1) out.push(`outside: ${el.tagName}.${String(el.className.baseVal ?? el.className)} ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+      if (el.tagName === 'BUTTON' && !el.closest('.speed, .setsw') && Math.min(r.width, r.height) < 51.5) out.push(`small target: ${el.className} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    });
+    document.querySelectorAll('.q, .panel, .right-card, .box, .text, .lcol').forEach(el => { if (el.scrollHeight > el.clientHeight + 1) out.push('cut off: ' + el.className); });
+    return out.slice(0, 8);
+  });
+  assert.deepEqual(bad, [], `${label}: layout`);
+}
+
+// ---------- the whole 1-kid game, with the network off after Start ----------
+async function soloMain(browser, assets, base, ok) {
+  const { context, page, errors } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', surprises: false });
+  await context.setOffline(true);
+  await click(page, 'speed', '[data-v="fast"]'); // normal speed for the voice: round 4 reaches its end sooner
+  let s = await st(page);
+  assert.equal(s.solo, true); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.deepEqual(s.scores, [0, 0]); assert.equal(s.mood, 'calm');
+  assert.ok((await page.locator('.team.t1.turn').count()) === 1 && (await page.locator('.team.mn').count()) === 1, 'top bar: the kid (marked) and the Monster');
+  await noTeamWords(page, 'round 1');
+  ok('Solo setup, Start with the network off; the bar shows the kid and the Monster');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().round === 2);
+
+  // ---- round 2: one answer per sentence
+  let sc = [0, 0];
+  const pos0 = plan.rightPos(0), wrong0 = pos0 === 1 ? 2 : 1;
+  await page.keyboard.press(String(wrong0)); sc = [0, 5];
+  await expectScores(page, sc, 'wrong picture: Monster +5');
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+5 Sai rồi, quái vật được điểm/);
+  assert.equal(await page.locator('.pc.right').count(), 1); assert.equal(await page.locator('.pc.faded').count(), 1, 'the tapped one fades, the right one has the green frame');
+  assert.equal(await page.locator('.pc.right.faded').count(), 0);
+  await page.keyboard.press(String(pos0)); await page.keyboard.press(String(wrong0));
+  await page.evaluate(() => document.querySelectorAll('.pc').forEach(b => b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))));
+  await expectScores(page, sc, 'taps after the answer give nothing (key, key, raw taps)');
+  assert.match(await page.locator('.r2txt').innerText(), /\w/, 'the sentence text shows after the answer');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
+  assert.equal(await mood(page), 'calm', 'the Monster calms down when the next sentence opens');
+  const pos1 = plan.rightPos(1);
+  await page.locator('.pc').nth(pos1 - 1).dblclick(); sc = [10, 5];
+  await expectScores(page, sc, 'right picture +10, a double tap pays once');
+  assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ouch! Minh \+10/);
+  await click(page, 'r2-next');
+  await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
+  assert.match(await page.locator('[data-act="r2-skip"]').innerText(), /Skip · Bỏ qua/);
+  await click(page, 'r2-skip'); sc = [10, 10];
+  await expectScores(page, sc, 'skip: Monster +5');
+  assert.match(await sayText(page), /Bỏ qua, quái vật được điểm/);
+  assert.equal(await page.locator('.pc.right').count(), 1); assert.equal(await page.locator('.pc.faded').count(), 0, 'skip shows the right picture, nothing fades');
+  await page.keyboard.press('1'); await page.keyboard.press('2'); await expectScores(page, sc, 'a tap after skip gives nothing');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
+  await page.locator('.pc').nth(plan.rightPos(3) - 1).click(); sc = [20, 10];
+  await expectScores(page, sc, 'right again +10');
+  await noTeamWords(page, 'round 2');
+  ok('Round 2: right +10, wrong/skip +5 for the Monster, one answer per sentence, calm on the next sentence, keys 1-6, Enter and arrow go on');
+
+  // ---- round 3: tiles with one column of answers
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().round === 3);
+  const b = plan.board(false);
+  assert.equal(await page.locator('.tile').count(), 12);
+  const open = async no => { await page.locator(`.tile[data-no="${no}"]`).click(); await page.waitForSelector('.q'); };
+  await open(1);
+  assert.equal(await page.locator('[data-act="r3-show"], [data-act="r3-right"], [data-act="r3-wrong"]').count(), 0, 'no Show answer and no Right/Wrong buttons in solo');
+  assert.equal(await page.locator('.qhead .team').count(), 0, "no 's turn chip");
+  assert.equal(await page.locator('.a').count(), 4);
+  const c1 = plan.correct(b[0].qi);
+  await page.locator('.a').nth(c1).click(); sc = [30, 10];
+  await expectScores(page, sc, 'tile 1 right +10');
+  assert.equal(await page.locator('.a.right').count(), 1);
+  await page.keyboard.press('a'); await page.keyboard.press('1'); await expectScores(page, sc, 'no points after the tile is decided');
+  await page.evaluate(() => document.querySelectorAll('.a').forEach(x => x.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))));
+  await expectScores(page, sc, 'raw taps after the tile is decided');
+  assert.match(await page.locator('[data-act="r3-back"]').innerText(), /Back to the tiles/);
+  await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
+  assert.equal((await page.locator('.tile.ok').first().innerText()).trim(), '✓');
+  // tile 2: first wrong gives one more chance
+  const c2 = plan.correct(b[1].qi), w2 = c2 === 0 ? 1 : 0;
+  await open(2);
+  await page.locator('.a').nth(w2).click();
+  await expectScores(page, sc, 'first wrong: nothing paid yet');
+  assert.match(await page.locator('.who .again').innerText(), /Còn một cơ hội! \+5/);
+  assert.equal(await page.locator('.a.wrong').count(), 1);
+  await page.keyboard.press('abcd'[w2]); await expectScores(page, sc, 'the same wrong answer twice is not a second try');
+  await page.locator('.a').nth(c2).click(); sc = [35, 10];
+  await expectScores(page, sc, 'right at the second try +5');
+  await click(page, 'r3-back');
+  // tile 3: wrong twice, Monster +10
+  const c3 = plan.correct(b[2].qi), ws = range(4).filter(i => i !== c3);
+  await open(3);
+  await page.locator('.a').nth(ws[0]).click(); await page.keyboard.press('abcd'[ws[1]]); sc = [35, 20];
+  await expectScores(page, sc, 'wrong twice: Monster +10');
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+10 Sai 2 lần, quái vật được điểm/);
+  assert.equal(await page.locator('.a.right').count(), 1); assert.equal(await page.locator('.a.wrong').count(), 2);
+  await page.keyboard.press('b'); await expectScores(page, sc, 'no more points after the tile is decided');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
+  assert.equal(await mood(page), 'yum', 'the Monster stays until the next tile opens');
+  assert.match(await page.locator('.tile.no').first().innerText(), /✗ 👾/);
+  assert.deepEqual((await st(page)).tilesUsed, [1, 2, 3]);
+  await open(4);
+  assert.equal(await mood(page), 'calm', 'a new tile opens: the Monster calms down');
+  await page.keyboard.press('Enter'); // nothing decided yet: Enter does not skip the question
+  assert.equal((await st(page)).tilesUsed.length, 3);
+  await noTeamWords(page, 'round 3');
+  ok('Round 3: right +10 / second try +5 / wrong twice Monster +10, tiles marked ✓ and ✗ 👾, A-D and 1-4 keys, Enter, nothing paid twice');
+  // leave the open tile 4 (undecided) behind by deciding it right
+  await page.locator('.a').nth(plan.correct(b[3].qi)).click(); sc = [45, 20];
+  await expectScores(page, sc, 'tile 4 right'); await click(page, 'r3-back');
+  await click(page, 'next-round');
+
+  // ---- round 4: the Monster is paid once per set for words nobody caught
+  await page.waitForFunction(() => window.__state().round === 4);
+  await page.waitForFunction(() => /blue fox/.test(document.querySelector('.s.now')?.textContent || ''));
+  await page.keyboard.press('Space');
+  await page.waitForSelector('.opts4');
+  assert.equal(await page.locator('.teams2, .teams2 .btn').count(), 0, 'no choosing a team in solo');
+  await page.locator('.o[data-o="green"]').click(); await expectScores(page, sc, 'a wrong word costs nothing');
+  await page.locator('.o[data-o="red"]').click(); sc = [55, 20];
+  await expectScores(page, sc, 'right word +10 for the kid'); assert.equal((await st(page)).found, 1);
+  await page.keyboard.press('Space'); // keep reading, let the voice reach the end of set 1
+  await page.waitForSelector('.verdict', { timeout: 60000 });
+  sc = [55, 30];
+  await expectScores(page, sc, 'the voice reached the end: 2 missed words, Monster +10');
+  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10\s+Còn 2 chữ sai chưa bắt được/);
+  assert.equal(await page.locator('.fake').count(), 2); assert.equal(await page.locator('.fixed').count(), 3, 'the missed words are red with the right word beside them');
+  assert.equal(await page.locator('.stop').isDisabled(), true, 'a closed set gives no more points');
+  // reload on the closed set: nothing is paid again
+  const before4 = await st(page);
+  await page.context().setOffline(false);
+  await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+  assert.deepEqual((await st(page)).scores, sc); await click(page, 'resume'); await page.context().setOffline(true);
+  assert.deepEqual(await st(page), before4, 'state identical after reload');
+  await sleep(1200); await expectScores(page, sc, 'reload does not pay again');
+  // the set that is already open is tapped again: nothing changes (it used to restart the set)
+  await click(page, 'r4-set', '[data-v="0"]'); await sleep(900);
+  await expectScores(page, sc, 'a tap on the open set pays nothing');
+  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'the closed set is still shown closed');
+  assert.equal(await page.locator('.stop').isDisabled(), true);
+  // set 2: leave it after 3 sentences were read to their end (1 missed word in them), then back to set 1 and set 2 again
+  await click(page, 'r4-set', '[data-v="1"]');
+  await page.waitForFunction(() => /brown/.test(document.querySelector('.s.now')?.textContent || ''), null, { timeout: 30000 });
+  await click(page, 'r4-set', '[data-v="0"]'); sc = [55, 35];
+  await expectScores(page, sc, 'switching away pays the 1 missed word of set 2, once');
+  await click(page, 'r4-set', '[data-v="1"]'); await sleep(900); await click(page, 'r4-set', '[data-v="0"]'); await sleep(300);
+  await expectScores(page, sc, 'set switch there and back pays nothing more');
+  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'set 1 shows its own closed box');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().round === 5);
+  await expectScores(page, sc, 'next round after two finished sets pays nothing more, and the new round shows the new score');
+  assert.equal(await page.locator('.team.mn .pts').innerText(), '35');
+  ok('Round 4: kid +10 per fix, Monster +5 per missed word once per set (finish, other set, there and back, reload, next round)');
+
+  // ---- round 5
+  await page.waitForSelector('#line');
+  await page.keyboard.press('1'); sc = [60, 35]; await expectScores(page, sc, 'Echo: +5 to the kid');
+  assert.equal(await page.locator('.btn.tm').count(), 1);
+  assert.match(await page.locator('.btn.tm').innerText(), /^☀\s*Minh \+5$/);
+  await click(page, 'team', '[data-t="0"]'); sc = [65, 35]; await expectScores(page, sc);
+  await page.keyboard.press('2'); await expectScores(page, sc, 'no second side to give to');
+  await page.waitForSelector('.tbox', { timeout: 8000 });
+  assert.match(await page.locator('.turn-say').innerText(), /Your turn!\s*· Đến lượt con!/);
+  await noTeamWords(page, 'round 5');
+  await click(page, 'next-round');
+
+  // ---- round 6
+  await page.waitForFunction(() => window.__state().round === 6);
+  assert.match(await page.locator('.round b').innerText(), /Round 6 · Retell$/);
+  assert.match(await page.locator('.turn-say').innerText(), /Minh, your turn!/);
+  assert.equal((await st(page)).turn, 0);
+  await click(page, 'r6-award', '[data-p="10"]'); sc = [75, 35]; await expectScores(page, sc, 'retell +10');
+  assert.equal(await mood(page), 'ouch');
+  await sleep(450); await click(page, 'r6-award', '[data-p="5"]'); sc = [80, 35]; await expectScores(page, sc, 'retell with a hint +5');
+  await sleep(450); await click(page, 'r6-skip'); sc = [80, 40]; await expectScores(page, sc, 'skip: Monster +5');
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Bỏ qua, quái vật được điểm/);
+  await sleep(450); await page.locator('[data-act="r6-award"][data-p="10"]').dblclick(); sc = [90, 40];
+  await expectScores(page, sc, 'a double tap pays one picture');
+  await sleep(450); await page.keyboard.press('r'); sc = [100, 40]; await expectScores(page, sc, 'key R');
+  await page.waitForSelector('.line:has-text("finished")');
+  assert.match(await page.locator('.line').innerText(), /Retell finished!\s*Minh kể rất hay · Great retelling!/);
+  assert.equal(await page.locator('.den').count(), 1);
+  await noTeamWords(page, 'round 6');
+  ok('Round 5 (one button, +5) and round 6 (Retell, +10, +5 with a hint, skip = Monster +5, double tap pays once)');
+  await click(page, 'next-round');
+  await page.waitForSelector('.stage.end');
+  assert.equal((await st(page)).stage, 'end');
+  assert.match(await page.locator('.stage.end h1').innerText(), /^Minh beats the Monster!$/);
+  assert.equal(await page.locator('.crown').count(), 1); assert.equal(await page.locator('.conf').count() > 0, true, 'crown and confetti when the kid wins');
+  assert.equal(await page.locator('.rematch').count(), 0);
+  assert.match(await page.locator('.right-card').innerText(), /Round 3 · answer/); assert.match(await page.locator('.right-card').innerText(), /Round 4 · missed/);
+  assert.doesNotMatch(await page.locator('.right-card').innerText(), /✗ \d team/);
+  assert.deepEqual((await page.locator('.step .pts').allInnerTexts()).map(Number), [100, 40]);
+  await noTeamWords(page, 'end');
+  assert.deepEqual(errors, [], 'no page errors');
+  ok('End screen: kid wins, crown, confetti, "Explain again" has the wrong-twice question and the missed word; the game finished with the network OFF');
+  await context.close();
+}
+
+// ---------- the four end screens (the Monster can lose, win by little, win by a lot, draw) and Rematch ----------
+async function injectEnd(page, scores) {
+  const raw = await page.evaluate(() => sessionStorage.getItem('osad-live-v1'));
+  const g = JSON.parse(raw); g.stage = 'end'; g.round = 6; g.scores = scores;
+  await page.evaluate(v => sessionStorage.setItem('osad-live-v1', v), JSON.stringify(g));
+  await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+  await click(page, 'resume'); await page.waitForSelector('.stage.end');
+}
+async function soloEnds(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh' });
+  await toRound(page, 3);
+  const b = plan.board(false); await page.locator('.tile[data-no="1"]').click(); await page.locator('.a').nth(plan.correct(b[0].qi)).click(); await click(page, 'r3-back'); // a real missed-free state
+  const cases = [
+    [[120, 55], /^Minh beats the Monster!$/, null, 'ouch'],
+    [[85, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[20, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[70, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[69, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[90, 70], /^Minh beats the Monster!$/, null, 'ouch'],
+    [[70, 70], /^It's a draw!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
+  ];
+  for (const [sc, title, line, face] of cases) {
+    await injectEnd(page, sc);
+    const kidWins = sc[0] > sc[1];
+    assert.match(await page.locator('.stage.end h1').innerText(), title);
+    if (line) assert.equal((await page.locator('.endline').innerText()).trim(), line); else assert.equal(await page.locator('.endline').count(), 0);
+    assert.equal(await page.locator('.crown').count(), kidWins ? 1 : 0, 'crown only when the kid wins');
+    assert.equal(await page.locator('.conf').count() > 0, kidWins, 'confetti only when the kid wins');
+    assert.equal(await page.locator('.duel .mon.' + face).count(), 1, `the Monster's face is ${face}`);
+    assert.equal(await page.locator('.rematch').count(), kidWins ? 0 : 1);
+    assert.equal(await page.locator('.bar [data-act="again"]').count(), kidWins ? 1 : 0, 'Play again in the header only when the kid wins');
+    assert.deepEqual((await page.locator('.step .pts').allInnerTexts()).map(Number), sc);
+    await noTeamWords(page, 'end ' + sc);
+  }
+  ok('End screens: kid wins (crown, confetti), Monster wins by 20 or less, by more, draw (boundary 20 and 21 checked)');
+  // Rematch = same kid, same story, new shuffles, scores 0-0
+  await injectEnd(page, [85, 90]);
+  await click(page, 'again');
+  await page.waitForFunction(() => window.__state().round === 1 && window.__state().stage === 'game');
+  const s = await st(page);
+  assert.deepEqual(s.scores, [0, 0]); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.equal(s.solo, true); assert.equal(s.mood, 'calm');
+  assert.equal(await page.locator('.team.mn .pts').innerText(), '0');
+  ok('Rematch: same kid, 0-0, back in round 1');
+  // an old saved game without "solo" opens as a team game
+  const raw = await page.evaluate(() => sessionStorage.getItem('osad-live-v1'));
+  const g = JSON.parse(raw); delete g.solo; delete g.den;
+  await page.evaluate(v => sessionStorage.setItem('osad-live-v1', v), JSON.stringify(g));
+  await page.reload(); await page.waitForSelector('[data-act="resume"]'); await click(page, 'resume');
+  assert.equal((await st(page)).solo, false); assert.equal(await page.locator('.team.t2').count(), 1, 'opens as a 2-team game');
+  ok('A saved game without "solo" opens as a team game');
+  await context.close();
+}
+
+// ---------- reload in the middle of every round: same scores, nothing paid twice ----------
+async function soloReload(browser, assets, base, ok) {
+  for (let r = 1; r <= 6; r++) {
+    const { context, page, errors } = await newPage(browser, assets, base, { init: fixNow });
+    await startSolo(page, base, { name: 'Minh' });
+    await toRound(page, r);
+    if (r === 2) await page.keyboard.press(String(plan.rightPos(0) === 1 ? 2 : 1));
+    if (r === 3) { const b = plan.board(false); await page.locator('.tile[data-no="1"]').click(); await page.locator('.a').nth(plan.correct(b[0].qi) === 0 ? 1 : 0).click(); }
+    if (r === 4) { await page.waitForFunction(() => /blue fox/.test(document.querySelector('.s.now')?.textContent || '')); await page.keyboard.press('Space'); await page.waitForSelector('.opts4'); await page.locator('.o[data-o="red"]').click(); }
+    if (r === 5) await page.keyboard.press('1');
+    if (r === 6) await page.keyboard.press('r');
+    await sleep(250);
+    const before = await st(page);
+    await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+    assert.match(await page.locator('.center').innerText(), /Tiếp tục ván đang chơi\?/);
+    assert.deepEqual((await st(page)).scores, before.scores, `round ${r}: scores after reload`);
+    await click(page, 'resume'); await sleep(900);
+    assert.deepEqual(await st(page), before, `round ${r}: the whole state is the same after reload + Continue`);
+    if (r === 2) assert.equal(await page.locator('.pc[disabled]').count(), nPanels(), 'round 2: the answered sentence stays answered');
+    if (r === 3) { await page.keyboard.press('abcd'[plan.correct(plan.board(false)[0].qi)]); }
+    if (r === 3) assert.equal((await st(page)).scores[0], before.scores[0] + 5, 'round 3: the second try still works after the reload');
+    assert.deepEqual(errors, [], `round ${r}: no page errors`);
+    await context.close();
+  }
+  ok('Reload in the middle of each of the 6 rounds: same scores, same state, nothing paid twice');
+  // the round-2 clock is not running after a reload until the sentence is played again
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', timer: true });
+  await toRound(page, 2);
+  await page.waitForSelector('.tbox:not(.idle)', { timeout: 8000 });
+  await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(page, 'resume');
+  assert.equal(await page.locator('.tbox.idle').count(), 1, 'no running clock after the reload');
+  await sleep(11000);
+  await expectScores(page, [0, 0], 'the clock did not run out by itself');
+  assert.equal(await page.locator('.pc[disabled]').count(), 0, 'the sentence is still open');
+  ok('Reload while the round-2 timer runs: no clock until the sentence is played');
+  await context.close();
+}
+
+// ---------- timer in round 2 ----------
+async function soloTimer(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', timer: true });
+  await toRound(page, 2);
+  assert.equal(await page.locator('.tbox').count(), 1);
+  await page.waitForSelector('.tbox:not(.idle)', { timeout: 8000 });
+  await sleep(10500);
+  await expectScores(page, [0, 5], 'time ran out: Monster +5');
+  assert.match(await sayText(page), /Hết giờ, quái vật được điểm/);
+  assert.equal(await page.locator('.pc.right').count(), 1);
+  await page.keyboard.press('1'); await page.keyboard.press('2'); await expectScores(page, [0, 5], 'a tap after time-out gives nothing');
+  await click(page, 'r2-next');
+  await page.waitForSelector('.tbox:not(.idle)', { timeout: 8000 });
+  await click(page, 'r2-replay');
+  assert.equal(await page.locator('.tbox.idle').count(), 1, 'Play again stops the bar until the sentence has been spoken');
+  await page.waitForSelector('.tbox:not(.idle)', { timeout: 8000 });
+  await page.keyboard.press(String(plan.rightPos(1)));
+  await expectScores(page, [10, 5], 'answered in time');
+  await sleep(10800);
+  await expectScores(page, [10, 5], 'an answered sentence never times out later');
+  ok('Round 2 timer: 10 s starts after the sentence is spoken, 0 = too slow (Monster +5), Play again restarts it, answering stops it');
+  await context.close();
+}
+
+// ---------- surprises in solo ----------
+async function soloSurprises(browser, assets, base, ok, dir = null) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', surprises: true });
+  await toRound(page, 3);
+  const b = plan.board(true);
+  assert.equal(await page.locator('.tile').count(), 16);
+  let sc = [0, 0], plainDone = 0;
+  const sps = b.filter(t => t.kind === 'sp'), qs = b.filter(t => t.kind === 'q');
+  for (let i = 0; i < sps.length; i++) {
+    const t = sps[i];
+    await page.locator(`.tile[data-no="${t.no}"]`).click();
+    await page.waitForSelector('.note-big');
+    assert.equal(await page.locator('.who .btn:not(.sun), .label').count(), 0, 'no "Which team?" step');
+    const want = applySurprise(sc, 0, t.sp, 1);
+    assert.deepEqual((await st(page)).scores, want, `${t.sp} at ${sc}`);
+    const card = (await page.locator('.card.q').innerText()).replace(/\s+/g, ' ');
+    const VI = { double: 'Nhân đôi điểm của con', steal5: 'Lấy 5 điểm của quái vật', give5: 'Tặng quái vật 5 điểm', swap: 'Đổi điểm với quái vật' };
+    assert.ok(card.includes(VI[t.sp]), `${t.sp}: the card says "${VI[t.sp]}" (got: ${card})`);
+    assert.doesNotMatch(card, /đội|team/i, `${t.sp}: nothing about a team on the card`);
+    const dk = want[0] - sc[0], dm = want[1] - sc[1];
+    if (dk !== dm) assert.equal(await page.locator(dm > dk ? '.team.mn.bump' : '.team.t1.bump').count(), 1, `${t.sp}: the bump is on the chip of the side that gained`);
+    if (dir) await page.screenshot({ path: path.join(dir, `surprise-${t.sp}.png`) });
+    sc = want;
+    await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
+    assert.equal((await st(page)).turn, 0);
+    // between surprises, decide one question so the two sides hold different amounts (0 on one side, then on the other)
+    const q = qs[plainDone++];
+    await page.locator(`.tile[data-no="${q.no}"]`).click();
+    const c = plan.correct(q.qi), ws = range(4).filter(k => k !== c);
+    if (i % 2 === 0) { await page.locator('.a').nth(c).click(); sc = [sc[0] + 10, sc[1]]; } else { await page.locator('.a').nth(ws[0]).click(); await page.locator('.a').nth(ws[1]).click(); sc = [sc[0], sc[1] + 10]; }
+    await expectScores(page, sc, 'question between surprises');
+    await click(page, 'r3-back');
+  }
+  assert.equal((await page.locator('.tile.sp').count()), 4);
+  ok('Surprises in solo: double, steal, give and swap act on the Monster with no "Which team?" step, scores equal the engine, turn stays 0');
+  await context.close();
+}
+
+// ---------- a name that looks like HTML is text everywhere ----------
+async function soloName(browser, assets, base, ok) {
+  const NAME = '<b>x</b>';
+  const { context, page, errors } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: NAME });
+  const isText = async where => {
+    const t = await page.locator('#app').innerText();
+    assert.ok(t.includes(NAME), `${where}: the name shows as text`);
+    assert.equal(await page.locator('#app b', { hasText: /^x$/ }).count(), 0, `${where}: no <b> element was made from the name`);
+  };
+  await isText('top bar');
+  await toRound(page, 2);
+  await page.keyboard.press(String(plan.rightPos(0))); await isText('round 2 bubble');
+  assert.match(await sayText(page), /Ouch!/);
+  await toRound(page, 5); await isText('round 5 button');
+  await toRound(page, 6); await isText('round 6 line');
+  for (let i = 0; i < 5; i++) { await sleep(420); await click(page, 'r6-award', '[data-p="10"]'); }
+  await page.waitForSelector('.line:has-text("finished")'); await isText('round 6 done card');
+  await click(page, 'next-round'); await page.waitForSelector('.stage.end');
+  await isText('end title'); assert.ok((await page.locator('.stage.end h1').innerText()).includes(NAME));
+  await page.reload(); await page.waitForSelector('[data-act="resume"]');
+  assert.ok((await page.locator('#app').innerText()).includes('Tiếp tục'), 'resume screen');
+  await click(page, 'resume'); await isText('after reload');
+  assert.deepEqual(errors, []);
+  ok('A kid name like <b>x</b> shows as text on every screen');
+  await context.close();
+}
+
+// ---------- setup: 1 2 3 4, names kept, 12 letters ----------
+async function soloSetup(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base);
+  await page.goto(base + '/admin/live');
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  assert.deepEqual(await page.locator('.count .n').allInnerTexts(), ['1', '2', '3', '4']);
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /2 · Teams/);
+  await click(page, 'teams-n', '[data-n="3"]');
+  await page.locator('input[data-team="0"]').fill('Alpha'); await page.locator('input[data-team="2"]').fill('Gamma');
+  await click(page, 'teams-n', '[data-n="1"]');
+  const t = await page.locator('.panel >> nth=1').innerText();
+  assert.match(t, /2 · Players\s*· Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Monster/);
+  assert.equal(await page.locator('input[data-kid]').getAttribute('maxlength'), '12');
+  assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Player');
+  assert.equal(await page.locator('.rounds span').last().innerText(), '✓ 6 Retell');
+  assert.deepEqual((await st(page)).teams, ['Player']);
+  await page.locator('input[data-kid]').fill('Minh');
+  await click(page, 'teams-n', '[data-n="3"]');
+  assert.equal(await page.locator('input[data-team="0"]').inputValue(), 'Alpha', 'team names are kept going 1 -> 3'); assert.equal(await page.locator('input[data-team="2"]').inputValue(), 'Gamma');
+  await click(page, 'teams-n', '[data-n="1"]');
+  assert.equal(await page.locator('input[data-kid]').inputValue(), 'Minh', 'the kid name is kept going 3 -> 1');
+  await page.locator('input[data-kid]').fill('   ');
+  await click(page, 'start');
+  await page.waitForFunction(() => window.__state().round === 1);
+  assert.deepEqual((await st(page)).teams, ['Player', 'Monster'], 'an empty name becomes Player');
+  ok('Setup: 1 2 3 4, Players card with Monster, 12 letters, empty name = Player, team names kept 1 -> 3 -> 1');
+  await context.close();
+}
+
+// ---------- the fix round: set tap, wide names, pressed team answer ----------
+const gameNow = page => page.evaluate(() => JSON.parse(sessionStorage.getItem('osad-live-v1')));
+const WIDE = 'WWWWWWWWWWWW';
+
+// Round 4, solo: tapping the set that is already open pays nothing and locks nothing; switching sets still pays once.
+async function soloSetTap(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startSolo(page, base, { name: 'Minh', surprises: false });
+  await toRound(page, 4);
+  await page.waitForSelector('[data-act="r4-set"]');
+  const g0 = await gameNow(page);
+  assert.equal(g0.r4.set, 0);
+  for (let i = 0; i < 3; i++) { await click(page, 'r4-set', '[data-v="0"]'); await sleep(120); }
+  const g1 = await gameNow(page);
+  assert.deepEqual(g1.scores, [0, 0], 'the open set tapped again pays the Monster nothing');
+  assert.ok(!g1.r4.paid || !g1.r4.paid[0], 'and the set is not locked');
+  assert.equal(g1.r4.set, 0);
+  await click(page, 'r4-set', '[data-v="1"]'); await sleep(150);
+  const g2 = await gameNow(page);
+  assert.equal(g2.r4.set, 1, 'a tap on the other set still switches');
+  ok('Solo round 4: a tap on the open set does nothing (nothing paid, nothing locked); the other set still switches');
+  await context.close();
+}
+
+// A 12-letter wide name: the whole name readable on the end screen, the top bar and the setup field, at two sizes.
+async function soloWide(browser, assets, base, ok, dir) {
+  const real = !!process.env.OSAD_FONT_DIR;
+  for (const [w, h] of [[1280, 720], [1024, 768]]) {
+    const { context, page } = await newPage(browser, assets, base, { size: { width: w, height: h }, init: fixNow });
+    if (!real) await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#app,#app *{font-family:"DejaVu Sans",sans-serif !important;font-weight:700 !important}'; document.head.append(s); }); });
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', '[data-n="1"]');
+    await page.evaluate(() => document.fonts.ready);
+    await page.fill('input[data-kid]', WIDE);
+    const inp = await page.$eval('input[data-kid]', i => ({ sw: i.scrollWidth, cw: i.clientWidth, v: i.value }));
+    assert.equal(inp.v, WIDE); assert.ok(inp.sw <= inp.cw + 1, `${w}x${h}: the setup field shows the whole name (${inp.sw} > ${inp.cw})`);
+    if (dir) await page.screenshot({ path: path.join(dir, `wide-setup-${w}x${h}.png`) });
+    await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    const chip = await page.$eval('.team.t1', c => { const r = c.getBoundingClientRect(), b = c.parentElement.getBoundingClientRect(); return { r: r.right, pr: b.right, sw: c.scrollWidth, cw: c.clientWidth }; });
+    assert.ok(chip.r <= chip.pr + 1 && chip.sw <= chip.cw + 1, `${w}x${h}: the top-bar chip holds the name`);
+    for (const sc of [[85, 90], [120, 55]]) {
+      await injectEnd(page, sc);
+      await page.evaluate(() => document.fonts.ready); await sleep(100);
+      const r = await page.$eval('.duel .step.t1', s => { const n = s.querySelector('.nm'), sr = s.getBoundingClientRect(), nr = n.getBoundingClientRect(); return { sw: n.scrollWidth, cw: n.clientWidth, nl: nr.left, nr: nr.right, sl: sr.left, sr: sr.right, fs: getComputedStyle(n).fontSize, text: n.textContent }; });
+      assert.equal(r.text, WIDE, 'never cut');
+      assert.ok(r.nl >= r.sl - 1 && r.nr <= r.sr + 1, `${w}x${h} ${sc}: the name stays inside the step`);
+      assert.ok(r.sw <= r.cw + 1, `${w}x${h} ${sc}: the name fits its column (scroll ${r.sw} > client ${r.cw}, font ${r.fs})`);
+      if (dir && sc[0] === 85) await page.screenshot({ path: path.join(dir, `wide-end-${w}x${h}.png`) });
+    }
+    await context.close();
+  }
+  // the window changes size after the name was fitted (full screen -> window -> full screen): the name must still fit, with no re-render
+  {
+    const { context, page } = await newPage(browser, assets, base, { size: { width: 1920, height: 1080 }, init: fixNow });
+    if (!real) await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#app,#app *{font-family:"DejaVu Sans",sans-serif !important;font-weight:700 !important}'; document.head.append(s); }); });
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', '[data-n="1"]');
+    await page.fill('input[data-kid]', WIDE);
+    await page.locator('input[data-kid]').focus();
+    const fits = () => page.$eval('input[data-kid]', i => i.scrollWidth <= i.clientWidth + 1);
+    for (const [w, h] of [[1920, 1080], [1024, 576], [1920, 1080], [1024, 576]]) {
+      await page.setViewportSize({ width: w, height: h }); await sleep(250);
+      assert.ok(await fits(), `setup field after resize to ${w}x${h}`);
+      assert.equal(await page.$eval('input[data-kid]', i => i.value), WIDE, 'the typed value is untouched');
+      assert.ok(await page.$eval('input[data-kid]', i => document.activeElement === i), 'focus stays in the field');
+    }
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    await injectEnd(page, [85, 90]);
+    const endFits = () => page.$eval('.duel .step.t1 .nm', n => ({ ok: n.scrollWidth <= n.clientWidth + 1, sw: n.scrollWidth, cw: n.clientWidth, t: n.textContent }));
+    for (const [w, h] of [[1920, 1080], [1024, 576], [1920, 1080], [1024, 576]]) {
+      await page.setViewportSize({ width: w, height: h }); await sleep(250);
+      const r = await endFits();
+      assert.equal(r.t, WIDE); assert.ok(r.ok, `end screen after resize to ${w}x${h}: scroll ${r.sw} > client ${r.cw}`);
+    }
+    await context.close();
+  }
+  ok(`A 12-letter wide name (${WIDE}) is shrunk to fit, never cut: setup field, top bar and end step at 1280x720 and 1024x768 (${real ? 'real Fredoka' : 'wide fallback font'})`);
+}
+
+// A pressed answer in a TEAM game looks exactly as it does when it is not pressed (the same on the base build).
+async function teamPress(browser, assets, base, ok) {
+  const { context, page } = await newPage(browser, assets, base, { init: fixNow });
+  await startedPage(page, base);
+  await toRound(page, 3);
+  await page.locator('.tile').first().click(); await page.waitForSelector('.a');
+  const look = () => page.$eval('.a', a => { const c = getComputedStyle(a); return { t: c.transform, s: c.boxShadow }; });
+  const still = await look();
+  const box = await page.locator('.a').first().boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  const held = await look();
+  await page.mouse.up();
+  assert.deepEqual(held, still, 'a held team answer does not move or lose its shadow');
+  assert.equal(held.t, 'none');
+  ok('Team game: a team answer held down with the mouse looks the same as when it is not pressed');
+  await context.close();
+}
+
+async function solo(browser, assets, base) {
+  const out = [];
+  const ok = m => { out.push('PASS ' + m); console.log('PASS ' + m); };
+  await soloSetup(browser, assets, base, ok);
+  await soloMain(browser, assets, base, ok);
+  await soloEnds(browser, assets, base, ok);
+  await soloSurprises(browser, assets, base, ok);
+  await soloSetTap(browser, assets, base, ok);
+  await soloWide(browser, assets, base, ok, null);
+  await soloName(browser, assets, base, ok);
+  await soloReload(browser, assets, base, ok);
+  await soloTimer(browser, assets, base, ok);
+  return out;
+}
+
+// ---------- the 1-kid pictures at 3 sizes, with the layout checks (long question, 4 long answers) ----------
+async function soloTour(browser, assets, base, dir, [w, h]) {
+  const longQ = pack.extra.quiz[11], saved = JSON.stringify(longQ);
+  Object.assign(longQ, { q: 'Why did little Pip decide to carry the very big orange pumpkin all the way home through the green forest and over the old blue river?', a: ['Because he wanted to show his mother how strong he was, and she was waiting for him.', 'Because the pumpkin was too heavy for his friend the yellow frog to carry alone today.', 'Because the sun was going down and he could not find any other way to get home safely.', 'Because Mama Fox told him to leave the pumpkin by the river until the morning came.'] });
+  const { context, page } = await newPage(browser, assets, base, { size: { width: w, height: h }, init: fixNow });
+  const snap = async n => { await page.evaluate(() => document.activeElement && document.activeElement.blur()); if (dir) await page.screenshot({ path: path.join(dir, `solo-${n}-${w}x${h}.png`) }); await layoutCheck(page, `${n} ${w}x${h}`); };
+  try {
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', '[data-n="1"]'); await page.fill('input[data-kid]', 'Minh');
+    await sleep(300); await snap('1-setup');
+    await click(page, 'start');
+    await page.waitForSelector('#line .ck.on', { timeout: 8000 }); await snap('2-listen');
+    await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 2);
+    await snap('3-r2-ask');
+    const wrong = plan.rightPos(0) === 1 ? 2 : 1;
+    await page.keyboard.press(String(wrong)); await snap('4-r2-wrong');
+    await page.keyboard.press('ArrowRight'); await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
+    await page.keyboard.press(String(plan.rightPos(1))); await sleep(150); await snap('5-r2-right');
+    await click(page, 'next-round');
+    await page.waitForSelector('.board'); await snap('6-r3-board');
+    const b = plan.board(true), lq = b.find(t => t.kind === 'q' && t.qi === 11);
+    await page.locator(`.tile[data-no="${lq.no}"]`).click(); await page.waitForSelector('.q'); await snap('7-r3-long-question');
+    const c = plan.correct(11), ws = range(4).filter(i => i !== c);
+    await page.keyboard.press('abcd'[ws[0]]); await snap('8-r3-first-wrong');
+    await page.keyboard.press('abcd'[ws[1]]); await snap('9-r3-wrong-twice');
+    await page.keyboard.press('Enter');
+    const nq = b.find(t => t.kind === 'q' && t.qi === 6), nc = plan.correct(6), nws = range(4).filter(i => i !== nc); // a question of normal length, wrong twice (the picture l3)
+    await page.locator(`.tile[data-no="${nq.no}"]`).click(); await page.waitForSelector('.q');
+    await page.keyboard.press('abcd'[nws[0]]); await page.keyboard.press('abcd'[nws[1]]); await snap('9b-r3-wrong-twice-normal-question');
+    await page.keyboard.press('Enter');
+    await page.locator(`.tile[data-no="${b.find(t => t.kind === 'sp').no}"]`).click(); await page.waitForSelector('.note-big'); await snap('10-r3-surprise');
+    await page.keyboard.press('Enter');
+    await click(page, 'next-round');
+    await page.waitForFunction(() => /blue fox/.test(document.querySelector('.s.now')?.textContent || ''));
+    await page.keyboard.press('Space'); await page.waitForSelector('.opts4'); await snap('11-r4-stopped');
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => /green fox|forest/.test(document.querySelector('.s.now')?.textContent || ''), null, { timeout: 15000 });
+    await click(page, 'r4-set', '[data-v="1"]'); await sleep(200); await click(page, 'r4-set', '[data-v="0"]'); await page.waitForSelector('.verdict'); await sleep(150);
+    assert.match(await page.locator('#fixtext').innerText(), /little blue red fox\./, 'a missed word: the wrong word in red, the right word beside it, the rest of the sentence still there');
+    await snap('12-r4-closed');
+    await click(page, 'next-round');
+    await page.waitForSelector('#line'); await sleep(300); await snap('13-r5');
+    await page.waitForSelector('.tbox', { timeout: 8000 }); await snap('14-r5-your-turn');
+    await click(page, 'next-round');
+    await page.waitForFunction(() => window.__state().round === 6); await snap('15-r6');
+    await click(page, 'r6-award', '[data-p="10"]'); await snap('16-r6-after');
+    for (let i = 0; i < 4; i++) { await sleep(420); await click(page, 'r6-skip'); }
+    await page.waitForSelector('.line:has-text("finished")'); await snap('17-r6-done');
+    await click(page, 'next-round'); await page.waitForSelector('.stage.end'); await snap('18-end');
+    for (const [sc, n] of [[[85, 90], '19-end-monster-wins'], [[120, 55], '20-end-kid-wins'], [[70, 70], '21-end-draw']]) { await injectEnd(page, sc); await sleep(150); await snap(n); }
+  } finally { Object.assign(longQ, JSON.parse(saved)); await context.close(); }
+}
+
+// ---------- old build vs new build: the same team clicks must give the same HTML on every screen ----------
+async function dumpJourney(browser, assets, base, dir, name, n, { surprises, timer }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const { context, page, errors } = await newPage(browser, assets, base, { init: fixNow });
+  let k = 0;
+  const snap = async label => { const s = await st(page); fs.writeFileSync(path.join(dir, `${name}-${String(++k).padStart(2, '0')}-${label}.html`), (await page.locator('#app').innerHTML()).replace(/blob:http:\/\/[^'")\s]+/g, 'blob:PICTURE') + '\n<!-- ' + JSON.stringify({ r: s.round, sc: s.scores, t: s.turn, u: s.tilesUsed, f: s.found, st: s.stage }) + ' -->\n'); };
+  await page.goto(base + '/admin/live');
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); await sleep(200);
+  await snap('setup');
+  if (n !== 4) { await click(page, 'teams-n', `[data-n="${n}"]`); await snap('setup-n'); }
+  if (!surprises) await click(page, 'opt', '[data-o="surprises"]');
+  if (timer) await click(page, 'opt', '[data-o="timer"]');
+  await snap('setup-opts');
+  await click(page, 'start');
+  await page.waitForSelector('#line .ck.on', { timeout: 8000 }); await page.keyboard.press('Space'); await snap('r1');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().round === 2); await sleep(900); await snap('r2');
+  await page.keyboard.press('1'); await snap('r2-key1');
+  await click(page, 'r2-reveal'); await snap('r2-reveal');
+  await click(page, 'r2-next'); await snap('r2-next');
+  await click(page, 'team', '[data-t="1"]'); await snap('r2-team2');
+  await click(page, 'r2-next'); await snap('r2-nobody');
+  await click(page, 'next-round');
+  await page.waitForSelector('.board'); await snap('r3');
+  const b = plan.board(surprises);
+  for (let i = 0; i < 7; i++) {
+    const no = b[i].no, other = (await st(page)).turn === 0 ? '2' : '1';
+    await page.locator(`.tile[data-no="${no}"]`).click(); await snap(`r3-open${i}`);
+    if (await page.locator('.qtxt').count()) {
+      if (i % 3 === 0) { await page.keyboard.press('r'); await snap(`r3-open${i}-right`); }
+      else { await click(page, 'r3-show'); await snap(`r3-open${i}-show`); await page.keyboard.press('w'); await snap(`r3-open${i}-wrong`); await page.keyboard.press(other); await snap(`r3-open${i}-pick`); await page.keyboard.press('r'); await snap(`r3-open${i}-retry`); }
+    } else {
+      const lab = await page.locator('.sp-big b').innerText();
+      if (!/Double/.test(lab)) { await snap(`r3-open${i}-target`); await page.keyboard.press(other); }
+      await snap(`r3-open${i}-note`); await click(page, 'r3-ok');
+    }
+    await snap(`r3-after${i}`);
+  }
+  const no = b[8].no; await page.locator(`.tile[data-no="${no}"]`).click(); await snap('r3-left-open');
+  await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await snap('resume');
+  await click(page, 'resume'); await sleep(200); await snap('resumed');
+  if (await page.locator('.qtxt').count()) await page.keyboard.press('r'); else if (await page.locator('[data-act="r3-ok"]').count()) await click(page, 'r3-ok');
+  await snap('r3-closed');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => /blue fox/.test(document.querySelector('.s.now')?.textContent || ''));
+  await page.keyboard.press('Space'); await page.waitForSelector('.opts4'); await snap('r4-stopped');
+  await page.locator('.o[data-o="red"]').click(); await snap('r4-noteam');
+  await page.keyboard.press('1'); await snap('r4-team');
+  await page.locator('.o[data-o="green"]').click(); await snap('r4-wrongword');
+  await page.locator('.o[data-o="red"]').click(); await snap('r4-fixed');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => /pink/.test(document.querySelector('.s.now')?.textContent || ''));
+  await page.keyboard.press('Space'); await snap('r4-stopped2');
+  await click(page, 'r4-set', '[data-v="1"]');
+  await page.waitForFunction(() => /purple/.test(document.querySelector('.s.now')?.textContent || ''));
+  await page.keyboard.press('Space'); await snap('r4-set2');
+  await click(page, 'next-round');
+  await page.waitForSelector('#line .ck'); await page.keyboard.press('Space'); await snap('r5');
+  await page.keyboard.press('1'); await snap('r5-key1');
+  await click(page, 'r5-auto'); await snap('r5-auto');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().round === 6); await snap('r6');
+  await page.keyboard.press('r'); await snap('r6-r');
+  await click(page, 'r6-award', '[data-p="5"]'); await snap('r6-5');
+  for (let i = 0; i < 3; i++) await click(page, 'r6-skip');
+  await snap('r6-done');
+  await click(page, 'next-round'); await page.waitForSelector('.stage.end'); await snap('end');
+  assert.deepEqual(errors, [], 'no page errors in the dump journey');
+  await context.close();
+  return k;
+}
+
 // ---------- main ----------
 if (!fs.existsSync(path.join(DIST, 'admin/live/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const assets = makeAssets();
 const { srv, base } = await serveDist();
 const browser = await launch();
 try {
-  if (shotsDir) { await shots(browser, assets, base, shotsDir); await npShots(browser, assets, base, shotsDir); }
-  else { const r = await ac6(browser, assets, base); await variants(browser, assets, base); console.log(`\nAC6 e2e: ${r.length + 2} checks passed`); }
+  if (dumpDir) {
+    let total = 0;
+    for (const [name, n, o] of [['t2', 2, { surprises: true, timer: false }], ['t3', 3, { surprises: false, timer: true }], ['t4', 4, { surprises: true, timer: true }]]) { total += await dumpJourney(browser, assets, base, dumpDir, name, n, o); console.log(`dumped ${name}`); }
+    console.log(`Dumped ${total} screens into ${dumpDir}`);
+  } else if (soloShotsDir) {
+    fs.mkdirSync(soloShotsDir, { recursive: true });
+    await soloSurprises(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
+    await soloWide(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
+    for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, soloShotsDir, size); console.log(`PASS solo tour ${size.join('x')}: every screen laid out, nothing cut or outside the picture, targets >= 52 px`); }
+  } else if (shotsDir) { await shots(browser, assets, base, shotsDir); await npShots(browser, assets, base, shotsDir); }
+  else if (argv('--only') === 'wide') { await soloWide(browser, assets, base, m => console.log('PASS ' + m), null); }
+  else if (argv('--only') === 'press') { await teamPress(browser, assets, base, m => console.log('PASS ' + m)); }
+  else if (onlySolo) { const r = await solo(browser, assets, base); for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, null, size); console.log(`PASS solo layout ${size.join('x')}`); } console.log(`\nSolo e2e: ${r.length + 3} checks passed`); }
+  else {
+    const r = await ac6(browser, assets, base); await variants(browser, assets, base);
+    await teamPress(browser, assets, base, m => { r.push(m); console.log('PASS ' + m); });
+    const s = await solo(browser, assets, base);
+    for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, null, size); console.log(`PASS solo layout ${size.join('x')}: nothing cut or outside the picture, targets >= 52 px`); }
+    console.log(`\nLive e2e: ${r.length + 2} team checks + ${s.length + 3} solo checks passed`);
+  }
 } catch (e) {
   console.error('FAIL', e);
   process.exitCode = 1;

@@ -290,3 +290,133 @@ test('U-1: boards with 4 and 6 panels, and with surprises off, stay consistent',
   assert.equal(off.length, 12);
   assert.deepEqual(off.map(t => t.qi).sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i));
 });
+
+// ---------- R2L-OSAD-LIVE-SOLO: one kid (side 0) against the Monster (side 1) ----------
+import { SOLO_POINTS, soloAward, soloName, soloMissedIdx, soloResult, soloHeights, soloAnswer2, soloCloseSet } from '../src/lib/osad-games/engine.mjs';
+import { monsterSvg } from '../src/lib/osad-games/monster.mjs';
+
+test('solo: every row of the points table pays exactly what the spec says', () => {
+  const rows = [
+    [2, 'right', [10, 0]], [2, 'wrong', [0, 5]], [2, 'slow', [0, 5]], [2, 'skip', [0, 5]],
+    [3, 'right', [10, 0]], [3, 'right2', [5, 0]], [3, 'wrong2', [0, 10]],
+    [4, 'fixed', [10, 0]], [4, 'missed', [0, 5]],
+    [5, 'echo', [5, 0]],
+    [6, 'right', [10, 0]], [6, 'hint', [5, 0]], [6, 'skip', [0, 5]],
+  ];
+  for (const [round, result, [k, m]] of rows) assert.deepEqual(soloAward([20, 30], round, result), [20 + k, 30 + m], `round ${round} ${result}`);
+  assert.equal(rows.length, Object.values(SOLO_POINTS).reduce((n, r) => n + Object.keys(r).length, 0), 'the table has no row the test does not know');
+  assert.deepEqual(soloAward([0, 0], 4, 'missed', 3), [0, 15], 'the Monster gets 5 for each missed word');
+  assert.deepEqual(soloAward([0, 0], 1, 'right'), [0, 0], 'round 1 pays nothing');
+});
+
+test('solo: unknown round or result leaves the scores unchanged; the input is never changed; nothing goes below 0', () => {
+  const s = [7, 9];
+  for (const [r, x] of [[0, 'right'], [7, 'right'], [2, 'nope'], [2, '__proto__'], [2, 'constructor'], ['2x', 'right'], [undefined, undefined], [null, 'right']]) assert.deepEqual(soloAward(s, r, x), [7, 9], `${r} ${x}`);
+  assert.deepEqual(soloAward(s, 2, 'right', 0), [7, 9]); assert.deepEqual(soloAward(s, 2, 'right', -2), [7, 9]); assert.deepEqual(soloAward(s, 2, 'right', 'x'), [7, 9]);
+  assert.deepEqual(soloAward([5], 2, 'right'), [5], 'a one-sided score list is left alone');
+  const out = soloAward(s, 2, 'right'); assert.deepEqual(s, [7, 9]); assert.notEqual(out, s);
+  for (const [round, row] of Object.entries(SOLO_POINTS)) for (const result of Object.keys(row)) for (const base of [[0, 0], [0, 3], [4, 0]]) assert.ok(soloAward(base, +round, result).every(n => n >= 0), `${round} ${result}`);
+});
+
+test('solo: the kid name is trimmed, cut at 12 letters, and empty gives Player; HTML-looking text is kept as text', () => {
+  assert.equal(soloName('  Minh  '), 'Minh'); assert.equal(soloName(''), 'Player'); assert.equal(soloName('   '), 'Player'); assert.equal(soloName(undefined), 'Player');
+  assert.equal(soloName('abcdefghijklmnop'), 'abcdefghijkl'); assert.equal(soloName('<b>x</b>'), '<b>x</b>');
+  assert.equal(Array.from(soloName('Nguyễn Thị Hương Giang')).length, 12);
+});
+
+test('solo: one answer per sentence (round 2): the first result pays, a double tap or a tap after skip or time-out pays nothing', () => {
+  let a = soloAnswer2([0, 0], '', 'right');
+  assert.deepEqual([a.scores, a.res, a.paid], [[10, 0], 'right', true]);
+  for (const again of ['right', 'wrong', 'skip', 'slow']) { const b = soloAnswer2(a.scores, a.res, again); assert.deepEqual(b.scores, [10, 0], again); assert.equal(b.paid, false); assert.equal(b.res, 'right'); }
+  for (const first of ['wrong', 'slow', 'skip']) {
+    const w = soloAnswer2([10, 0], '', first); assert.deepEqual(w.scores, [10, 5], first);
+    assert.deepEqual(soloAnswer2(w.scores, w.res, 'right').scores, [10, 5], `a right tap after ${first} gives nothing`);
+  }
+});
+
+test('solo: the Monster is paid once per set (round 4), only for words nobody found in sentences read to their end', () => {
+  const sents = [mk('Pip is a little red fox.', 0, 0, 1.2), mk('He lives in a green forest.', 0, 1.5, 2.7), mk('Every morning he runs to the blue river.', 1, 3, 4.2), mk('Pip rolls it home.', 3, 7.5, 8.7)];
+  const fix = [{ s: 0, word: 'red', fake: 'blue', opts: ['red', 'a', 'b'] }, { s: 1, word: 'green', fake: 'pink', opts: ['green', 'a', 'b'] }, { s: 2, word: 'blue', fake: 'pink', opts: ['blue', 'a', 'b'] }];
+  const model = fixModel(sents, fix);
+  assert.deepEqual(soloMissedIdx(model, 0), []); assert.deepEqual(soloMissedIdx(model, 2), [0, 1], 'only sentences 0 and 1 were read'); assert.deepEqual(soloMissedIdx(model, 4), [0, 1, 2]);
+  assert.deepEqual(soloMissedIdx(fixMarkFound(model, 0), 2), [1], 'a found word is not missed'); assert.deepEqual(soloMissedIdx(null, 3), []);
+  let c = soloCloseSet([40, 10], [null, null], 0, model, 2);
+  assert.deepEqual([c.scores, c.done, c.n], [[40, 20], true, 2]); assert.deepEqual(c.paid[0], { n: 2, miss: [0, 1] }); assert.equal(c.paid[1], null);
+  for (const again of [2, 3, 4]) { const d = soloCloseSet(c.scores, c.paid, 0, model, again); assert.deepEqual(d.scores, [40, 20], 'the same set is never paid twice'); assert.equal(d.done, false); }
+  const other = soloCloseSet(c.scores, c.paid, 1, fixModel(sents, fix), 4);
+  assert.deepEqual(other.scores, [40, 35], 'the other set has its own lock'); assert.equal(soloCloseSet(other.scores, other.paid, 1, model, 4).scores[1], 35);
+  const none = soloCloseSet([1, 2], [null, null], 0, model, 0);
+  assert.equal(none.done, false, 'nothing read and nothing found: the set stays open'); assert.equal(none.paid[0], null);
+  const found = soloCloseSet([1, 2], [null, null], 0, fixMarkFound(model, 0), 0);
+  assert.equal(found.done, true); assert.deepEqual(found.scores, [1, 2], 'closed with nothing to pay');
+  assert.deepEqual(soloCloseSet([1, 2], [null, null], 0, null, 3).scores, [1, 2]);
+});
+
+test('solo: the end of the game (the Monster can win, draw and lose; the boundary is 20)', () => {
+  assert.deepEqual(soloResult([120, 55], 'Minh'), { kind: 'kid', diff: 65, title: 'Minh beats the Monster!', line: '' });
+  assert.deepEqual(soloResult([85, 90], 'Minh'), { kind: 'monster', diff: 5, title: 'The Monster wins… this time!', line: 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!' });
+  assert.equal(soloResult([70, 90], 'Minh').line, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!'); assert.equal(soloResult([69, 90], 'Minh').line, 'Quái vật thắng lần này. Đấu lại nhé!');
+  assert.deepEqual(soloResult([60, 60], 'Minh'), { kind: 'draw', diff: 0, title: "It's a draw!", line: 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!' });
+  assert.equal(soloResult([0, 0], 'Minh').kind, 'draw'); assert.equal(soloResult([1, 0], 'Minh').kind, 'kid'); assert.equal(soloResult([0, 1], 'Minh').kind, 'monster');
+  for (const sc of [[120, 55], [85, 90], [60, 60], [10, 400], [400, 10]]) { const h = soloHeights(sc); assert.ok(h.kid >= 90 && h.mon >= 90 && h.kid <= 290 && h.mon <= 290, String(sc)); assert.equal(h.kid >= h.mon, sc[0] >= sc[1], String(sc)); }
+  assert.deepEqual(soloHeights([60, 60]), { kid: 240, mon: 240 });
+});
+
+test('solo: surprises with 0 on either side, the other side being the Monster (steal, give and swap need no target choice)', () => {
+  assert.deepEqual(applySurprise([0, 0], 0, 'double'), [5, 0], 'double at 0 gives 5');
+  assert.deepEqual(applySurprise([30, 0], 0, 'double'), [60, 0]); assert.deepEqual(applySurprise([0, 20], 0, 'double'), [5, 20]);
+  assert.deepEqual(applySurprise([0, 0], 0, 'steal5', 1), [0, 0]); assert.deepEqual(applySurprise([0, 3], 0, 'steal5', 1), [3, 0]); assert.deepEqual(applySurprise([0, 40], 0, 'steal5', 1), [5, 35]);
+  assert.deepEqual(applySurprise([0, 20], 0, 'give5', 1), [0, 20], 'nothing to give'); assert.deepEqual(applySurprise([8, 0], 0, 'give5', 1), [3, 5]); assert.deepEqual(applySurprise([2, 0], 0, 'give5', 1), [0, 2]);
+  assert.deepEqual(applySurprise([0, 20], 0, 'swap', 1), [20, 0]); assert.deepEqual(applySurprise([20, 0], 0, 'swap', 1), [0, 20]); assert.deepEqual(applySurprise([0, 0], 0, 'swap', 1), [0, 0]);
+  assert.equal(surpriseNote([0, 20], [20, 0], 0, 'swap', 1, ['Minh', 'Monster']), 'Minh and Monster swap scores');
+  assert.equal(surpriseNote([0, 0], [0, 0], 0, 'steal5', 1, ['Minh', 'Monster']), 'Monster has nothing to steal');
+  for (const sc of [[0, 0], [0, 7], [7, 0], [3, 3]]) for (const k of ['double', 'steal5', 'give5', 'swap']) assert.ok(applySurprise(sc, 0, k, 1).every(n => n >= 0));
+});
+
+test('monster: three moods, anything else is calm, markup only', () => {
+  const calm = monsterSvg('calm', 'mon'), yum = monsterSvg('yum'), ouch = monsterSvg('ouch');
+  assert.match(calm, /^<svg class="mon" viewBox="0 0 200 190"/); assert.notEqual(calm, yum); assert.notEqual(yum, ouch); assert.notEqual(calm, ouch);
+  for (const bad of ['', 'angry', undefined, '__proto__', 'toString']) assert.equal(monsterSvg(bad).replace(/class=""/, ''), monsterSvg('calm').replace(/class=""/, ''), String(bad));
+  for (const s of [calm, yum, ouch]) { assert.doesNotMatch(s, /<script|onload|href=/i); assert.equal((s.match(/<svg/g) || []).length, 1); assert.match(s, /#7a4fd0/); }
+});
+
+import { SOLO_SURPRISE_INFO, SURPRISE_INFO, soloSetTap, soloBumpSide } from '../src/lib/osad-games/engine.mjs';
+
+test('solo: the surprise card never speaks of a team, and the team card is unchanged', () => {
+  const want = { double: 'Nhân đôi điểm của con', steal5: 'Lấy 5 điểm của quái vật', give5: 'Tặng quái vật 5 điểm', swap: 'Đổi điểm với quái vật' };
+  for (const k of SURPRISES) {
+    assert.equal(SOLO_SURPRISE_INFO[k].vi, want[k], k);
+    assert.doesNotMatch(JSON.stringify(SOLO_SURPRISE_INFO[k]), /đội|team|các con|cả lớp/i, k);
+    assert.equal(SOLO_SURPRISE_INFO[k].needsTarget, SURPRISE_INFO[k].needsTarget, k);
+    assert.equal(SOLO_SURPRISE_INFO[k].icon, SURPRISE_INFO[k].icon, k);
+  }
+  assert.equal(SURPRISE_INFO.double.vi, 'Nhân đôi điểm của đội'); assert.equal(SURPRISE_INFO.swap.vi, 'Đổi điểm với đội khác');
+  for (const k of SURPRISES) assert.doesNotMatch(surpriseNote([5, 9], applySurprise([5, 9], 0, k, 1), 0, k, 1, ['Minh', 'Monster']), /team/i, k);
+});
+
+test('solo round 4: tapping the open set does nothing; teams switch exactly as before', () => {
+  assert.equal(soloSetTap(true, 1, 1), -1); assert.equal(soloSetTap(true, 1, 0), 0); assert.equal(soloSetTap(true, 0, 2), 2);
+  assert.equal(soloSetTap(false, 1, 1), 1); assert.equal(soloSetTap(false, 1, 0), 0); assert.equal(soloSetTap(undefined, 0, 0), 0);
+});
+
+test('solo: the bump goes to the side that gained', () => {
+  assert.equal(soloBumpSide([10, 0], [5, 5]), 1); assert.equal(soloBumpSide([0, 8], [5, 3]), 0); assert.equal(soloBumpSide([10, 0], [20, 0]), 0); assert.equal(soloBumpSide([4, 4], [4, 4]), 0);
+});
+
+test('soloName: invisible-only is empty; the cut is on visible characters', () => {
+  for (const bad of ['​', '​​​', '  ㅤ ', 'ﾠ', 'ᅟᅠ', '‍', '\u0007']) assert.equal(soloName(bad), 'Player', JSON.stringify(bad));
+  assert.match(soloName('​Minh'), /Minh/);
+  const e = 'é'; // e + combining acute = one visible letter
+  assert.equal(soloName(e.repeat(12) + 'xx'), e.repeat(12), 'twelve letters, no accent cut off');
+  const fam = '👨‍👩‍👧'; assert.equal(soloName(fam.repeat(13)), fam.repeat(12), 'an emoji family is never split');
+  assert.equal(soloName('A' + e.repeat(20)).startsWith('Aé'), true);
+});
+
+test('soloName fallback (no Intl.Segmenter): a decomposed Vietnamese name keeps its accents', () => {
+  const dec = 'Nguyễn Thại Hương'; // decomposed letters
+  const out = soloName(dec, false);
+  assert.equal(out, dec.normalize('NFC').slice(0, 12).trim(), 'cut on composed letters, nothing split');
+  assert.equal(out, 'Nguyễn Thại'.normalize('NFC'));
+  assert.equal(soloName('é'.repeat(14), false), 'é'.repeat(12));
+  assert.equal(soloName('​', false), 'Player');
+});

@@ -5,7 +5,9 @@
 import {
   SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, mixSeed, answerOrder, tileBoard, nextTurn, applyAward,
   applySurprise, surpriseNote, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, winnerTitle, missedList,
+  SOLO_SURPRISE_INFO, soloSetTap, soloBumpSide, soloAward, soloName, soloResult, soloHeights, soloAnswer2, soloCloseSet,
 } from '../lib/osad-games/engine.mjs';
+import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
 
 const API = '/api/admin/osad-games';
@@ -37,22 +39,23 @@ const storeClear = () => { mem = null; try { window.sessionStorage.removeItem(ST
 // ---------- state ----------
 let G: any = null; // the running game (saved)
 const SU: any = { // setup screen
-  stories: [], classes: [], classId: '', sel: '', teamsN: 4, names: TEAMS.map(t => t.name), opts: { surprises: true, timer: false },
+  stories: [], classes: [], classId: '', sel: '', teamsN: 4, names: TEAMS.map(t => t.name), kid: '', opts: { surprises: true, timer: false },
   listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '',
 };
-const T: any = { pack: null, picUrl: '', units: [], np: 5, timer: 0, bump: -1, resume: false, resumeErr: '' };
+const T: any = { pack: null, picUrl: '', units: [], np: 5, timer: 0, clock: 0, lockAt: 0, bump: -1, resume: false, resumeErr: '' };
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const sent = (i: number) => T.pack.sentences[i];
 const quiz = () => T.pack.extra.quiz;
-const clearT = () => { clearTimeout(T.timer); T.timer = 0; };
+const clearT = () => { clearTimeout(T.timer); T.timer = 0; clearTimeout(T.clock); T.clock = 0; };
 const stopAll = () => { audio.stop(); clearT(); };
 const persist = () => { if (G) storeSet(JSON.stringify(G)); };
 
 win.__state = () => ({
-  stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.names.slice(0, SU.teamsN),
+  stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.teamsN === 1 ? [soloName(SU.kid)] : SU.names.slice(0, SU.teamsN),
   turn: G ? G.turn : 0, tilesUsed: G ? [...G.tilesUsed] : [], found: foundNow(), listened: G ? G.listened : 0, ready: SU.load.state === 'ready',
+  solo: G ? !!G.solo : SU.teamsN === 1, mood: G && G.solo && G.den ? G.den.m : 'calm',
 });
 function foundNow() {
   const m = G && G.r4 && G.r4.models && G.r4.models[G.r4.set];
@@ -62,6 +65,7 @@ function foundNow() {
 // ---------- html helpers ----------
 const teamChip = (i: number, extra = '') => `<span class="team t${i + 1}${extra}"><i>${TEAMS[i].icon}</i>${esc(G.names[i])}<span class="pts">${G.scores[i]}</span></span>`;
 function bar(r: number) {
+  if (G.solo) return soloBar(r);
   const d = ROUNDS[r] as any;
   const chips = G.names.map((_: string, i: number) => teamChip(i, ((G.round === 3 || G.round === 6) && G.turn === i ? ' turn' : '') + (T.bump === i ? ' bump' : ''))).join('');
   return `<div class="bar"><div class="round"><span class="no">${d.icon}</span><div><b>Round ${r} · ${d.title}</b><small>${d.vi}</small></div></div><span class="grow"></span><div class="teams" id="teams">${chips}</div></div>`;
@@ -95,6 +99,44 @@ function lightChunks(t: number) {
 }
 const speedBtns = () => `<span class="speed"><button class="${G.fast ? '' : 'on'}" data-act="speed" data-v="slow">Slow</button><button class="${G.fast ? 'on' : ''}" data-act="speed" data-v="fast">Normal</button></span>`;
 const timerBar = (sec: number, force = false) => (G.opts.timer || force ? `<div class="tbox" aria-hidden="true"><i style="--dur:${sec}s"></i></div>` : '');
+
+// ---------- solo: one kid against the Monster (side 0 = the kid, side 1 = the Monster) ----------
+// Round texts that change for one kid; everything else is the same as the team game.
+const SOLO_ROUND: Record<number, { title?: string; vi?: string }> = {
+  2: { vi: 'Nghe câu, chỉ đúng tranh' },
+  3: { vi: 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội' },
+  5: { vi: 'Nghe xong, con nhắc lại thật to' },
+  6: { title: 'Retell' },
+};
+const DEN_LINE: Record<string, string> = { wrong: 'Sai rồi, quái vật được điểm', slow: 'Hết giờ, quái vật được điểm', skip: 'Bỏ qua, quái vật được điểm', wrong2: 'Sai 2 lần, quái vật được điểm' };
+const CALM = () => ({ m: 'calm', p: 0, w: '' });
+function soloBar(r: number) {
+  const d = { ...(ROUNDS[r] as any), ...(SOLO_ROUND[r] || {}) };
+  const m = (G.den && G.den.m) || 'calm';
+  const kid = `<span class="team t1 turn${T.bump === 0 ? ' bump' : ''}"><i>☀</i>${esc(G.names[0])}<span class="pts">${G.scores[0]}</span></span>`;
+  const mon = `<span class="team mn${T.bump === 1 ? ' bump' : ''}"><i>${monsterSvg(m, 'face')}</i>Monster<span class="pts">${G.scores[1]}</span></span>`;
+  return `<div class="bar"><div class="round"><span class="no">${d.icon}</span><div><b>Round ${r} · ${d.title}</b><small>${d.vi}</small></div></div><span class="grow"></span><div class="teams solo" id="teams">${kid}${mon}</div></div>`;
+}
+// The Monster's corner: a speech bubble when somebody just got points, then the Monster in its mood.
+function denHtml() {
+  const d = G.den || CALM();
+  let say = '';
+  if (d.m === 'yum') say = `<div class="say up" role="status">Yum! +${d.p}${DEN_LINE[d.w] ? `<small>${DEN_LINE[d.w]}</small>` : ''}</div>`;
+  else if (d.m === 'ouch') say = `<div class="say dn" role="status">Ouch!<small>${esc(G.names[0])} +${d.p}</small></div>`;
+  return `<div class="den">${say}${monsterSvg(d.m, 'mon ' + d.m)}</div>`;
+}
+// Pay one result from the table. `den` = show the Monster's reaction (rounds 2, 3 and 6).
+function soloStep(round: number, result: string, den: boolean) {
+  const b = G.scores;
+  G.scores = soloAward(b, round, result);
+  settleReaction(round, result, den, b);
+}
+// The bar bump, the Monster's mood and the sound after a result has been paid (`before` = the scores before it).
+function settleReaction(round: number, result: string, den: boolean, b: number[]) {
+  const dk = G.scores[0] - b[0], dm = G.scores[1] - b[1];
+  if (dk > 0) { T.bump = 0; if (den) G.den = { m: 'ouch', p: dk, w: '' }; audio.ding(round === 5 ? 1 : 3); }
+  else if (dm > 0) { T.bump = 1; if (den) G.den = { m: 'yum', p: dm, w: result }; audio.bonk(); }
+}
 
 // ============================== SETUP ==============================
 
@@ -130,21 +172,47 @@ function renderSetup() {
   if (L.state === 'loading') ready = `<span class="ready wait">Đang tải tiếng và tranh… ${L.step}/${L.total}<span class="prog-bar"><i style="width:${Math.round((100 * L.step) / L.total)}%"></i></span></span>`;
   else if (L.state === 'ready') ready = '<span class="ready" id="ready">✓ Sounds and pictures loaded<br><span class="vi">Đã tải xong, mất mạng giữa giờ vẫn chơi được</span></span>';
   else if (L.state === 'error') ready = `<span class="ready err" role="alert">${esc(SU.error || MSG_LOAD)}</span><button class="btn" data-act="retry-load">Thử lại</button>`;
-  const teamRows = Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name">Team <input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('');
+  const solo = SU.teamsN === 1;
+  const teamRows = solo
+    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Player" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Monster</div><small>Con sai thì quái vật được điểm</small></div></div>`
+    : Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name">Team <input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('');
   app.innerHTML = `<div class="tv">
     <div class="bar"><h1>Live class</h1><span class="tip" style="margin-left:6px">Lớp học trực tiếp · mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Admin</a>${cls}</div>
     <div class="wrap">
       <div class="card panel"><div class="h2">1 · Pick the story <span class="vi">· Chọn truyện</span></div>${left}</div>
-      <div class="card panel"><div class="h2">2 · Teams <span class="vi">· Chia đội</span></div>
-        <div class="count"><span class="vi" style="margin-right:4px">How many</span>${[2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
+      <div class="card panel"><div class="h2">${solo ? '2 · Players <span class="vi">· Người chơi</span>' : '2 · Teams <span class="vi">· Chia đội</span>'}</div>
+        <div class="count"><span class="vi" style="margin-right:4px">How many</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
         ${teamRows}
         <div class="h2" style="margin-top:4px">3 · Options <span class="vi">· Tuỳ chọn</span></div>
         <div class="opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Surprise tiles · Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Timer · Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
-        <div class="rounds">${ROUNDS.slice(1).map((r: any, i) => `<span><b>✓</b> ${i + 1} ${r.title}</span>`).join('')}</div>
+        <div class="rounds">${ROUNDS.slice(1).map((r: any, i) => `<span><b>✓</b> ${i + 1} ${solo && i === 5 ? 'Retell' : r.title}</span>`).join('')}</div>
         <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' ? '' : ' disabled'}>Start ▶</button>${ready}</div>
       </div>
     </div></div>`;
+  if (solo) fitKidInput();
 }
+// A wide name is shrunk until the whole of it shows; it is never cut.
+function fitToWidth(el: HTMLElement, minFrac = 0.45) {
+  el.style.fontSize = '';
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const base = parseFloat(getComputedStyle(el).fontSize);
+  let px = base;
+  // written in rem, so the fitted size follows the window by itself (the page is sized in rem)
+  while (el.scrollWidth > el.clientWidth + 1 && px > base * minFrac) { px -= 0.5; el.style.fontSize = px / root + 'rem'; }
+}
+function fitKidInput() {
+  const i = app.querySelector<HTMLInputElement>('input[data-kid]');
+  if (i) fitToWidth(i);
+}
+// Solo screens only: refit the shown names (no re-render, focus and typed value untouched).
+function refitNames() {
+  if (G ? !G.solo : SU.teamsN !== 1) return;
+  app.querySelectorAll<HTMLElement>('.duel .step .nm').forEach(el => fitToWidth(el, 0.3));
+  fitKidInput();
+}
+let refitRaf = 0;
+window.addEventListener('resize', () => { cancelAnimationFrame(refitRaf); refitRaf = requestAnimationFrame(refitNames); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitNames);
 
 async function fetchJson(url: string) {
   const r = await fetch(url, { credentials: 'same-origin' });
@@ -222,11 +290,13 @@ function updateLoadProgress() {
 async function startGame() {
   if (SU.load.state !== 'ready') return;
   try { await audio.unlock(); } catch (e) { /* silent room: the game still runs */ }
-  const n = SU.teamsN;
+  const solo = SU.teamsN === 1;
+  const n = solo ? 2 : SU.teamsN;
   G = {
-    v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
+    v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: solo ? [soloName(SU.kid), 'Monster'] : SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
     opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
     tilesUsed: [], tileRes: {}, rec: { quizWrong: {} },
+    ...(solo ? { solo: true, den: CALM() } : {}),
   };
   enterRound(1);
 }
@@ -236,18 +306,20 @@ async function startGame() {
 function enterRound(r: number) {
   stopAll();
   G.round = r;
+  if (G.solo) G.den = CALM(); // the Monster calms down when a new round opens
   if (r === 1) { G.r1 = { si: 0, state: 'pause' }; render(); T.timer = setTimeout(() => r1Play(0), 400); }
   else if (r === 2) {
-    G.r2 = { queue: shuffleSeeded(T.units.map((_: any, i: number) => i), mixSeed(G.seed, 'r2queue', 0)), k: 0, awarded: -1, revealed: false };
+    G.r2 = { queue: shuffleSeeded(T.units.map((_: any, i: number) => i), mixSeed(G.seed, 'r2queue', 0)), k: 0, awarded: -1, revealed: false, ...(G.solo ? { res: '', pick: -1, timing: false } : {}) };
     render(); T.timer = setTimeout(r2Play, 600);
   } else if (r === 3) { G.r3 = { open: null, phase: '', showAns: false, tried: [], retry: -1, note: '' }; render(); }
-  else if (r === 4) { G.r4 = { set: 0, models: [fixModel(T.pack.sentences, T.pack.extra.fix[0]), null], si: 0, started: false, stopped: false, reading: false, finished: false, team: -1, wrong: [], msg: '' }; render(); T.timer = setTimeout(() => r4Read(0), 700); }
+  else if (r === 4) { G.r4 = { set: 0, models: [fixModel(T.pack.sentences, T.pack.extra.fix[0]), null], si: 0, started: false, stopped: false, reading: false, finished: false, team: -1, wrong: [], msg: '', ...(G.solo ? { paid: [null, null], readDone: [0, 0] } : {}) }; render(); T.timer = setTimeout(() => r4Read(0), 700); }
   else if (r === 5) { G.r5 = { si: 0, auto: true, phase: 'idle' }; render(); T.timer = setTimeout(() => r5Go(0), 500); }
   else if (r === 6) { G.r6 = { k: 0, done: false }; render(); }
 }
 
 function nextRound() {
   stopAll();
+  if (G.solo && G.round === 4) r4Close(); // the Monster is paid for the words nobody caught, once per set
   if (G.round >= 6) { G.stage = 'end'; audio.tada(); render(); return; }
   enterRound(G.round + 1);
 }
@@ -259,6 +331,13 @@ function renderRound() {
   else if (r === 4) html += r4Html(); else if (r === 5) html += r5Html(); else html += r6Html();
   app.innerHTML = `<div class="tv">${html}</div>`;
   T.bump = -1;
+  if (G.solo && r === 3) fitQuestion();
+}
+// The longest question with four long answers must fit: shrink the text in two steps before anything is cut.
+function fitQuestion() {
+  const q = app.querySelector<HTMLElement>('.q');
+  if (!q) return;
+  for (const c of ['f1', 'f2']) { if (q.scrollHeight <= q.clientHeight + 1) break; q.classList.add(c); }
 }
 
 // ---------- round 1: Listen ----------
@@ -286,7 +365,21 @@ function r1Play(si: number) {
 // ---------- round 2: Which picture? ----------
 const r2Unit = () => T.units[G.r2.queue[G.r2.k]];
 const r2Panels = () => shuffleSeeded(Array.from({ length: T.np }, (_, i) => i), mixSeed(G.seed, 'r2panels', G.r2.k));
+function r2HtmlSolo() {
+  const R = G.r2, u = r2Unit(), panels = r2Panels(), total = R.queue.length, done = !!R.res, last = R.k >= total - 1;
+  const tiles = panels.map((p: number, i: number) => {
+    const c = done ? (p === u.si ? ' right' : R.res === 'wrong' && p === R.pick ? ' faded' : '') : '';
+    return `<button class="pc${c}" data-act="r2-pick" data-p="${p}" style="--p:${p}"${done ? ' disabled' : ''} aria-label="${i + 1}"><img src="${T.picUrl}" alt="" draggable="false"><b>${i + 1}</b></button>`;
+  }).join('');
+  const mid = done ? `<span class="r2txt">${esc(u.text)}</span>` : `<span class="r2txt ask">Which picture? <span class="vi">(${R.k + 1} / ${total}) · Bức tranh nào?</span></span>`;
+  const main = !done ? '<button class="btn" data-act="r2-skip">Skip · Bỏ qua</button>' : last ? nextBtn() : '<button class="btn sun" data-act="r2-next">Next sentence ▶</button>';
+  const exit = done && last ? '' : '<button class="btn ghost" data-act="next-round">Next round ▶</button>';
+  const clock = G.opts.timer && !done ? `<div class="tbox${R.timing ? '' : ' idle'}" aria-hidden="true"><i style="--dur:10s"></i></div>` : '';
+  return `<div class="stage solo2"><div class="lcol"><div class="pics" style="--np:${T.np}">${tiles}</div>${clock}
+    <div class="row"><button class="btn" data-act="r2-replay">🔊 Play again</button>${mid}${exit}${main}</div></div>${denHtml()}</div>`;
+}
 function r2Html() {
+  if (G.solo) return r2HtmlSolo();
   const R = G.r2, u = r2Unit(), panels = r2Panels(), total = R.queue.length;
   const tiles = panels.map((p: number, i: number) => panelTile(p, i + 1, R.revealed ? (p === u.si ? 'right' : 'faded') : '')).join('');
   const right = panels.indexOf(u.si) + 1;
@@ -296,11 +389,78 @@ function r2Html() {
     <div class="ctl"><button class="btn" data-act="r2-replay">🔊 Replay</button><button class="btn" data-act="r2-reveal"${R.revealed ? ' disabled' : ''}>👁 Reveal</button>${teamBtns('team', [], R.awarded)}
     <button class="btn" data-act="r2-next"${last ? ' disabled' : ''}>${R.awarded >= 0 || R.revealed ? 'Next' : 'Nobody'} ▶</button><span class="grow"></span><span class="tip">Tap the team that answered first: +10 · Chạm đội trả lời đúng trước</span>${nextBtn()}</div>`;
 }
-function r2Play() { const u = r2Unit(); audio.playSeg(u.s, u.e, G.fast, null, null); }
+function r2Play() {
+  const u = r2Unit();
+  if (G.solo && G.opts.timer && !G.r2.res) { // the 10 s start when the sentence has been spoken; "Play again" starts them again
+    clearTimeout(T.clock); G.r2.timing = false; render();
+    audio.playSeg(u.s, u.e, G.fast, null, r2StartClock);
+    return;
+  }
+  audio.playSeg(u.s, u.e, G.fast, null, null);
+}
+function r2StartClock() {
+  if (!G || G.stage !== 'game' || G.round !== 2 || G.r2.res) return;
+  G.r2.timing = true; render();
+  clearTimeout(T.clock);
+  T.clock = setTimeout(() => { if (G && G.round === 2 && !G.r2.res) { r2Settle('slow', -1); render(); } }, 10000);
+}
+// One answer per sentence: the first result wins; a double tap, a tap after Skip or after the time ran out gives nothing.
+function r2Settle(res: string, pick: number) {
+  const R = G.r2;
+  if (R.res) return;
+  stopAll();
+  const before = G.scores, a = soloAnswer2(before, R.res, res); // the rule itself lives in the engine (one answer per sentence)
+  if (!a.paid) return;
+  R.res = a.res; R.pick = pick; R.timing = false;
+  G.scores = a.scores;
+  settleReaction(2, res, true, before);
+}
+function r2Pick(p: number) {
+  if (!G.solo || G.round !== 2 || G.r2.res) return;
+  r2Settle(p === r2Unit().si ? 'right' : 'wrong', p);
+  render();
+}
+function r2Continue() {
+  const R = G.r2;
+  if (!G.solo || !R.res) return;
+  if (R.k < R.queue.length - 1) { R.k++; R.res = ''; R.pick = -1; R.timing = false; G.den = CALM(); render(); r2Play(); }
+  else nextRound();
+}
 
 // ---------- round 3: Mystery tiles ----------
 const board = () => tileBoard(quiz().length, { surprises: G.opts.surprises, seed: G.seed });
+function r3HtmlSolo() {
+  const R = G.r3, b = board(), cols = Math.ceil(b.length / 2);
+  const tiles = b.map((t: any) => {
+    const res = G.tileRes[t.no];
+    if (res) {
+      if (res.k === 'sp') { const inf = (SURPRISE_INFO as any)[res.sp]; return `<button class="tile sp" disabled>${inf.icon}<br><small>${inf.en}</small></button>`; }
+      return `<button class="tile ${res.k}" disabled>${res.k === 'ok' ? '✓' : '✗ 👾'}</button>`;
+    }
+    return `<button class="tile" data-act="tile" data-no="${t.no}"${R.open ? ' tabindex="-1"' : ''}>${t.no}</button>`;
+  }).join('');
+  const nq = quiz().length;
+  const tip = `${b.length} tiles: ${nq} questions${G.opts.surprises ? ' + 4 surprises (×2 · steal 5 · give 5 · swap)' : ''}. · ${nq} câu hỏi${G.opts.surprises ? ' + 4 ô bất ngờ' : ''}`;
+  return `<div class="stage solo2"><div class="main"><div class="board${R.open ? ' dimmed' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${tiles}</div>${R.open ? r3OverlaySolo(b[R.open - 1]) : ''}</div>${denHtml()}</div>
+    <div class="ctl">${R.open ? '' : `<span class="tip">${tip}</span><span class="grow"></span>${nextBtn()}`}</div>`;
+}
+function r3OverlaySolo(tile: any) {
+  const R = G.r3;
+  if (tile.kind === 'sp') {
+    const inf = (SOLO_SURPRISE_INFO as any)[tile.sp];
+    return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${inf.en}</b><span>${inf.vi}</span></div></div><p class="note-big">${esc(R.note)}</p><div class="who"><span class="grow"></span><button class="btn sun" data-act="r3-ok">OK ▶</button></div></div>`;
+  }
+  const q = quiz()[tile.qi], decided = R.phase === 'done';
+  const order = answerOrder(q.a, mixSeed(G.seed, 'answers', tile.qi));
+  const answers = order.map((a: any, i: number) => {
+    const bad = R.wrongPick.includes(i), cls = decided && a.correct ? ' right' : bad ? ' wrong' : '';
+    return `<button class="a${cls}" data-act="r3-pick" data-i="${i}"${decided || bad ? ' disabled' : ''}><b>${'ABCD'[i]}</b>${esc(a.text)}</button>`;
+  }).join('');
+  return `<div class="card q"><div class="qhead"><span class="qno">${tile.no}</span><span class="qtxt">${esc(q.q)}</span></div><div class="ans">${answers}</div>${G.opts.timer && R.phase === 'ask' ? timerBar(30) : ''}
+    <div class="who"><button class="btn" data-act="r3-play">🔊 Play the sentence</button>${R.msg ? `<span class="again" role="status">${esc(R.msg)}</span>` : ''}<span class="grow"></span>${decided ? '<button class="btn sun" data-act="r3-back">Back to the tiles ▶</button>' : ''}</div></div>`;
+}
 function r3Html() {
+  if (G.solo) return r3HtmlSolo();
   const R = G.r3, b = board(), cols = Math.ceil(b.length / 2);
   const tiles = b.map((t: any) => {
     const res = G.tileRes[t.no];
@@ -344,11 +504,12 @@ function r3Open(no: number) {
   const R = G.r3;
   if (R.open || G.tilesUsed.includes(no)) return;
   const t = board()[no - 1];
-  G.r3 = { open: no, phase: 'ask', showAns: false, tried: [G.turn], retry: -1, note: '' };
+  G.r3 = { open: no, phase: 'ask', showAns: false, tried: [G.turn], retry: -1, note: '', ...(G.solo ? { wrongPick: [], msg: '' } : {}) };
+  if (G.solo) G.den = CALM(); // a new tile opens: the Monster calms down
   if (t.kind === 'sp') {
     const inf = (SURPRISE_INFO as any)[t.sp];
-    if (inf.needsTarget) G.r3.phase = 'sp-target';
-    else { applySp(t.sp, undefined); }
+    if (inf.needsTarget && !G.solo) G.r3.phase = 'sp-target';
+    else { applySp(t.sp, G.solo && inf.needsTarget ? 1 : undefined); } // solo: the other side is always the Monster
   }
   render();
 }
@@ -357,7 +518,7 @@ function applySp(kind: string, target: any) {
   G.scores = after;
   G.r3.note = surpriseNote(before, after, G.turn, kind, target, G.names);
   G.r3.phase = 'sp-done';
-  T.bump = G.turn;
+  T.bump = G.solo ? soloBumpSide(before, after) : G.turn; // solo: the chip of the side that gained (the Monster when the kid gives points)
   audio.ding(2);
 }
 function r3Close(res: any) {
@@ -365,11 +526,35 @@ function r3Close(res: any) {
   G.tilesUsed.push(no);
   G.tileRes[no] = res;
   G.r3 = { open: null, phase: '', showAns: false, tried: [], retry: -1, note: '' };
-  G.turn = nextTurn(G.turn, G.n);
+  if (!G.solo) G.turn = nextTurn(G.turn, G.n);
+  audio.stop();
+  render();
+}
+// Solo: a question is decided on the answer itself, so the tile is marked and paid once, at that moment; "Back" only closes the card.
+function r3Pick(i: number) {
+  const R = G.r3;
+  if (!G.solo || !R.open || R.phase !== 'ask') return;
+  const tile = board()[R.open - 1];
+  if (tile.kind !== 'q') return;
+  const order = answerOrder(quiz()[tile.qi].a, mixSeed(G.seed, 'answers', tile.qi));
+  if (!(i >= 0 && i < order.length) || R.wrongPick.includes(i)) return;
+  const decide = (k: string) => { R.phase = 'done'; R.msg = ''; G.tilesUsed.push(R.open); G.tileRes[R.open] = { k }; };
+  if (order[i].correct) { soloStep(3, R.wrongPick.length ? 'right2' : 'right', true); decide('ok'); }
+  else {
+    R.wrongPick.push(i);
+    if (R.wrongPick.length >= 2) { soloStep(3, 'wrong2', true); G.rec.quizWrong[tile.qi] = (G.rec.quizWrong[tile.qi] || 0) + 1; decide('no'); }
+    else { R.msg = 'Còn một cơ hội! +5'; audio.bonk(); }
+  }
+  render();
+}
+function r3Back() {
+  if (!G.solo || !G.r3.open || G.r3.phase !== 'done') return;
+  G.r3 = { open: null, phase: '', showAns: false, tried: [], retry: -1, note: '' };
   audio.stop();
   render();
 }
 function r3Team(t: number) {
+  if (G.solo) return;
   const R = G.r3;
   if (!R.open) return;
   const tile = board()[R.open - 1];
@@ -378,13 +563,13 @@ function r3Team(t: number) {
 }
 function r3Right() {
   const R = G.r3;
-  if (!R.open) return;
+  if (!R.open || G.solo) return;
   if (R.phase === 'ask') { G.scores = applyAward(G.scores, G.turn, 10); T.bump = G.turn; audio.ding(3); r3Close({ k: 'ok', team: G.turn }); }
   else if (R.phase === 'retry' && R.retry >= 0) { G.scores = applyAward(G.scores, R.retry, 5); T.bump = R.retry; audio.ding(1); r3Close({ k: 'ok', team: R.retry }); }
 }
 function r3Wrong() {
   const R = G.r3;
-  if (!R.open) return;
+  if (!R.open || G.solo) return;
   const tile = board()[R.open - 1];
   const bump = () => { const w = G.rec.quizWrong; w[tile.qi] = (w[tile.qi] || 0) + 1; audio.bonk(); };
   if (R.phase === 'ask') { bump(); R.phase = 'retry'; R.retry = -1; if (R.tried.length >= G.n) r3Close({ k: 'no', team: G.turn }); else render(); }
@@ -406,28 +591,35 @@ function r3PlaySentence() {
 // ---------- round 4: Stop! Fix it ----------
 const r4Model = () => G.r4.models[G.r4.set];
 function r4Html() {
-  const R = G.r4, m = r4Model(), toks = fixRender(m), sents = T.pack.sentences;
+  const R = G.r4, m = r4Model(), sents = T.pack.sentences;
+  const closed = !!(G.solo && R.paid[R.set]); // solo: this set has been paid, nothing more comes from it
+  const toks = G.solo ? fixRender(m).map((t: any, j: number) => ({ ...t, o: m.toks[j].w })) : fixRender(m);
   const bySent = sents.map((_: any, si: number) => toks.filter((t: any) => t.si === si));
   const text = bySent.map((ts: any[], si: number) => {
     const cls = !R.started ? 's' : si < R.si ? 's read' : si === R.si ? 's now' : 's';
-    const words = ts.map((t: any) => (t.fixed ? `<span class="fixed">${esc(t.w)}</span>` : t.err >= 0 && R.stopped && si === R.si ? `<span class="fake">${esc(t.w)}</span>` : esc(t.w))).join(' ');
+    const words = ts.map((t: any) => (closed && t.err >= 0 && !t.fixed && t.si < R.readDone[R.set] ? `<span class="fake">${esc(t.w)}</span> <span class="fixed">${esc(t.o)}</span>` : t.fixed ? `<span class="fixed">${esc(t.w)}</span>` : t.err >= 0 && R.stopped && si === R.si ? `<span class="fake">${esc(t.w)}</span>` : esc(t.w))).join(' ');
     return `<span class="${cls}">${words}</span>`;
   }).join(' ');
   const errIdx = R.stopped ? fixErrIn(m, R.si) : -1;
   let box: string;
-  if (!R.stopped) {
+  if (closed) {
+    const p = R.paid[R.set], found = `<div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
+    box = p.n > 0 ? `<div class="verdict yum" role="status"><b>Yum! +${5 * p.n}</b><span>Còn ${p.n} chữ sai chưa bắt được</span></div>${found}`
+      : m.found >= m.errs.length ? `<div class="verdict ouch" role="status"><b>Ouch!</b><span>Bắt hết chữ sai rồi!</span></div>${found}`
+        : `<div class="verdict" role="status"><span>Bộ này đã xong</span></div>${found}`;
+  } else if (!R.stopped) {
     box = `<div class="label">Hô “Stop!” khi thấy chữ sai · Call “Stop!”</div><div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
   } else if (errIdx < 0) {
     box = `<div class="msg good" role="status">Câu này không còn chữ sai · Nothing wrong here</div><div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
   } else {
     const e = m.errs[errIdx], opts = shuffleSeeded(e.opts, mixSeed(G.seed, 'fixopts' + R.set, errIdx));
-    box = `<div class="label">Which team stopped first? · Đội nào hô trước?</div><div class="teams2">${teamBtns('team', [], R.team)}</div>
-      <div class="label">The right word is… · Chữ đúng là…</div><div class="opts4">${opts.map((o: string) => `<button class="o${R.wrong.includes(o) ? ' wrong' : ''}" data-act="r4-opt" data-o="${esc(o)}"${R.wrong.includes(o) ? ' disabled' : ''}>${esc(o)}</button>`).join('')}</div>
+    box = `${G.solo ? '' : `<div class="label">Which team stopped first? · Đội nào hô trước?</div><div class="teams2">${teamBtns('team', [], R.team)}</div>
+      `}<div class="label">The right word is… · Chữ đúng là…</div><div class="opts4">${opts.map((o: string) => `<button class="o${R.wrong.includes(o) ? ' wrong' : ''}" data-act="r4-opt" data-o="${esc(o)}"${R.wrong.includes(o) ? ' disabled' : ''}>${esc(o)}</button>`).join('')}</div>
       ${R.msg ? `<div class="msg" role="alert">${esc(R.msg)}</div>` : ''}<div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
   }
   const sub = R.stopped ? 'the voice paused on this sentence · đã dừng ở câu này' : 'bấm khi nghe thấy chữ sai · press when you hear it';
   const done = m.found >= m.errs.length;
-  return `<div class="stage two"><div class="card text" id="fixtext">${text}</div><div class="side"><button class="stop${R.stopped ? '' : ' idle'}" data-act="stop" aria-label="Stop"> STOP!<small>${sub}</small></button><div class="card box">${box}</div></div></div>
+  return `<div class="stage two"><div class="card text" id="fixtext">${text}</div><div class="side"><button class="stop${R.stopped ? '' : ' idle'}" data-act="stop" aria-label="Stop"${closed ? ' disabled' : ''}> STOP!<small>${sub}</small></button><div class="card box">${box}</div></div></div>
     <div class="ctl"><button class="btn" data-act="r4-again">🔊 Play again</button><button class="btn sun" data-act="r4-keep"${R.finished && !R.stopped ? ' disabled' : ''}>▶ Keep reading</button>
     <span class="setsw"><button class="${R.set === 0 ? 'on' : ''}" data-act="r4-set" data-v="0">Set 1</button><button class="${R.set === 1 ? 'on' : ''}" data-act="r4-set" data-v="1">Set 2 · second play</button></span>
     <span class="tip">${done ? 'Tìm đủ rồi! All found! 🎉' : `The voice reads the REAL story; the screen shows ${m.errs.length} wrong words. · Giọng đọc truyện đúng, màn hình có ${m.errs.length} chữ sai.`}</span><span class="grow"></span>${nextBtn()}</div>`;
@@ -440,13 +632,26 @@ function r4Read(si: number) {
   render();
   const s = sent(si);
   audio.playSeg(s.s, s.e, G.fast, null, () => {
+    if (G.solo) R.readDone[R.set] = Math.max(R.readDone[R.set], si + 1); // this sentence was read to its end
     if (si + 1 < n) T.timer = setTimeout(() => { if (G.round === 4 && G.r4.reading) r4Read(si + 1); }, 350);
-    else { R.reading = false; R.finished = true; render(); }
+    else { R.reading = false; R.finished = true; r4Close(); render(); }
   });
+}
+// Solo: when the voice has finished a set, or the teacher leaves it, the Monster gets 5 for every wrong word nobody caught in the
+// sentences that were read to their end. Once per set: R.paid[set] is the lock, and it is saved with the game.
+function r4Close() {
+  const R = G.r4;
+  if (!G.solo || !R) return;
+  const m = R.models[R.set], c = soloCloseSet(G.scores, R.paid, R.set, m, R.readDone[R.set]); // the lock and the sum live in the engine
+  if (!c.done) return;
+  R.paid = c.paid; G.scores = c.scores;
+  if (c.n) { T.bump = 1; G.den = { m: 'yum', p: 5 * c.n, w: '' }; audio.bonk(); }
+  else if (m.found >= m.errs.length) G.den = { m: 'ouch', p: 0, w: '' };
 }
 function r4Stop() {
   const R = G.r4;
   if (!R.started || R.stopped) return;
+  if (G.solo && R.paid[R.set]) return;
   stopAll();
   Object.assign(R, { reading: false, stopped: true, wrong: [], msg: '', team: -1 });
   render();
@@ -454,10 +659,12 @@ function r4Stop() {
 function r4Opt(word: string) {
   const R = G.r4, m = r4Model(), ei = fixErrIn(m, R.si);
   if (ei < 0) return;
-  if (R.team < 0) { R.msg = 'Chọn đội trước nhé · Pick a team first'; render(); return; }
+  if (G.solo && R.paid[R.set]) return;
+  if (!G.solo && R.team < 0) { R.msg = 'Chọn đội trước nhé · Pick a team first'; render(); return; }
   if (word === m.errs[ei].word) {
+    if (G.solo) { G.scores = soloAward(G.scores, 4, 'fixed'); T.bump = 0; } else {
     G.scores = applyAward(G.scores, R.team, 10);
-    T.bump = R.team;
+    T.bump = R.team; }
     R.models[R.set] = fixMarkFound(m, ei);
     Object.assign(R, { team: -1, wrong: [], msg: '' });
     if (R.models[R.set].found >= R.models[R.set].errs.length) audio.tada(); else audio.ding(3);
@@ -466,6 +673,7 @@ function r4Opt(word: string) {
 }
 function r4SetSwitch(v: number) {
   stopAll();
+  r4Close(); // leaving a set pays what was missed in it (once)
   const R = G.r4;
   if (!R.models[v]) R.models[v] = fixModel(T.pack.sentences, T.pack.extra.fix[v]);
   Object.assign(R, { set: v, si: 0, started: false, stopped: false, reading: false, finished: false, team: -1, wrong: [], msg: '' });
@@ -478,13 +686,13 @@ function r5Html() {
   const R = G.r5, si = R.si, s = sent(si), n = T.pack.sentences.length;
   const gapSec = echoGap((s.e - s.s) / (G.fast ? 1 : T.pack.slow || 0.85));
   let line: string;
-  if (R.phase === 'gap') line = `<span class="turn-say">Your turn! <span class="vi">· Đến lượt các con!</span></span>${esc(s.text)}`;
+  if (R.phase === 'gap') line = `<span class="turn-say">Your turn! <span class="vi">· ${G.solo ? 'Đến lượt con!' : 'Đến lượt các con!'}</span></span>${esc(s.text)}`;
   else if (R.phase === 'play') line = chunksHtml(s, 'todo');
   else line = `${R.phase === 'idle' && si >= n - 1 ? '<span class="turn-say">✓ Hết truyện · End of story</span>' : ''}${esc(s.text)}`;
   const pbtn = R.phase === 'play' || R.phase === 'gap' ? '❚❚ Pause' : '▶ Play';
   return `<div class="stage">${picBox(s.si)}<div class="card line" id="line">${line}</div>${R.phase === 'gap' ? timerBar(+gapSec.toFixed(2), true) : ''}${dots(si, n)}</div>
     <div class="ctl"><button class="btn" data-act="prev" aria-label="Câu trước">⏮ <span class="key">←</span></button><button class="btn sun" data-act="pause">${pbtn} <span class="key">space</span></button><button class="btn" data-act="next" aria-label="Câu sau">⏭ <span class="key">→</span></button>
-    <button class="btn" data-act="r5-auto" aria-pressed="${R.auto}">Auto-advance: ${R.auto ? 'on' : 'off'}</button>${speedBtns()}${teamBtns('team').replace(/<span class="key">/g, '<span class="key">+5 ')}
+    <button class="btn" data-act="r5-auto" aria-pressed="${R.auto}">Auto-advance: ${R.auto ? 'on' : 'off'}</button>${speedBtns()}${G.solo ? `<button class="btn tm t1" data-act="team" data-t="0"><i>☀</i>${esc(G.names[0])} +5</button>` : teamBtns('team').replace(/<span class="key">/g, '<span class="key">+5 ')}
     <span class="grow"></span>${nextBtn()}</div>`;
 }
 function r5Go(si: number) {
@@ -504,7 +712,18 @@ function r5Go(si: number) {
 }
 
 // ---------- round 6: Retell relay ----------
+function r6HtmlSolo() {
+  const R = G.r6, np = T.np, kid = esc(G.names[0]);
+  if (R.done) {
+    return `<div class="stage solo2"><div class="lcol"><div class="card line" style="margin:auto;padding:2.5rem 3.75rem"><span class="turn-say">🎉 Retell finished!</span>${kid} kể rất hay · Great retelling!</div></div>${denHtml()}</div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
+  }
+  return `<div class="stage solo2"><div class="lcol"><div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
+    <div class="card line" id="line"><span class="turn-say">${kid}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${dots(R.k, np)}</div>${denHtml()}</div>
+    <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Hint</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${kid} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (with hint)</button><button class="btn" data-act="r6-skip">Skip ▶</button>
+    <span class="grow"></span><span class="tip">Panel ${R.k + 1} of ${np} · Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
+}
 function r6Html() {
+  if (G.solo) return r6HtmlSolo();
   const R = G.r6, np = T.np;
   if (R.done) {
     return `<div class="stage"><div class="card line" style="margin:auto;padding:40px 60px"><span class="turn-say">🎉 Retell relay finished!</span>Cả lớp kể rất hay · Great retelling!</div></div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
@@ -519,9 +738,18 @@ function r6Advance() {
   stopAll();
   const R = G.r6;
   R.k++;
-  G.turn = nextTurn(G.turn, G.n);
+  if (!G.solo) G.turn = nextTurn(G.turn, G.n);
   if (R.k >= T.np) R.done = true;
   render();
+}
+// Solo: one result per picture. A double tap would otherwise pay two pictures, so taps closer than 0.35 s are one tap.
+function r6Solo(result: string) {
+  if (!G.solo || G.round !== 6 || G.r6.done) return;
+  const now = performance.now();
+  if (now - T.lockAt < 350) return;
+  T.lockAt = now;
+  soloStep(6, result, true);
+  r6Advance();
 }
 function r6Hint() {
   const idx = T.pack.sentences.filter((s: any) => s.si === G.r6.k);
@@ -538,7 +766,30 @@ function underline(text: string, word: string) {
   const i = m.index + m[1].length;
   return esc(text.slice(0, i)) + '<u>' + esc(m[2]) + '</u>' + esc(text.slice(i + m[2].length));
 }
+function renderEndSolo() {
+  const kid = esc(G.names[0]), res = soloResult(G.scores, G.names[0]), H = soloHeights(G.scores), face = res.kind === 'kid' ? 'ouch' : res.kind === 'monster' ? 'yum' : 'calm';
+  const quizList = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: [], sentences: T.pack.sentences });
+  const items: string[] = quizList.map((m: any) => `<div class="miss"><div>${esc(m.text)}<small>${esc(m.note)}</small></div></div>`);
+  const r4 = G.r4;
+  if (r4 && r4.paid) r4.models.forEach((m: any, set: number) => {
+    const p = r4.paid[set];
+    if (m && p) p.miss.forEach((ei: number) => { const e = m.errs[ei], t = T.pack.sentences[e.s] ? T.pack.sentences[e.s].text : e.word; items.push(`<div class="miss"><div>“${underline(t, e.word)}”<small>Round 4 · missed</small></div></div>`); });
+  });
+  const miss = items.length ? items.join('') : '<div class="miss none"><div>Con trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
+  const conf = res.kind === 'kid' ? [['8%', '16%', 't1', 20], ['22%', '13%', 't4', -30], ['38%', '17%', 't3', 50], ['50%', '12%', '', -10], ['4%', '28%', '', 70], ['46%', '29%', 't1', 30]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('') : '';
+  const rematch = res.kind === 'kid' ? '' : '<button class="btn sun rematch" data-act="again">⚔ Rematch · Đấu lại</button>';
+  const btns = res.kind === 'kid' ? '<button class="btn ghost" data-act="again">Play again</button><button class="btn ghost" data-act="new-story">New story</button>' : '<button class="btn ghost" data-act="new-story">New story</button>';
+  app.innerHTML = `<div class="tv">${conf}
+    <div class="bar"><div class="round"><span class="no">${res.kind === 'kid' ? '🏆' : '🏁'}</span><div><b>${esc(G.title)} · finished!</b><small>Hết 6 vòng</small></div></div><span class="grow"></span>${btns}</div>
+    <div class="stage end soloend"><div class="left"><h1>${esc(res.title)}</h1>${res.line ? `<p class="endline">${res.line}</p>` : ''}
+      <div class="duel"><div class="col">${res.kind === 'kid' ? '<span class="crown">👑</span>' : ''}<div class="step t1" style="height:${H.kid / 16}rem"><span class="nm">${kid}</span><span class="pts">${G.scores[0]}</span></div></div>
+      <div class="col">${monsterSvg(face, 'mon ' + face + (res.kind === 'kid' ? ' lose' : ''))}<div class="step mn" style="height:${H.mon / 16}rem"><span>Monster</span><span class="pts">${G.scores[1]}</span></div></div></div></div>
+      <div class="card right-card">${rematch}<div class="label">Explain again · Giảng lại</div>${miss}
+      <div class="give">Nothing is saved about any child. · Không lưu gì về từng em.<br><b>Give 💎 by hand:</b> class page → <b>Thưởng</b> (as you do now).</div></div></div></div>`;
+  app.querySelectorAll<HTMLElement>('.duel .step .nm').forEach(el => fitToWidth(el, 0.3));
+}
 function renderEnd() {
+  if (G.solo) { renderEndSolo(); return; }
   const rows = podium(G.scores, G.names);
   const order = rows.length > 1 ? [rows[1], rows[0], ...rows.slice(2)] : rows;
   const H: Record<number, number> = { 1: 250, 2: 190, 3: 150, 4: 115 };
@@ -582,6 +833,7 @@ async function resumeGame() {
   if (G.r1) G.r1.state = G.r1.state === 'done' ? 'done' : 'pause';
   if (G.r4) Object.assign(G.r4, { reading: false });
   if (G.r5) G.r5.phase = 'idle';
+  if (G.solo && G.r2) G.r2.timing = false; // no running clock until the sentence is played again
   render();
 }
 function dropGame() {
@@ -594,6 +846,7 @@ function dropGame() {
 function onTeam(t: number) {
   if (!G || G.stage !== 'game' || t >= G.n) return;
   const r = G.round;
+  if (G.solo) { if (r === 5 && t === 0) { soloStep(5, 'echo', false); render(); } return; } // solo has no team to choose
   if (r === 2) {
     const R = G.r2;
     if (R.awarded < 0) { R.awarded = t; G.scores = applyAward(G.scores, t, 10); T.bump = t; audio.ding(3); render(); }
@@ -611,8 +864,9 @@ function pauseToggle() {
 }
 function r4Keep() {
   const R = G.r4;
+  if (G.solo) R.readDone[R.set] = Math.max(R.readDone[R.set], R.si + 1); // the voice moves past this sentence
   if (R.si + 1 < T.pack.sentences.length) r4Read(R.si + 1);
-  else { R.stopped = false; R.finished = true; render(); }
+  else { R.stopped = false; R.finished = true; r4Close(); render(); }
 }
 function stepSentence(d: number) {
   const r = G.round;
@@ -627,7 +881,7 @@ function act(name: string, el: HTMLElement) {
     case 'pick-story': if (d.key && d.key !== SU.sel) loadStory(d.key); break;
     case 'retry-load': loadStory(SU.sel); break;
     case 'retry-list': loadList(); break;
-    case 'teams-n': SU.teamsN = +(d.n as string); render(); break;
+    case 'teams-n': SU.teamsN = clamp(+(d.n as string) || 4, 1, 4); render(); break;
     case 'opt': SU.opts[d.o as string] = !SU.opts[d.o as string]; render(); break;
     case 'start': startGame(); break;
     // resume
@@ -635,7 +889,7 @@ function act(name: string, el: HTMLElement) {
     case 'resume-retry': loadStory(G.key); break;
     case 'resume-drop': dropGame(); break;
     // end
-    case 'again': { const g = G; G = { ...g, stage: 'game', seed: (Date.now() % 900000) + 1, scores: Array(g.n).fill(0), turn: 0, listened: 0, tilesUsed: [], tileRes: {}, rec: { quizWrong: {} }, r4: undefined }; enterRound(1); break; }
+    case 'again': { const g = G; G = { ...g, stage: 'game', seed: (Date.now() % 900000) + 1, scores: Array(g.n).fill(0), turn: 0, listened: 0, tilesUsed: [], tileRes: {}, rec: { quizWrong: {} }, r4: undefined, ...(g.solo ? { den: CALM() } : {}) }; enterRound(1); break; }
     case 'new-story': dropGame(); break;
     // shared
     case 'next-round': nextRound(); break;
@@ -647,28 +901,32 @@ function act(name: string, el: HTMLElement) {
     case 'hide': G.hide = !G.hide; render(); break;
     // round 2
     case 'r2-replay': r2Play(); break;
-    case 'r2-reveal': G.r2.revealed = true; render(); break;
-    case 'r2-next': { const R = G.r2; if (R.k < R.queue.length - 1) { R.k++; R.awarded = -1; R.revealed = false; render(); r2Play(); } break; }
+    case 'r2-reveal': if (!G.solo) { G.r2.revealed = true; render(); } break;
+    case 'r2-next': { if (G.solo) { r2Continue(); break; } const R = G.r2; if (R.k < R.queue.length - 1) { R.k++; R.awarded = -1; R.revealed = false; render(); r2Play(); } break; }
+    case 'r2-pick': r2Pick(+(d.p as string)); break;
+    case 'r2-skip': if (G.solo && G.round === 2 && !G.r2.res) { r2Settle('skip', -1); render(); } break;
     // round 3
     case 'tile': r3Open(+(d.no as string)); break;
     case 'r3-right': r3Right(); break;
     case 'r3-wrong': r3Wrong(); break;
-    case 'r3-nobody': r3Close({ k: 'no', team: G.turn }); break;
-    case 'r3-ok': r3Close({ k: 'sp', sp: board()[G.r3.open - 1].sp, team: G.turn }); break;
-    case 'r3-show': G.r3.showAns = !G.r3.showAns; render(); break;
+    case 'r3-nobody': if (!G.solo) r3Close({ k: 'no', team: G.turn }); break;
+    case 'r3-ok': if (G.r3.open && G.r3.phase === 'sp-done') r3Close({ k: 'sp', sp: board()[G.r3.open - 1].sp, team: G.turn }); break;
+    case 'r3-pick': r3Pick(+(d.i as string)); break;
+    case 'r3-back': r3Back(); break;
+    case 'r3-show': if (!G.solo) { G.r3.showAns = !G.r3.showAns; render(); } break;
     case 'r3-play': r3PlaySentence(); break;
     // round 4
     case 'stop': r4Stop(); break;
     case 'r4-opt': r4Opt(d.o as string); break;
     case 'r4-keep': r4Keep(); break;
     case 'r4-again': r4Read(G.r4.si); break;
-    case 'r4-set': r4SetSwitch(+(d.v as string)); break;
+    case 'r4-set': { const v = soloSetTap(G.solo, G.r4.set, +(d.v as string)); if (v >= 0) r4SetSwitch(v); break; }
     // round 5
     case 'r5-auto': G.r5.auto = !G.r5.auto; render(); break;
     // round 6
     case 'r6-hint': r6Hint(); break;
-    case 'r6-award': if (!G.r6.done) { G.scores = applyAward(G.scores, G.turn, +(d.p as string)); T.bump = G.turn; audio.ding(3); r6Advance(); } break;
-    case 'r6-skip': if (!G.r6.done) r6Advance(); break;
+    case 'r6-award': if (G.solo) r6Solo(+(d.p as string) === 5 ? 'hint' : 'right'); else if (!G.r6.done) { G.scores = applyAward(G.scores, G.turn, +(d.p as string)); T.bump = G.turn; audio.ding(3); r6Advance(); } break;
+    case 'r6-skip': if (G.solo) r6Solo('skip'); else if (!G.r6.done) r6Advance(); break;
   }
 }
 
@@ -683,8 +941,9 @@ function onPress(e: Event) {
 app.addEventListener('pointerdown', onPress);
 app.addEventListener('click', onPress);
 app.addEventListener('input', e => {
-  const i = (e.target as HTMLInputElement).dataset.team;
-  if (i !== undefined) SU.names[+i] = (e.target as HTMLInputElement).value;
+  const el = e.target as HTMLInputElement, i = el.dataset.team;
+  if (i !== undefined) SU.names[+i] = el.value;
+  else if (el.dataset.kid !== undefined) { SU.kid = el.value; fitKidInput(); }
 });
 app.addEventListener('change', e => {
   const t = e.target as HTMLSelectElement;
@@ -692,11 +951,27 @@ app.addEventListener('change', e => {
   else if (t.id === 'oldSel' && t.value) loadStory(t.value);
 });
 
+// Solo keys. Returns true when the key was used here. A focused button turns Enter into its own click, so Enter is left to it.
+function soloKey(k: string, onButton: boolean): boolean {
+  const r = G.round, key = k.length === 1 ? k.toLowerCase() : k;
+  if (r === 2) {
+    if (/^[1-9]$/.test(key)) { const panels = r2Panels(); if (+key <= panels.length) r2Pick(panels[+key - 1]); return true; }
+    if (key === 'ArrowRight' || (key === 'Enter' && !onButton)) { r2Continue(); return true; }
+  } else if (r === 3) {
+    const i = 'abcd'.includes(key) && key.length === 1 ? 'abcd'.indexOf(key) : /^[1-4]$/.test(key) ? +key - 1 : -1;
+    if (i >= 0) { r3Pick(i); return true; }
+    if (key === 'Enter' && !onButton && G.r3.open) { if (G.r3.phase === 'done') r3Back(); else if (G.r3.phase === 'sp-done') act('r3-ok', document.body); return true; }
+    if (key === 'r' || key === 'w') return true;
+  } else if (r === 6 && key === 'r') { r6Solo('right'); return true; }
+  return false;
+}
+
 document.addEventListener('keydown', e => {
   if (!G || G.stage !== 'game' || T.resume || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = ((e.target as HTMLElement) || ({} as any)).tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   const k = e.key;
+  if (G.solo && soloKey(k, tag === 'BUTTON')) { e.preventDefault(); return; }
   if (k === ' ') { e.preventDefault(); if (!e.repeat) pauseToggle(); }
   else if (k === 'ArrowLeft') { e.preventDefault(); stepSentence(-1); }
   else if (k === 'ArrowRight') { e.preventDefault(); stepSentence(1); }

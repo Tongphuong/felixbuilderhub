@@ -227,3 +227,96 @@ export function missedList({ quiz = [], quizWrong = {}, fixModels = [], sentence
   });
   return out;
 }
+
+// ---------- Live with 1 kid against the Monster (R2L-OSAD-LIVE-SOLO, additive) ----------
+// Two sides: scores[0] is the kid, scores[1] is the Monster. One table holds every number; one pure function applies it.
+// Each entry is [kid points, Monster points].
+export const SOLO_POINTS = {
+  2: { right: [10, 0], wrong: [0, 5], slow: [0, 5], skip: [0, 5] },
+  3: { right: [10, 0], right2: [5, 0], wrong2: [0, 10] },
+  4: { fixed: [10, 0], missed: [0, 5] },
+  5: { echo: [5, 0] },
+  6: { right: [10, 0], hint: [5, 0], skip: [0, 5] },
+};
+
+// Unknown round or result: the scores come back unchanged. `times` repeats the same result (the Monster's 5 per missed word).
+export function soloAward(scores, round, result, times = 1) {
+  const out = [...scores];
+  const row = Object.prototype.hasOwnProperty.call(SOLO_POINTS, round) ? SOLO_POINTS[round] : null;
+  const pts = row && Object.prototype.hasOwnProperty.call(row, result) ? row[result] : null;
+  const n = Math.trunc(Number(times));
+  if (!pts || out.length < 2 || !(n >= 1)) return out;
+  return applyAward(applyAward(out, 0, pts[0] * n), 1, pts[1] * n);
+}
+
+// The kid's name on the Live screen: typed text, trimmed, at most 12 letters; empty gives "Player".
+// A name of only invisible characters counts as empty; the cut is at 12 visible characters (graphemes), so an accent or an emoji is never split.
+const INVISIBLE = /[\p{White_Space}\p{Cc}\p{Cf}\p{Zl}\p{Zp}ᅟᅠㅤﾠ]/gu;
+// useSegmenter=false is the fallback for browsers without Intl.Segmenter: the name is composed (NFC) first, so a decomposed Vietnamese letter is one character.
+export function soloName(raw, useSegmenter = true) {
+  const t = String(raw ?? '').trim();
+  if (!t.replace(INVISIBLE, '')) return 'Player';
+  const seg = useSegmenter && typeof Intl !== 'undefined' && Intl.Segmenter;
+  const parts = seg ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map(x => x.segment) : Array.from(t.normalize('NFC'));
+  const s = parts.slice(0, 12).join('').trim();
+  return s.replace(INVISIBLE, '') ? s : 'Player';
+}
+
+// The surprise card for one kid: the other side is the Monster, so no line speaks of a team. Teams keep SURPRISE_INFO.
+export const SOLO_SURPRISE_INFO = {
+  double: { icon: '×2', en: 'Double!', vi: 'Nhân đôi điểm của con', needsTarget: false },
+  steal5: { icon: '⇠5', en: 'Steal 5!', vi: 'Lấy 5 điểm của quái vật', needsTarget: true },
+  give5: { icon: '5⇢', en: 'Give 5!', vi: 'Tặng quái vật 5 điểm', needsTarget: true },
+  swap: { icon: '⇄', en: 'Swap!', vi: 'Đổi điểm với quái vật', needsTarget: true },
+};
+
+// Round 4 set buttons: in solo, tapping the set that is already open does nothing (returns -1); teams switch exactly as before.
+export const soloSetTap = (solo, current, v) => (solo && v === current ? -1 : v);
+
+// Which side gets the bump after a surprise in solo: the side that gained (0 = kid, 1 = Monster).
+export const soloBumpSide = (before, after) => ((after[1] - before[1]) > (after[0] - before[0]) ? 1 : 0);
+
+// Wrong words nobody found in the sentences the voice read to their end (sentence indexes below `readDone`).
+export function soloMissedIdx(model, readDone) {
+  if (!model) return [];
+  const out = [];
+  model.errs.forEach((e, i) => { if (!e.found && e.s < readDone) out.push(i); });
+  return out;
+}
+
+// The end of a solo game: who won, the title and the one small line under it.
+export function soloResult(scores, name) {
+  const k = scores[0] || 0, m = scores[1] || 0;
+  if (k > m) return { kind: 'kid', diff: k - m, title: `${name} beats the Monster!`, line: '' };
+  if (m > k) {
+    const d = m - k;
+    return { kind: 'monster', diff: d, title: 'The Monster wins… this time!', line: d <= 20 ? `Quái vật thắng ${d} điểm thôi. Đấu lại nhé!` : 'Quái vật thắng lần này. Đấu lại nhé!' };
+  }
+  return { kind: 'draw', diff: 0, title: "It's a draw!", line: 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!' };
+}
+
+// Step heights (in px at 1280x720) for the two columns on the end screen: the leader is tall, the other follows the gap.
+export function soloHeights(scores) {
+  const k = scores[0] || 0, m = scores[1] || 0, top = Math.max(k, m);
+  if (k === m) return { kid: 240, mon: 240 };
+  const lead = (top - Math.min(k, m)) / top;
+  const win = Math.round(240 + 50 * Math.min(1, lead / 0.54));
+  const lose = Math.max(90, Math.round(win - (36 + 190 * lead)));
+  return k > m ? { kid: win, mon: lose } : { kid: lose, mon: win };
+}
+
+// Round 2, one answer per sentence: the first result is paid; any later result (double tap, tap after Skip or after time-out) pays nothing.
+export function soloAnswer2(scores, res, result) {
+  if (res) return { scores: [...scores], res, paid: false };
+  return { scores: soloAward(scores, 2, result), res: result, paid: true };
+}
+
+// Round 4, once per set: the Monster gets 5 for every wrong word nobody found in the sentences read to their end.
+// `paid[set]` is the lock (null = still open). A set where nothing was read and nothing was found stays open.
+export function soloCloseSet(scores, paid, set, model, readDone) {
+  const keep = { scores: [...scores], paid: [...paid], n: 0, done: false };
+  if (paid[set] || !model || (readDone === 0 && model.found === 0)) return keep;
+  const miss = soloMissedIdx(model, readDone), np = [...paid];
+  np[set] = { n: miss.length, miss };
+  return { scores: soloAward(scores, 4, 'missed', miss.length), paid: np, n: miss.length, done: true };
+}
