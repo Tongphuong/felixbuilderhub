@@ -466,6 +466,15 @@ test('alert games: the pack files of a PLAYED story are not listed (it is shown 
   assert.deepEqual(bucket.lists, [], 'both stories played: no list at all');
 });
 
+test('alert games: a PLAYED story of another week never appears in `others` (same-week filter)', async () => {
+  const { env, kv } = world();
+  await play(env, KID1, 'zz', 'pic', 2);
+  await withSub(kv, KID1, 'zz', 'L1_Zzz_01');
+  await saveOsadRecord(kv, KID1, { ...(await loadOsadRecord(kv, KID1)), games: { ...(await loadOsadRecord(kv, KID1)).games, L1_Apr_01: { pic: { best: 3, plays: 2, paid: 0 } } } }); // task `old`, week W0
+  const alert = await alertFor(env, KID1, 'zz');
+  assert.deepEqual(alert.games.others, []);
+});
+
 test('alert games: a hanging pack list or wake config -> no games after ONE 1.5 s deadline; a late rejection touches nothing (no unhandled rejection)', async () => {
   const unhandled = [];
   const onUnhandled = (reason) => unhandled.push(reason);
