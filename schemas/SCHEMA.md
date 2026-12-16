@@ -166,3 +166,32 @@ day:    { date: 'YYYY-MM-DD', n }               // daily event counter (VN date)
 | `GET /api/admin/classes/{id}/osad-results?code=&task=` or `?code=&week=` | one kid's game results (stations, bonus, listens, wrong questions, video state) for the marking screen / the board; read-only, damaged rows read as text (`unreadable:true`) |
 
 `GET /api/read2lead-progress` returns `homework_week` (null without a class) and no longer returns `homework_today`.
+
+## Self-reading of library stories (account store, R2L-SELF-READ + R2L-SELF-PATH)
+
+### Kid record `osad_self:{CODE}`
+
+Never mixed with `osad_hw:{CODE}`. Read and written only through `functions/lib/read2lead/osad-self-read.mjs`.
+
+```
+games:  { [story_id]: { [pic|boss|fix_mem]: { best: 0..3, plays, first_at, last_at } } }
+listens:{ [story_id]: n }
+weeks:  { [monday]: [story_id...] }        // newest 12 weeks
+day:    { date, paid, n }                  // Vietnam date; paid = diamonds today (cap 200), n = events (cap 400)
+wake:   { [story_id]: { awake:[panel], voiced:[panel], np, plays, runs, secs, tries?, first_at, last_at } }
+```
+
+`story_id` is the library id (`c1-b01-s05`), not the homework story key. `wake` is the retell ("Wake the Story"): `awake`/`voiced` belong to the run in progress; when every picture is voiced the run pays 10 (inside the day cap), `runs` goes up by 1 and both lists start empty. A Worker from before 2026-12-17 drops `wake` when it saves this record (only matters after a rollback).
+
+### Speaking counters
+
+`selfsay-rl:{CODE}` = `{ m:{k:minute index, n}, d:{k:Vietnam date, n} }` (30 a minute, 150 a day) and `selfsay-day` = `{ date, n }` (all children together, 5,000 a Vietnam day). TTL 2 days, written only for an accepted call. No audio, transcript or score is stored.
+
+### Routes
+
+| Route | Notes |
+|---|---|
+| `GET /api/read2lead-self-stories?code=` | `ready` story ids, the day, and `mine[story_id]` = `{listens, pic, boss, fix_mem, plays, listened, wake?}` |
+| `GET /api/read2lead-self-pack`, `GET /api/read2lead-self-asset` | approved packs only |
+| `POST /api/read2lead-self-play` | a finished game, or `event:'wake'` for one woken picture |
+| `POST /api/read2lead-self-say` | scores one take; account route state `self-say`; shares its form check, engine call and scoring with `read2lead-homework-say` |
