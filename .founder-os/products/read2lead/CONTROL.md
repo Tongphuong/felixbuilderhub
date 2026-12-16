@@ -8,7 +8,7 @@
   - Then FROZEN: fixes only, no features.
 - **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
 - Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
-- Last updated: 2026-12-16 (R2L-SELF-READ: see Current task).
+- Last updated: 2026-12-17 (R2L-SELF-PATH: see Current task).
   - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
     - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
     - R2, the "story week" practice steps (ticks, not 💎): pictures next;
@@ -23,6 +23,37 @@
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
+
+- Task ID: R2L-SELF-PATH (self-reading works like homework: picture first, listen and read, then 5 challenges with a scored retell)
+- Status: active
+- Status notes:
+  - 2026-12-16: Phương, after the release: "the public story didn't have the retell? … no picture were introduce … the reading must be like homework, where people read, then go through each challenge". Retell: "The computer scores it". Plan approved. Public sign-up stays OFF until this is live and his phone check is done. The gift shop waits.
+- Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_SELF_READ.md` §9; plan `~/.claude/plans/twinkling-booping-axolotl-of-2bfa65f8-be77-4bea-884a-abf9cb000074.md`; drawing `_ops/outbox/osad-self-read/mocks/path.png`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-self-path`, branch claude-bg/mark-self-path.
+  - Steve: worktree `.claude/worktrees/steve-self-path`, branch claude-bg/steve-self-path.
+  - Two packets in parallel: disjoint files, contracts fixed in spec §9.3. Integration order: Mark, then Steve.
+- Starting commit: local main with R2L-XMAS-STORY-TITLE merged; live Pages f07eb74f, live Worker a9dbc1ac.
+- Files owned: spec §9.6.
+- Acceptance criteria: B1–B9 (spec §9.5).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by workers. Stop and ask if a homework rule, a protected file or the pack schema would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: speech scoring on Workers AI, free up to about 210 minutes a day, hard stop at 5,000 takes a day for self-reading (under about USD 10 a month).
+- Reuse survey:
+  - Our homework path, games and Wake the Story with its server scorer: ADOPTED, a second way in.
+  - Whisper large v3 turbo on Workers AI: ADOPTED, already used for homework speaking.
+  - Azure Pronunciation Assessment: rejected, a new paid account, and the retell needs words heard, not sound-by-sound marks.
+  - SpeechAce / ELSA: rejected, monthly fees and children's voices in a new outside company.
+- Tradeoff watch: spec §9.7.
+  - SIGNAL: Workers AI use. QUERY: aiInferenceAdaptiveGroups sum(totalNeurons) by day, weekly in the first month. THRESHOLD: over 40,000 neurons in a day or USD 10 in a month → lower the daily stop.
+  - SIGNAL: steps ended by "Đi tiếp". QUERY: osad_self wake.tries totals, two weeks after sign-up opens. THRESHOLD: more than 1 in 4 → soften the pass mark.
+- Runtime bindings/secrets: no new one. AI, R2L_MEDIA and READ2LEAD_CODES as before.
+- State inventory: {class child / public child / expired} x {path story / plain story} x {new / listened before / played before / half-done retell / finished} x {microphone ok / refused / missing / inside Zalo} x {scorer ok / low / 503 / slow} x {audio, picture, state call ok / failed} x {under / at the daily limit} x 360, 390, 768, 1280 x {normal, Christmas}.
+- Operational reality: Pages first, then the Worker, same commit, only on Phương's new "Deploy to production", sign-up still off. Rollback = Worker a9dbc1ac + Pages f07eb74f.
+- Design self-verification: pending
+- Founder handoff: pending (pictures of every step, then "Deploy to production", then one story with the retell on his phone, then "Bật đăng ký")
+
+## Previous task — R2L-SELF-READ (released 2026-12-16; founder phone check moved to R2L-SELF-PATH)
 
 - Task ID: R2L-SELF-READ (self-reading with the three homework games, replays that pay, and the opening to the public)
 - Status: released
