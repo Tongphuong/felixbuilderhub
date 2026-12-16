@@ -252,10 +252,12 @@ export function soloAward(scores, round, result, times = 1) {
 // The kid's name on the Live screen: typed text, trimmed, at most 12 letters; empty gives "Player".
 // A name of only invisible characters counts as empty; the cut is at 12 visible characters (graphemes), so an accent or an emoji is never split.
 const INVISIBLE = /[\p{White_Space}\p{Cc}\p{Cf}\p{Zl}\p{Zp}ᅟᅠㅤﾠ]/gu;
-export function soloName(raw) {
+// useSegmenter=false is the fallback for browsers without Intl.Segmenter: the name is composed (NFC) first, so a decomposed Vietnamese letter is one character.
+export function soloName(raw, useSegmenter = true) {
   const t = String(raw ?? '').trim();
   if (!t.replace(INVISIBLE, '')) return 'Player';
-  const parts = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map(x => x.segment) : Array.from(t);
+  const seg = useSegmenter && typeof Intl !== 'undefined' && Intl.Segmenter;
+  const parts = seg ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map(x => x.segment) : Array.from(t.normalize('NFC'));
   const s = parts.slice(0, 12).join('').trim();
   return s.replace(INVISIBLE, '') ? s : 'Player';
 }

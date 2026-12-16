@@ -932,6 +932,33 @@ async function soloWide(browser, assets, base, ok, dir) {
     }
     await context.close();
   }
+  // the window changes size after the name was fitted (full screen -> window -> full screen): the name must still fit, with no re-render
+  {
+    const { context, page } = await newPage(browser, assets, base, { size: { width: 1920, height: 1080 }, init: fixNow });
+    if (!real) await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#app,#app *{font-family:"DejaVu Sans",sans-serif !important;font-weight:700 !important}'; document.head.append(s); }); });
+    await page.goto(base + '/admin/live');
+    await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', '[data-n="1"]');
+    await page.fill('input[data-kid]', WIDE);
+    await page.locator('input[data-kid]').focus();
+    const fits = () => page.$eval('input[data-kid]', i => i.scrollWidth <= i.clientWidth + 1);
+    for (const [w, h] of [[1920, 1080], [1024, 576], [1920, 1080], [1024, 576]]) {
+      await page.setViewportSize({ width: w, height: h }); await sleep(250);
+      assert.ok(await fits(), `setup field after resize to ${w}x${h}`);
+      assert.equal(await page.$eval('input[data-kid]', i => i.value), WIDE, 'the typed value is untouched');
+      assert.ok(await page.$eval('input[data-kid]', i => document.activeElement === i), 'focus stays in the field');
+    }
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    await injectEnd(page, [85, 90]);
+    const endFits = () => page.$eval('.duel .step.t1 .nm', n => ({ ok: n.scrollWidth <= n.clientWidth + 1, sw: n.scrollWidth, cw: n.clientWidth, t: n.textContent }));
+    for (const [w, h] of [[1920, 1080], [1024, 576], [1920, 1080], [1024, 576]]) {
+      await page.setViewportSize({ width: w, height: h }); await sleep(250);
+      const r = await endFits();
+      assert.equal(r.t, WIDE); assert.ok(r.ok, `end screen after resize to ${w}x${h}: scroll ${r.sw} > client ${r.cw}`);
+    }
+    await context.close();
+  }
   ok(`A 12-letter wide name (${WIDE}) is shrunk to fit, never cut: setup field, top bar and end step at 1280x720 and 1024x768 (${real ? 'real Fredoka' : 'wide fallback font'})`);
 }
 

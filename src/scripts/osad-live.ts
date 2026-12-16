@@ -194,14 +194,25 @@ function renderSetup() {
 // A wide name is shrunk until the whole of it shows; it is never cut.
 function fitToWidth(el: HTMLElement, minFrac = 0.45) {
   el.style.fontSize = '';
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const base = parseFloat(getComputedStyle(el).fontSize);
   let px = base;
-  while (el.scrollWidth > el.clientWidth + 1 && px > base * minFrac) { px -= 0.5; el.style.fontSize = px + 'px'; }
+  // written in rem, so the fitted size follows the window by itself (the page is sized in rem)
+  while (el.scrollWidth > el.clientWidth + 1 && px > base * minFrac) { px -= 0.5; el.style.fontSize = px / root + 'rem'; }
 }
 function fitKidInput() {
   const i = app.querySelector<HTMLInputElement>('input[data-kid]');
   if (i) fitToWidth(i);
 }
+// Solo screens only: refit the shown names (no re-render, focus and typed value untouched).
+function refitNames() {
+  if (G ? !G.solo : SU.teamsN !== 1) return;
+  app.querySelectorAll<HTMLElement>('.duel .step .nm').forEach(el => fitToWidth(el, 0.3));
+  fitKidInput();
+}
+let refitRaf = 0;
+window.addEventListener('resize', () => { cancelAnimationFrame(refitRaf); refitRaf = requestAnimationFrame(refitNames); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitNames);
 
 async function fetchJson(url: string) {
   const r = await fetch(url, { credentials: 'same-origin' });

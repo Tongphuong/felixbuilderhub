@@ -411,3 +411,12 @@ test('soloName: invisible-only is empty; the cut is on visible characters', () =
   const fam = '👨‍👩‍👧'; assert.equal(soloName(fam.repeat(13)), fam.repeat(12), 'an emoji family is never split');
   assert.equal(soloName('A' + e.repeat(20)).startsWith('Aé'), true);
 });
+
+test('soloName fallback (no Intl.Segmenter): a decomposed Vietnamese name keeps its accents', () => {
+  const dec = 'Nguyễn Thại Hương'; // decomposed letters
+  const out = soloName(dec, false);
+  assert.equal(out, dec.normalize('NFC').slice(0, 12).trim(), 'cut on composed letters, nothing split');
+  assert.equal(out, 'Nguyễn Thại'.normalize('NFC'));
+  assert.equal(soloName('é'.repeat(14), false), 'é'.repeat(12));
+  assert.equal(soloName('​', false), 'Player');
+});
