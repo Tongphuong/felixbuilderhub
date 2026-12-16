@@ -2,6 +2,7 @@
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import HomeworkModal from '../../components/admin/HomeworkModal.astro';
 import '../../styles/r2l-fonts.css';
+import '../../styles/osad-results.css';
 ---
 
 <AdminLayout
@@ -91,6 +92,7 @@ import '../../styles/r2l-fonts.css';
                     <div class="hwm__who"><span id="hwm-name" class="hwm__name"></span><span id="hwm-meta" class="hwm__lbl"></span></div>
                     <div class="hwm__stage"><video id="hwm-vid" controls playsinline preload="metadata"></video><p id="hwm-novid" class="hwm__novid" hidden></p></div>
                     <p class="hwm__tip">Mẹo: video tự phát; bấm Lưu là sang bạn tiếp và phát luôn.</p>
+                    <div id="hwm-results"></div>
                   </div>
                   <div class="hwm__card hwm__panel" id="hwm-panel">
                     <p class="hwm__ph">Tặng kim cương</p>
@@ -199,6 +201,7 @@ import '../../styles/r2l-fonts.css';
     import { renderMonster } from '../../lib/monster-avatar';
     import { copyStudentLink, LINK_TEXT } from '../../lib/student-link.mjs';
     import { QUICK_DIAMONDS, QUICK_NOTES, markingQueue, nextUnmarked, noteProblem, parseDiamonds, submittedLabel, weekOptions } from '../../lib/r2l-homework-v2-view.mjs';
+    import { createResultsLoader, storyBoxHtml, loadingBoxHtml, failedBoxHtml } from '../../lib/osad-results-view.mjs';
     import { INBOX_PATH, T as INBOX_T, hasUnsavedMark, resolveMarkTarget } from '../../lib/osad-inbox-view.mjs';
     import {
       fireRewardCannon,
@@ -955,6 +958,7 @@ import '../../styles/r2l-fonts.css';
         $hwm('hwm-name').textContent = ''; $hwm('hwm-meta').textContent = '';
         none.hidden = false; none.textContent = hwm.rows.some((r) => String(r.task_id) === hwm.taskId) ? 'Con đã chấm hết bài của tuần này.' : 'Chưa có bạn nào nộp bài tuần này.';
         $hwm('hwm-panel').hidden = true;
+        hideResults();
         return;
       }
       $hwm('hwm-panel').hidden = false; none.hidden = true; video.hidden = false;
@@ -966,7 +970,32 @@ import '../../styles/r2l-fonts.css';
       hwm.d = row.mark ? row.mark.diamonds : hwm.d;
       ($hwm<HTMLTextAreaElement>('hwm-note')).value = row.mark?.note ?? ($hwm<HTMLTextAreaElement>('hwm-note').value || '');
       hwmErr(''); renderQuick();
+      showResults(row);
     }
+
+    // "Kết quả game" box (spec 3.2). Nothing here awaits anything marking needs: it never touches the video, the 💎, the note or Save.
+    // A slow, failed, 404 or unreadable answer only changes this box; an answer that arrives late for another kid is dropped by the loader.
+    const resultsBox = $hwm('hwm-results');
+    const resultsKey = (row: MarkRow) => `${row.code}|${row.task_id}`;
+    let resultsRow: MarkRow | null = null;
+    const results = createResultsLoader({
+      fetch: (u: string) => fetch(u, { credentials: 'same-origin' }),
+      onState: (key: string, st: any) => {
+        if (!resultsRow || resultsKey(resultsRow) !== key) return;
+        try {
+          resultsBox.innerHTML = st.status === 'loading' ? loadingBoxHtml() : st.status === 'ok' ? storyBoxHtml(st.stories[0], { open: wide() }) : failedBoxHtml();
+        } catch { resultsBox.innerHTML = failedBoxHtml(); }
+      },
+    });
+    const resultsUrl = (row: MarkRow) => `/api/admin/classes/${encodeURIComponent(currentClass()!.id)}/osad-results?code=${encodeURIComponent(row.code)}&task=${encodeURIComponent(String(row.task_id))}`;
+    function showResults(row: MarkRow, force = false) {
+      try {
+        resultsRow = row;
+        results.show(resultsKey(row), resultsUrl(row), { force });
+      } catch { resultsBox.innerHTML = failedBoxHtml(); }
+    }
+    function hideResults() { resultsRow = null; results.clear(); resultsBox.replaceChildren(); }
+    resultsBox.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-gr-retry]') && resultsRow) showResults(resultsRow, true); });
 
     function renderQuick() {
       const quick = $hwm('hwm-quick'); quick.replaceChildren();
