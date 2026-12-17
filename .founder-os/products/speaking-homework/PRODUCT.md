@@ -4,7 +4,8 @@
 - Slug: speaking-homework
 - Founder: Phuong
 - Status: building
-- Founder approved: yes (2026-12-17, plan approved in chat: lesson plan, slides on the link, every child records)
+- Founder approved: yes
+- Approval details: 2026-12-17, plan approved in chat: lesson plan, slides on the link, every child records
 - Created: 2026-12-17
 
 ## User
