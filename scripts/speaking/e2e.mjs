@@ -7,6 +7,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
@@ -328,12 +329,15 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
 const WIDTHS = [[360, 780], [390, 844], [768, 1024], [1280, 800], [844, 390]];
 const results = [];
 const T = async (name, fn) => {
+  if (process.env.SPK_E2E_ONLY && !new RegExp(process.env.SPK_E2E_ONLY).test(name)) return;
   const t0 = Date.now();
   try { await fn(); results.push([name, true]); console.log('PASS  ' + name + '  (' + ((Date.now() - t0) / 1000).toFixed(1) + 's)'); }
   catch (e) { results.push([name, false]); console.log('FAIL  ' + name + '\n      ' + String(e && e.stack || e).split('\n').slice(0, 6).join('\n      ')); }
 };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const ARGS = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--no-first-run'];
+const TONE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'spk-e2e-')), 'tone.wav');
+fs.writeFileSync(TONE, wavBytes(4));   // the fake microphone plays this (looping), so the level meter has something to show
+const ARGS = ['--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + TONE, '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--no-first-run'];
 const launch = (args = ARGS) => chromium.launch({ executablePath: CHROME, headless: true, args });
 const shot = async (page, name) => { await page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: false }); };
 const PAGE_ERRORS = [];
@@ -532,7 +536,7 @@ async function main() {
       await page.getByRole('button', { name: 'Start recording' }).click(); await page.waitForSelector('#clock');
       assert.match(await text(page), /Last time you spoke for 0:58/); assert.equal(await page.locator('#wave u').count(), 28);
       await shot(page, 'c-recording-audio-390');
-      await page.waitForFunction(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0)) > 6, null, { timeout: 3000 }).catch(() => { throw new Error('the live level never moved'); });
+      await page.waitForFunction(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0)) > 6, null, { timeout: 3000 }).catch(async () => { throw new Error('the live level never moved: ' + JSON.stringify(await page.evaluate(() => ({ mon: window.R2LRecorder ? 'rec-ok' : 'no-recorder', h: [...document.querySelectorAll('#wave u')].slice(0, 5).map(u => u.style.height), clock: document.getElementById('clock')?.textContent })))); });
       await page.waitForSelector('[data-act=send]', { timeout: 12000 });     // max_s is 4: it stopped by itself
       const secs = await page.locator('.sub').first().innerText(); assert.match(secs, /0:0[3-6]/);
       await eachWidth(page, 'c-review-ielts');
@@ -550,7 +554,7 @@ async function main() {
       assert.equal(await zalo.page.evaluate(() => navigator.clipboard.readText()), url('Dũng')); assert.ok(await zalo.page.getByRole('button', { name: 'Hoặc chọn file có sẵn' }).isVisible());
       await shot(zalo.page, 'c-zalo-390'); await zalo.page.setViewportSize({ width: 360, height: 780 }); await noSideways(zalo.page, 'zalo@360'); await zalo.ctx.close();
 
-      const denied = await launch(['--mute-audio', '--no-first-run']);        // no fake-ui flag: the permission prompt is refused
+      const denied = await launch(['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--mute-audio', '--no-first-run']);        // the permission prompt is refused
       const d = await ctxPage(denied, base, { perms: [] });
       await d.page.goto(url('Dũng')); await d.page.waitForSelector('h1'); await d.page.getByRole('button', { name: 'Quay video' }).click(); await d.page.waitForSelector('.fix--warn[role=alert]');
       assert.match(await text(d.page), /Máy chưa cho dùng micro hoặc camera/); assert.match(await text(d.page), /ổ khóa/); await shot(d.page, 'c-permission-refused-390');
@@ -563,7 +567,7 @@ async function main() {
 
       const nodev = await launch(['--use-fake-ui-for-media-stream', '--mute-audio', '--no-first-run']);   // no fake device: nothing to record from
       const nd = await ctxPage(nodev, base); await nd.page.goto(url('Dũng')); await nd.page.waitForSelector('h1'); await nd.page.getByRole('button', { name: 'Quay video' }).click(); await nd.page.waitForSelector('.fix--warn[role=alert]');
-      const tn = await text(nd.page); assert.ok(/Máy không thấy micro|Máy chưa cho dùng|Chưa ghi được/.test(tn), 'no-device message: ' + tn.slice(0, 200)); assert.ok(await nd.page.getByRole('button', { name: 'Chọn file có sẵn' }).isVisible()); await shot(nd.page, 'c-no-camera-390');
+      const tn = await text(nd.page); assert.ok(/Máy không thấy micro|Máy chưa cho dùng|Chưa ghi được/.test(tn), 'no-device message: ' + tn.slice(0, 200)); assert.ok(await nd.page.getByRole('button', { name: 'Chọn file có sẵn', exact: true }).isVisible()); await shot(nd.page, 'c-no-camera-390');
       await nd.page.setInputFiles('input[type=file]', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }); await nd.page.waitForFunction(() => /File này không gửi được/.test(document.body.innerText)); await shot(nd.page, 'c-wrong-type-390');
       await nd.page.setInputFiles('input[type=file]', webm); await nd.page.waitForSelector('[data-act=send]'); await nd.page.getByRole('button', { name: 'Gửi cho Coach Felix' }).click(); await nd.page.waitForSelector('.sent');
       assert.equal(F.D.records.get('s_dung000001/w01').type, 'video/webm', 'a chosen file is sent with its own type');

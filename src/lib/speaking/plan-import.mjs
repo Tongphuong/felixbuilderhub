@@ -61,7 +61,8 @@ export function planDiff(current, incoming) {
   for (const w of incoming) {
     const old = cur.get(w.id);
     if (!old) { added.push(w.id); continue; }
-    const strip = x => JSON.stringify({ starts: x.starts, title: x.title, kind: x.kind, decks: x.decks || [], task: x.task || null });
+    const deck = d => ({ title: d.title, doc: d.doc, from: d.from ?? null, to: d.to ?? null });
+    const strip = x => JSON.stringify({ starts: x.starts, title: x.title, kind: x.kind, decks: (x.decks || []).map(deck), task: x.task || null });
     (strip(old) === strip(w) ? same : changed).push(w.id);
   }
   for (const [id, w] of cur) {
