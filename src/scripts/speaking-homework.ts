@@ -135,7 +135,17 @@ function shell(header: Node[], body: Node[], dock: Node[] | null, tabs: boolean)
   return { look, main, nodes };
 }
 
+/** A fast double tap must not land its second tap on the button that appears in the same spot (Stop after Record, Send after Stop,
+ *  Cancel after Send). Presses on those buttons are ignored for the first 700 ms after the screen changed. Not `disabled`: focus
+ *  stays and Enter key-repeat is covered too. */
+const TAP_GUARD_MS = 700;
+let shownAt = 0, shownKey = '';
+const tooSoon = () => performance.now() - shownAt < TAP_GUARD_MS;
+const afterGuard = (fn: () => void) => () => { if (tooSoon()) return; fn(); };
+
 function paint(look: string, main: HTMLElement, nodes: Node[]) {
+  const key = mode + (upload ? ':up' : '');
+  if (key !== shownKey) { shownKey = key; shownAt = performance.now(); }
   const ph = h('div', { class: 'ph ' + look }, ...nodes);
   document.body.className = 'bg-' + look;
   mount(app, ph);
@@ -344,7 +354,7 @@ function renderRecord(first = false) {
   body.push(h('div', { class: 'bar', id: 'barwrap', role: 'progressbar', 'aria-label': C.brand, 'aria-valuemin': '0', 'aria-valuemax': String(task.max_s), 'aria-valuenow': '0' }, h('i', { id: 'bar' })));
   body.push(h('p', { class: 'sr-only', id: 'live', role: 'status', 'aria-live': 'polite' }, ''));
   const st = steps(task, false); if (st) body.push(st);
-  const dock = [btn(waitingPerm ? VI.permBack : C.stop, '', stopOrLeave, { 'data-act': 'stop' }), h('small', {}, C.stopNote(clock(task.max_s)))];
+  const dock = [btn(waitingPerm ? VI.permBack : C.stop, '', afterGuard(stopOrLeave), { 'data-act': 'stop' }), h('small', {}, C.stopNote(clock(task.max_s)))];
   (dock[0] as HTMLElement).prepend(dot(true));
   const s = shell([], body, dock, false); paint(s.look, s.main, s.nodes);
   if (first) { const b = document.querySelector<HTMLElement>('[data-act=stop]'); b?.focus(); }
@@ -378,7 +388,7 @@ function renderReview() {
   }
   body.push(h('p', { class: 'say', role: 'status', 'aria-live': 'polite', id: 'say' }, status));
   const dock = [
-    btn(sending ? C.cancel : retrying ? C.resend : C.send, sending ? 'btn--o' : '', sending ? cancelUpload : () => void sendNow(), { 'data-act': sending ? 'cancel' : 'send' }),
+    btn(sending ? C.cancel : retrying ? C.resend : C.send, sending ? 'btn--o' : '', sending ? afterGuard(cancelUpload) : afterGuard(() => void sendNow()), { 'data-act': sending ? 'cancel' : 'send' }),
     sending ? null : btn(media === 'audio' ? C.retakeAudio : C.retake, 'btn--o', () => { discard(); retrying = false; mode = 'view'; tab = 'week'; const w = currentWeek(); if (w) void beginRecord(w); else render(); }, { 'data-act': 'retake' }),
     h('small', {}, media === 'audio' ? C.reviewNoteAudio : C.reviewNote),
   ].filter(Boolean) as Node[];

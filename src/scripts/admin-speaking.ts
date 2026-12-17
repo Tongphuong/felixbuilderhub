@@ -19,6 +19,7 @@ let records: any[] | null = null;        // GET student?id=
 let recordsFor = '';
 let flash: { kind: 'ok' | 'err'; text: string } | null = null;
 let job: { text: string } | null = null;
+let copying = false;                     // true for a whole slide copy / week start, INCLUDING while the "choose the PDF" box is open
 let privatePrompt: { deck: any; weekId: string; message: string; resolve: (f: File | null) => void } | null = null;
 let form: any = null;                    // the marking form values for the selected record
 const drafts = new Map<string, any>();   // half-written marks, one per record id, kept for the session and dropped after a save
@@ -367,7 +368,7 @@ function right() {
 function deckLine(week: any, d: any, i: number, c: any) {
   const copied = d.slides ? 'Đã chép ' + d.slides.count + ' slide' : 'Chưa chép slide';
   return h('li', {}, h('b', {}, d.title || 'Slide ' + (i + 1)), ' · ', copied, ' ',
-    h('button', { type: 'button', class: 'lk', 'data-act': 'update-slides', disabled: job ? true : null, onclick: () => void runCopy(c, week, [d], false) }, d.slides ? 'Cập nhật slide' : 'Chép slide'));
+    h('button', { type: 'button', class: 'lk', 'data-act': 'update-slides', disabled: job || copying ? true : null, onclick: () => { if (!copying) void runCopy(c, week, [d], false); } }, d.slides ? 'Cập nhật slide' : 'Chép slide'));
 }
 
 function weekCard(heading: string, w: any, upcoming: boolean, c: any) {
@@ -378,7 +379,7 @@ function weekCard(heading: string, w: any, upcoming: boolean, c: any) {
   if (t?.question) box.append(h('p', { class: 'mut sm' }, '“' + t.question + '”'));
   if ((w.decks || []).length) box.append(h('ul', { class: 'decks' }, ...w.decks.map((d: any, i: number) => deckLine(w, d, i, c))));
   if (upcoming) {
-    box.append(h('button', { type: 'button', class: 'btn', 'data-act': 'start-week', disabled: job ? true : null, onclick: () => void startWeek(c, w) }, 'Bắt đầu tuần này'),
+    box.append(h('button', { type: 'button', class: 'btn', 'data-act': 'start-week', disabled: job || copying ? true : null, onclick: () => { if (!copying) void startWeek(c, w); } }, 'Bắt đầu tuần này'),
       h('p', { class: 'mut sm' }, 'Thầy chép slide trước, rồi mở bài cho các bạn.'));
   } else {
     if (w.kind === 'mock' && !w.slides_opened_at) box.append(h('button', { type: 'button', class: 'btn', 'data-act': 'open-slides', onclick: () => void openSlides(c, w) }, 'Mở slide bài thi'),
@@ -418,7 +419,17 @@ function privateBox() {
 }
 
 /* ---------- copy slides + open ---------- */
-async function runCopy(c: any, week: any, decks: any[], thenOpen: boolean): Promise<string[]> {
+/** One copy or week start at a time. A nested call (startWeek -> runCopy) shares the flag of the outer one. */
+async function withCopying<T>(fn: () => Promise<T>): Promise<T> {
+  if (copying) return fn();
+  copying = true; render();
+  try { return await fn(); } finally { copying = false; render(); }
+}
+window.addEventListener('beforeunload', e => { if (copying) { e.preventDefault(); e.returnValue = 'Đang chép slide. Nếu thầy đóng trang, bản chép dở sẽ mất.'; } });
+const runCopy = (c: any, week: any, decks: any[], thenOpen: boolean) => withCopying(() => runCopyInner(c, week, decks, thenOpen));
+const startWeek = (c: any, w: any) => withCopying(() => startWeekInner(c, w));
+
+async function runCopyInner(c: any, week: any, decks: any[], thenOpen: boolean): Promise<string[]> {
   const problems: string[] = [];
   for (const d of decks) {
     let file: File | null = null;
@@ -443,7 +454,7 @@ async function runCopy(c: any, week: any, decks: any[], thenOpen: boolean): Prom
   return problems;
 }
 
-async function startWeek(c: any, w: any) {
+async function startWeekInner(c: any, w: any) {
   const need = (w.decks || []).filter((d: any) => !d.slides);
   const problems = need.length ? await runCopy(c, w, need, true) : [];
   job = { text: 'Đang mở bài cho các bạn…' }; render();
