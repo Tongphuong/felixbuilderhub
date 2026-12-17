@@ -358,7 +358,14 @@
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  function createWavRecorder(stream) {
+  // `maxSeconds` (optional, per recorder): how long the WAV engine keeps collecting. Default stays 120 for every
+  // existing caller; the speaking-homework page passes the task's own limit (SPK-HW).
+  function wavLimit(maxSeconds) {
+    const n = Number(maxSeconds);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 600) : WAV_MAX_SECONDS;
+  }
+
+  function createWavRecorder(stream, maxSeconds) {
     const Ctx = global.AudioContext || global.webkitAudioContext;
     const ctx = new Ctx();
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -369,7 +376,7 @@
     const processor = ctx.createScriptProcessor(4096, 1, 1);
     const buffers = [];
     let recording = false;
-    const maxSamples = ctx.sampleRate * WAV_MAX_SECONDS;
+    const maxSamples = ctx.sampleRate * wavLimit(maxSeconds);
     let collected = 0;
     processor.onaudioprocess = (event) => {
       if (!recording || collected >= maxSamples) return;
@@ -408,7 +415,7 @@
     const wanted = options.engine || engineChoice();
     if (wanted === 'wav') {
       try {
-        return createWavRecorder(stream);
+        return createWavRecorder(stream, options.maxSeconds);
       } catch {
         /* WAV engine unavailable — fall through to MediaRecorder */
       }
@@ -479,6 +486,7 @@
     createMediaRecorder,
     createRecorder,
     encodeWav,
+    wavLimit,
     appendTelemetry,
   };
 })(window);
