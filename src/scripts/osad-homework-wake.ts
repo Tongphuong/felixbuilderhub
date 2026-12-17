@@ -118,9 +118,10 @@ function states(opts: { cur?: number; round?: number } = {}): string[] {
 }
 function strip(h: number, o: { cur?: number; round?: number; even?: boolean; ticks?: boolean; minBig?: number } = {}) {
   const width = Math.max(200, Math.min(root().clientWidth || 390, 520) - 32);
-  const raw = Math.round(h * viewScale()) - (X.selfRead ? (W.fit || 0) : 0);
-  if (X.selfRead) W.floored = raw <= SELF_STRIP_MIN;   // homework keeps its strip heights exactly
-  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: X.selfRead ? Math.max(SELF_STRIP_MIN, raw) : raw, states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
+  const fit = FIT_SCREENS.includes(W.screen);   // the floor and the fit belong to the three microphone screens only (think, result, awake keep their heights)
+  const raw = Math.round(h * viewScale()) - (fit ? (W.fit || 0) : 0);
+  if (fit) W.floored = raw <= STRIP_MIN;
+  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: fit ? Math.max(STRIP_MIN, raw) : raw, states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
 }
 const bar = (label: string, right: string) => `<div class="wk-bar"><a class="wk-back" href="${esc(pathUrl())}">${BACK}${label}</a>${right}</div>`;
 const pill = (t: string) => `<span class="wk-pill">${t}</span>`;
@@ -131,9 +132,6 @@ const roundsHtml = (r: number) => `<div class="wk-rounds">${ROUND_NAMES.map((n, 
 const holeHtml = (text: string) => vanish(text).map((k: any) => k.hidden
   ? `${esc(k.lead)}<span class="wk-hole" style="min-width:${Math.max(48, k.w.length * 14 + 16)}px" aria-label="chỗ trống">${esc(k.first)}</span>${esc(k.trail)}`
   : esc(k.t)).join(' ');
-// Spec 9.8: while the child speaks, round 2 keeps the holes and round 3 shows no story text (the ready screen already did). Self-reading only for now;
-// homework keeps today's recording screen until Phương says yes: to make homework follow, change this one function to `() => true`.
-const hideWordsWhileRec = () => !!X.selfRead;
 const cant = () => W.micIssue === 'denied' ? MSG_DENIED : W.micIssue === 'no_mic' ? MSG_NOMIC : W.micIssue === 'no_recorder' ? MSG_NOREC : W.msg;
 const bookMs = () => Math.round(W.m.bookSeconds() * 1000);
 
@@ -145,12 +143,12 @@ function micBlock(opts: { recording?: boolean; label: string; act: string }) {
   return `<div class="wk-microw"><button class="wk-micr" type="button" data-act="${opts.act}" aria-label="${rec ? 'Đang nghe con nói. Bấm để dừng.' : esc(opts.label)}">${ring(0, rec)}<span class="wk-mic${rec ? ' rec' : ''}">${MIC}</span></button><span class="wk-mlab" role="status">${esc(opts.label)}</span></div>`;
 }
 
-// Self-reading, the screens with the microphone: when the page is taller than the phone, first the picture strip gives the difference back (never under SELF_STRIP_MIN),
-// then the sentence gets smaller (never under SELF_SEN_MIN, with tighter padding), so the ring is never cut off. Homework is untouched.
-const SELF_STRIP_MIN = 80, SELF_SEN_MAX = 31, SELF_SEN_MIN = 18;
+// The screens with the microphone (listen, ready, rec), self reading and homework alike: when the page is taller than the phone, first the picture strip gives the difference back (never under STRIP_MIN),
+// then the sentence gets smaller (never under SEN_MIN, with tighter padding), so the ring is never cut off. Other screens are not touched.
+const FIT_SCREENS = ['listen', 'rec', 'ready'], STRIP_MIN = 80, SEN_MAX = 31, SEN_MIN = 18;
 function render() {
   if (!W) return;
-  if (!X.selfRead || !['listen', 'rec', 'ready'].includes(W.screen)) { W.fit = 0; W.fz = 0; return renderOnce(); }
+  if (!FIT_SCREENS.includes(W.screen)) { W.fit = 0; W.fz = 0; return renderOnce(); }
   const key = `${W.screen}:${W.m.view().round}:${W.hint ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
   if (W.fitKey !== key) { W.fitKey = key; W.fit = 0; W.fz = 0; }
   renderOnce();
@@ -158,7 +156,7 @@ function render() {
     const sc = root().firstElementChild as HTMLElement | null, over = sc ? Math.ceil(sc.getBoundingClientRect().height - window.innerHeight) : 0;
     if (over <= 0) break;
     if (!W.floored) W.fit = (W.fit || 0) + over;
-    else if ((W.fz || SELF_SEN_MAX) > SELF_SEN_MIN) W.fz = Math.max(SELF_SEN_MIN, (W.fz || SELF_SEN_MAX) - 2);
+    else if ((W.fz || SEN_MAX) > SEN_MIN) W.fz = Math.max(SEN_MIN, (W.fz || SEN_MAX) - 2);
     else break;   // nothing left to give
     renderOnce();
   }
@@ -166,7 +164,7 @@ function render() {
 function renderOnce() {
   if (!W) return;
   const v = W.m.view(), tag = v.total ? pill(`Tranh ${v.number}/${v.total}`) : '';
-  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}${X.selfRead && W.fz ? ' wk-fitsen' : ''}" data-screen="${W.screen}"${X.selfRead && W.fz ? ` style="--wk-sen-fz:${W.fz}px"` : ''}>${html}</div>`; publish(); };
+  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}${W.fz ? ' wk-fitsen' : ''}" data-screen="${W.screen}"${W.fz ? ` style="--wk-sen-fz:${W.fz}px"` : ''}>${html}</div>`; publish(); };
   const s = W.screen, u = v.unit;
   if (s === 'start') {
     const aw = v.awake.filter((p: number) => playablePanels(W.pics).includes(p)).length, started = aw > 0;
@@ -191,7 +189,7 @@ function renderOnce() {
     const top = `${head}${strip(stripH, { cur: v.panel, round: r, minBig: 150, ticks: s === 'think' || s === 'result' })}${roundsHtml(r)}`;
     if (s === 'listen' || s === 'rec') {
       const rec = s === 'rec';
-      if (rec && r >= 2 && hideWordsWhileRec()) {
+      if (rec && r >= 2) {   // spec 9.8/9.9: while the child speaks, round 2 keeps the holes and round 3 shows no story text (self reading and homework alike)
         const hint = r === 3 && W.hint ? `<div class="wk-hint" role="status" lang="en">${esc(hintText(v.units))}</div>` : '';   // only if the child opened it before tapping
         set(`${top}${r === 2 ? `<div class="wk-sen" lang="en">${holeHtml(text)}</div>` : ''}<p class="wk-ask">${r === 2 ? 'Con nói cả câu nhé, cả chữ bị mất nữa!' : 'Con nhìn tranh và kể nhé!'}</p>${hint}<div class="wk-grow"></div>${micBlock({ recording: true, label: 'Đang nghe con nói…', act: 'stoptake' })}`);
         return;

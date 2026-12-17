@@ -2,7 +2,7 @@
 // R2L-OSAD-WAKE lane U + R2L-OSAD-SAY-SCORE (C1): "Wake the Story" in REAL Chrome, every API stubbed by route interception.
 // Launched by hand (not part of npm test):   npx astro build && node scripts/osad/wake-e2e.mjs [scenario ...] [--shots <dir>]
 // Scenarios (default: all): full resume denied nomic norecorder silent savefail off zalo doubletap hidden
-//   score lowgoon lowclosed s503 s429 s400 badjson hang abort offline late earned
+//   score lowgoon lowclosed s503 s429 s400 badjson hang abort offline late earned awakestrip hwrec hwsize
 // - The page is served WITH the site's real CSP and Permissions-Policy (the worker's strings, script hashes computed per page), because
 //   header-free local runs missed the block that killed every game in a live class on 2026-12-10. Any securitypolicyviolation fails a run.
 // - The fake child's voice = the first seconds of the real Birds a100.mp3 (read at run time from ~/work/onestory-data, never committed),
@@ -20,7 +20,7 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPictures } from '../../src/lib/osad-games/wake.mjs';
+import { buildPictures, vanish, hintText } from '../../src/lib/osad-games/wake.mjs';
 import { scoreSay, properWordsOf } from '../../functions/lib/read2lead/homework-say.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -60,7 +60,7 @@ const STOPW = new Set('a an the and or but to of in on at is are was were do doe
 const PROPER = properWordsOf(pack.sentences);
 const bare = w => w.replace(/[^A-Za-z'’-]/g, '');
 function transcriptFor(f, mode) {
-  const pic = PICS[Number(f.panel)];
+  const pic = (f.pics || PICS)[Number(f.panel)];
   const toks = (Number(f.round) === 3 ? pic.units.map(u => u.text).join(' ') : pic.units[Number(f.unit)].text).split(/\s+/).map(bare).filter(Boolean);
   const content = Number(f.round) === 3 ? toks.filter(w => !STOPW.has(w.toLowerCase()) && w.length >= 2) : toks;
   if (mode === 'pass') return content.join(' ');
@@ -79,7 +79,7 @@ function transcriptFor(f, mode) {
   return ''; // 'zero': nothing heard
 }
 function sayBody(f, mode = 'pass') {
-  const pic = PICS[Number(f.panel)];
+  const pic = (f.pics || PICS)[Number(f.panel)];
   return { ok: true, ...scoreSay({ round: Number(f.round), units: pic.units, unit: Number(f.unit), transcript: transcriptFor(f, mode), properWords: PROPER }) };
 }
 const parseForm = buf => {
@@ -150,14 +150,14 @@ async function stubApi(context, sv) {
     const weekBody = () => ({ ok: true, week_start: sv.week[0], due_date: sv.week[1], stories: [storyView(sv)], owed: [], owed_total: 0, listens: { count: 12, goal: 20 }, latest_mark: null });
     if (p === '/api/read2lead-progress') return json(route, { ok: true, progress: { student_name: 'Minh', homework_week: weekBody(), current_pack: null }, read2lead_state: { diamonds: sv.diamonds, streak_days: 3 }, original_pack_retired: false });
     if (p === '/api/read2lead-homework-week') { const body = weekBody(); if (q.get('task')) body.focus = storyView(sv); return json(route, body); }
-    if (p === '/api/read2lead-homework-pack') return json(route, { ok: true, story_key: pack.key, title: pack.title, sentences: pack.sentences, extra: pack.extra });
+    if (p === '/api/read2lead-homework-pack') return json(route, { ok: true, story_key: pack.key, title: pack.title, sentences: sv.sentences || pack.sentences, extra: pack.extra });
     if (p === '/api/read2lead-homework-asset') {
       const name = q.get('name');
       return route.fulfill({ status: 200, contentType: name === 'pic.jpg' ? 'image/jpeg' : 'audio/mpeg', body: name === 'a100.mp3' ? ASSETS.a100 : name === 'a85.mp3' ? ASSETS.a85 : ASSETS.pic });
     }
     if (p === '/api/read2lead-homework-say' && method === 'POST') {
       const f = parseForm(route.request().postDataBuffer() || Buffer.alloc(0));
-      f.ct = route.request().headers()['content-type'] || ''; f.at = Date.now();
+      f.ct = route.request().headers()['content-type'] || ''; f.at = Date.now(); f.pics = sv.pics;
       sv.says.push(f);
       const out = await sv.say(sv.says.length, f);
       if (out.hang) return new Promise(() => {});
@@ -431,9 +431,9 @@ async function doubletap(vb, base) {
   const before0 = say(h).length;
   await dbl('[data-act=mic]');
   await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
-  // spec 9.8 keeps HOMEWORK exactly as it was: round 2 recording still prints the full sentence (no holes, round-1 ask line)
+  // spec 9.9: homework follows 9.8 on listen/ready/rec: round 2 recording keeps the holes and says the round-2 ask line (the full B10 check is the scenario `hwrec`)
   const hwRec = await h.page.evaluate(() => ({ holes: document.querySelectorAll('#wk .wk-hole').length, t: document.getElementById('wk').innerText }));
-  assert.equal(hwRec.holes, 0, 'homework rec screen: no holes'); assert.ok(hwRec.t.includes('Đến lượt con! Nói giống sách nhé.') && !hwRec.t.includes('Con nói cả câu nhé, cả chữ bị mất nữa!'), 'homework rec screen is unchanged: ' + hwRec.t.slice(0, 120));
+  assert.ok(hwRec.holes > 0, 'homework rec screen, round 2: the holes stay'); assert.ok(hwRec.t.includes('Con nói cả câu nhé, cả chữ bị mất nữa!') && !hwRec.t.includes('Đến lượt con! Nói giống sách nhé.'), 'homework rec screen, round 2 ask line: ' + hwRec.t.slice(0, 120));
   s = await st(h.page); assert.equal(s.micIssue, null, 'two taps on the mic: never a mic problem');
   assert.equal(await gum(h), 1);
   ok('B2 double tap on the mic: one take starts, no "busy" lock-out, micIssue stays null');
@@ -633,7 +633,7 @@ async function earned(vb, base, { size, tag = 'earned' } = {}) {
   assertNothingUploaded(h, tag); await clean(h, tag); await h.context.close();
 }
 
-// homework keeps its "Wide awake!" strip exactly as on be5ba9dc: no 80 px floor on a small window (spec 9.8 polish, self mode only)
+// homework keeps its "Wide awake!" strip exactly as on be5ba9dc: no 80 px floor outside listen/ready/rec (spec 9.9)
 const AWAKE_STRIP_360x560 = 69   // measured on be5ba9dc;
 async function awakestrip(vb, base) {
   const sv = lastOne({ say: (n, f) => ({ body: sayBody(f, 'pass') }) });
@@ -646,6 +646,104 @@ async function awakestrip(vb, base) {
   assert.equal(Math.max(...hh), AWAKE_STRIP_360x560, 'homework: the "Wide awake!" strip height equals be5ba9dc');
   await clean(h, 'awakestrip'); await h.context.close();
   ok('homework: the "Wide awake!" strip at 360x560 is ' + Math.max(...hh) + ' px, the value on be5ba9dc (no floor)');
+}
+
+// ---- spec 9.9 (B10, B11): homework follows 9.8 on listen/ready/rec ----
+const bareWord = w => w.replace(/[^A-Za-z'’-]/g, '');
+const hasWord = (hay, w) => new RegExp('(^|[^A-Za-z])' + w + '([^A-Za-z]|$)', 'i').test(hay);
+const hiddenOf = t => vanish(t).filter(k => k.hidden).map(k => bareWord(k.w)).filter(Boolean);
+const OBSERVE = () => {
+  window.__rows = []; let last = '';
+  const wk = document.getElementById('wk');
+  new MutationObserver(() => {
+    const sc = wk.querySelector('.wk-screen'), scr = sc ? sc.dataset.screen : '';
+    const k = scr + ':' + (wk.querySelector('.wk-hint') ? 1 : 0) + ':' + (sc ? getComputedStyle(sc).getPropertyValue('--wk-sen-fz') : '');
+    if (k === last) return; last = k; if (!['listen', 'ready', 'rec'].includes(scr)) return;
+    const ring = (wk.querySelector('.wk-micr, button.wk-mic') || { getBoundingClientRect: () => ({ top: -1, bottom: 1e9 }) }).getBoundingClientRect(), sen = wk.querySelector('.wk-sen');
+    window.__rows.push({ scr, round: window.__state().round, panel: window.__state().panel, hint: !!wk.querySelector('.wk-hint'), text: wk.innerText, content: wk.textContent,
+      aria: [...wk.querySelectorAll('[aria-label],[title],[alt]')].map(e => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('alt')].filter(Boolean).join(' ')).join(' | '),
+      holes: wk.querySelectorAll('.wk-hole').length, sen: !!sen, top: ring.top, bottom: ring.bottom, vh: innerHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+      over: sc ? Math.round(sc.getBoundingClientRect().height - innerHeight) : 0, lab: (wk.querySelector('.wk-mlab') || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom,
+      fz: sen ? parseFloat(getComputedStyle(sen).fontSize) : null, strip: (wk.querySelector('.wk-strip') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height });
+  }).observe(wk, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+};
+// B10: every recording screen of the whole story, hint closed on even pictures and opened on odd ones
+async function hwrec(vb, base) {
+  const sv = makeSv(), h = await newPage(vb, base, sv);
+  await open(h); await h.page.evaluate(OBSERVE); await h.page.click('[data-act=go]');
+  const opened = new Set();
+  await drive(h, { stop: ['all'], hooks: { ready: async s => { if (s.round === 3 && s.panel % 2 === 1 && !opened.has(s.panel)) { opened.add(s.panel); await h.page.click('[data-act=hint]'); return true; } return false; } } });
+  const rows = await h.page.evaluate(() => window.__rows);
+  const recs = rows.filter(x => x.scr === 'rec');
+  let n2 = 0, n3 = 0, nh = 0;
+  for (const x of recs) {
+    const pic = PICS[x.panel], hintTxt = x.hint ? hintText(pic.units) : '', all = [x.text, x.content, x.aria].join(' \n ').split(hintTxt || '\u0000').join(' ');   // the 💡 hint the child opened is allowed to show its own first words
+    if (x.round === 1) { assert.ok(x.holes === 0 && pic.units.some(u => x.text.includes(u.text)), `r1 p${x.panel}: today's screen, the full sentence`); assert.ok(x.text.includes('Đến lượt con! Nói giống sách nhé.')); }
+    if (x.round === 2) {
+      n2++; const u = pic.units.find(t => x.holes > 0 && vanish(t.text).filter(k => !k.hidden).every(k => hasWord(x.text, bareWord(k.w))));
+      assert.ok(u, `r2 p${x.panel}: a sentence with holes is shown: ` + x.text.slice(0, 140));
+      for (const w of hiddenOf(u.text)) assert.ok(!hasWord(all, w), `r2 p${x.panel}: hidden word "${w}" leaks into text, textContent or aria-labels`);
+      assert.ok(!all.includes(u.text), `r2 p${x.panel}: the full sentence is nowhere`); assert.ok(x.text.includes('Con nói cả câu nhé, cả chữ bị mất nữa!'));
+    }
+    if (x.round === 3) {
+      n3++; for (const u of pic.units) { assert.ok(!all.includes(u.text), `r3 p${x.panel}: no sentence`); for (const w of hiddenOf(u.text)) assert.ok(!hasWord(all, w), `r3 p${x.panel}: hidden word "${w}" leaks`); }
+      assert.equal(x.sen, false, 'r3: no story text box'); assert.equal(x.hint, opened.has(x.panel), `r3 p${x.panel}: the hint is there only if it was open before the tap`);
+      if (x.hint) { nh++; assert.ok(x.text.includes(hintText(pic.units))); } assert.ok(x.text.includes('Con nhìn tranh và kể nhé!'));
+    }
+  }
+  assert.ok(n2 >= NP && n3 >= NP && nh >= 1, `every picture was seen recording in rounds 2 and 3 (r2 ${n2}, r3 ${n3}, hint open ${nh})`);
+  await clean(h, 'hwrec'); await h.context.close();
+  ok(`B10 homework: ${NP} pictures, rounds 2 and 3 recording screens (${n2}+${n3}, hint open on ${nh}): no hidden word or sentence in the visible text, textContent or aria-labels; the ask lines match 9.8`);
+}
+// B11: the whole microphone circle and its label on screen, four window sizes x four lengths, rounds 1-3 (round 3 with the hint open)
+const POOL = ['Pip', 'walks', 'under', 'the', 'silver', 'moon', 'and', 'hums', 'a', 'happy', 'song', 'about', 'tiny', 'brave', 'foxes', 'who', 'love', 'warm', 'golden', 'bread'];
+const longText = n => { let t = '', i = 0; while (n - 1 - t.length > 14) { t += (t ? ' ' : '') + POOL[i++ % POOL.length]; } const r = n - 1 - t.length - 1; return t + ' ' + 'moonlit'.slice(0, Math.max(1, r)).padEnd(Math.max(1, r), 'a') + '.'; };
+async function hwsize(vb, base) {
+  const sizes = [[360, 560], [360, 640], [390, 700], [390, 844]], lens = [24, 60, 110, 140], jobs = [];
+  for (const [w, hh] of sizes) for (const n of lens) if (!process.env.LONG_ONLY || process.env.LONG_ONLY === `${w}x${hh}x${n}`) jobs.push([w, hh, n]);
+  const one = async (w, hh, n) => {
+    const text = longText(n), first = pack.sentences.find(x => x.si === PANELS[0]), words = text.split(' ');
+    const sentences = pack.sentences.map(x => x.si === PANELS[0] ? null : x).filter(Boolean);
+    sentences.unshift({ ...first, text, words: words.map((x, j) => [x, first.s + j * 0.2, first.s + j * 0.2 + 0.2]), chunks: [{ text, s: first.s, e: first.e }], e: first.e });
+    sentences.sort((a, b) => a.si - b.si || a.s - b.s);
+    const sv = lastOne({}); sv.sentences = sentences; sv.pics = buildPictures(sentences);
+    const h = await newPage(vb, base, sv, { size: { width: w, height: hh } });
+    await open(h); await h.page.evaluate(OBSERVE); await h.page.click('[data-act=go]');
+    let hinted = false;
+    await drive(h, { stop: ['awake', 'all'], hooks: { ready: async s => { if (s.round === 3 && !hinted) { hinted = true; await h.page.click('[data-act=hint]'); return true; } return false; } } });
+    const rows = await h.page.evaluate(() => window.__rows); await h.context.close();
+    return { w, hh, n, rows };
+  };
+  const results = [];
+  for (let i = 0; i < jobs.length; i += 4) results.push(...await Promise.all(jobs.slice(i, i + 4).map(j => one(...j))));
+  const bad = [], table = [];
+  for (const { w, hh, n, rows } of results) {
+    const worst = {};
+    for (const r of [1, 2, 3]) for (const sc of ['listen', 'ready', 'rec']) {
+      const hit = rows.filter(x => x.round === r && x.scr === sc); if (!hit.length) continue;
+      worst[r + sc.slice(0, 3)] = Math.round(Math.max(...hit.map(x => x.bottom)));
+      for (const x of hit) {
+        if (x.top < 0 || x.bottom > x.vh + 0.5 || x.sw > x.cw || x.over > 0 || x.lab > x.vh + 0.5) bad.push(`${w}x${hh} ${n} letters r${r} ${sc}${x.hint ? '+hint' : ''}: ring ${Math.round(x.top)}..${Math.round(x.bottom)} of ${x.vh}, label bottom ${Math.round(x.lab)}, page over ${x.over}, sideways ${x.sw}/${x.cw}, sentence ${x.fz}px, strip ${Math.round(x.strip)}px`);
+        if (x.fz !== null && x.fz < 17.99) bad.push(`${w}x${hh} ${n}: sentence ${x.fz}px is under 18`);
+      }
+    }
+    for (const r of [1, 2, 3]) for (const sc of r === 1 ? ['listen', 'rec'] : ['ready', 'rec']) if (!rows.some(x => x.round === r && x.scr === sc)) bad.push(`${w}x${hh} ${n}: the ${sc} screen of round ${r} was not seen`);
+    table.push(`${w}x${hh} ${String(n).padStart(3)} letters: worst ring bottom ${JSON.stringify(worst)} (limit ${hh})`);
+  }
+  console.log(table.join('\n'));
+  assert.equal(bad.length, 0, 'the ring or its label is cut off (homework):\n' + bad.join('\n'));
+  ok('B11 homework: the whole microphone circle and its label are on screen on listen, ready and rec, rounds 1-3 (r3 with the hint open), 360x560, 360x640, 390x700, 390x844, 24/60/110/140 letters');
+}
+
+// pictures of the homework recording screens (round 2 and 3), 390x844, into HW_SHOTS (default: nothing is saved)
+async function hwshots(vb, base) {
+  const dir = process.env.HW_SHOTS; if (!dir) return;
+  const sv = lastOne({}), h = await newPage(vb, base, sv);
+  await open(h); await h.page.click('[data-act=go]');
+  let stop = false; const done = {};
+  const sampler = (async () => { while (!stop) { const s = await st(h.page).catch(() => null); if (s && s.screen === 'rec' && s.round >= 2 && !done[s.round]) { done[s.round] = 1; await sleep(700); fs.mkdirSync(dir, { recursive: true }); await h.page.screenshot({ path: path.join(dir, `hw-wake-rec${s.round}.png`) }); } await sleep(100); } })();
+  await drive(h, { stop: ['awake', 'all'] }); stop = true; await sampler;
+  assert.ok(done[2] && done[3], 'both pictures taken'); await h.context.close(); ok('homework recording pictures saved');
 }
 
 // the scorer fails in every way: the child sees "Minny chưa nghe được" and "Tiếp →" moves on; it never counts against the child
@@ -778,7 +876,7 @@ const all = {
   badjson,
   hang: (b, u) => failure(b, u, 'hang', () => ({ hang: true }), [7000, 12000]),
   abort: (b, u) => failure(b, u, 'abort', () => ({ abort: true })),
-  offline, late, earned, awakestrip,
+  offline, late, earned, awakestrip, hwrec, hwsize, hwshots,
 };
 try {
   if (shotsDir) {

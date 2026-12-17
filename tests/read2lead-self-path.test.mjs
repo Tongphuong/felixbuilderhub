@@ -98,21 +98,22 @@ test('the unclaimed-listen note belongs to one child: value is the normalised co
   assert.match(hw, /heardHere = !!who && sessionStorage/);
 });
 
-test('spec 9.8: one named switch hides the words while recording; homework keeps its recording screen byte for byte', () => {
+test('spec 9.8/9.9: while recording, the words stay hidden in self reading AND homework (no mode switch any more)', () => {
   const w = read('src/scripts/osad-homework-wake.ts');
-  assert.match(w, /const hideWordsWhileRec = \(\) => !!X\.selfRead;/, 'self mode only; homework follows by changing this one function');
-  assert.match(w, /if \(rec && r >= 2 && hideWordsWhileRec\(\)\) \{/);
-  // the line homework still takes, unchanged
-  assert.ok(w.includes("set(`${top}<div class=\"wk-sen\" lang=\"en\">${esc(text)}</div><p class=\"wk-ask\">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p><div class=\"wk-grow\"></div>${micBlock({ recording: rec, label: rec ? 'Đang nghe con nói…' : 'Nghe sách…', act: 'stoptake' })}`);"));
+  assert.ok(!/hideWordsWhileRec/.test(w), 'the self-only switch is gone');
+  assert.match(w, /if \(rec && r >= 2\) \{/, 'round 2 and 3 recording: hidden words, for every mode');
+  // the round-1 recording line is unchanged
+  assert.ok(w.includes("<p class=\"wk-ask\">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p>"));
   for (const s of ['Con nói cả câu nhé, cả chữ bị mất nữa!', 'Con nhìn tranh và kể nhé!']) assert.ok(w.includes(s), s);
-  assert.match(w, /X\.selfRead \? \(W\.fit \|\| 0\) : 0/, 'the picture-strip fit is self mode only');
 });
 
-test('spec 9.8 polish: the strip floor and the sentence shrink are self mode only; the fit key holds the window size; the sentence never goes under 18px', () => {
+test('spec 9.9: the strip floor and the sentence shrink belong to the three microphone screens (listen, ready, rec), any mode; the fit key holds the window size; the sentence never goes under 18px', () => {
   const ts = read('src/scripts/osad-homework-wake.ts');
   const css = read('src/styles/osad-wake.css');
-  assert.match(ts, /h: X\.selfRead \? Math\.max\(SELF_STRIP_MIN, raw\) : raw/, 'homework strip height has no floor');
-  assert.match(ts, /SELF_STRIP_MIN = 80, SELF_SEN_MAX = 31, SELF_SEN_MIN = 18/);
+  assert.match(ts, /h: fit \? Math\.max\(STRIP_MIN, raw\) : raw/, 'no floor on think, result, awake, all');
+  assert.match(ts, /const fit = FIT_SCREENS\.includes\(W\.screen\)/);
+  assert.match(ts, /FIT_SCREENS = \['listen', 'rec', 'ready'\], STRIP_MIN = 80, SEN_MAX = 31, SEN_MIN = 18/);
+  assert.ok(!/X\.selfRead && W\.fz|X\.selfRead \? Math\.max/.test(ts), 'the fit has no mode condition');
   assert.match(ts, /window\.innerWidth\}x\$\{window\.innerHeight\}/, 'the fit key holds the window size');
   assert.match(ts, /if \(!W\.floored\) W\.fit = /, 'W.fit stops growing at the floor');
   assert.match(ts, /W\.screen !== 'rec'\) render\(\)/, 'a resize never re-renders a running recording');
