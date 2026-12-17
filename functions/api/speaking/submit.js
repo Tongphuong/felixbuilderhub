@@ -58,10 +58,13 @@ export async function onRequestPost(context) {
 
     const d = Number(url.searchParams.get('d'));
     const duration = Number.isFinite(d) ? Math.min(Math.max(Math.round(d), 0), week.task.max_s + 10) : 0;
-    const swap = await updateJson(bucket, recordKey(student.id, weekId), (cur) => {
+    const swap = await updateJson(bucket, recordKey(student.id, weekId), async (cur) => {
+      const fresh = (await loadPlan(bucket, cls.id)).find((x) => x.id === weekId); // the teacher may have closed the week meanwhile
+      if (!fresh?.opened_at || !fresh.task) return { abort: 'closed' };
       if (cur?.mark) return { abort: 'marked' };
       return { write: { v: 1, id: recId, key, type, size, duration_s: duration, sent_at: new Date(clock(context)).toISOString(), tries: (cur?.tries ?? 0) + 1, mark: null }, result: cur?.key ?? null };
     });
+    if (swap.aborted && swap.result === 'closed') { await discard(); await refund(); return fail(404, 'task_not_found', 'Tuần này vừa đóng. Con quay lại sau nhé.'); }
     if (swap.aborted) { await discard(); await refund(); return fail(409, 'already_marked', 'Thầy vừa chấm bài này nên con không gửi lại được nữa.'); }
     if (swap.busy) { await discard(); await refund(); return busy(); }
     if (swap.result && swap.result !== key) { try { await bucket.delete(swap.result); } catch { /* best effort */ } }

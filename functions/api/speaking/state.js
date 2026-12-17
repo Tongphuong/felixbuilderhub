@@ -16,23 +16,26 @@ export async function onRequestGet(context) {
       try { const r = await loadRecord(bucket, student.id, w.id); return r.state === 'ok' ? r.record : null; } catch { return null; }
     }));
 
-    const manifests = new Map();
-    const manifestOf = async (doc) => {
-      if (!manifests.has(doc)) manifests.set(doc, loadManifest(bucket, doc).catch(() => null));
-      return manifests.get(doc);
-    };
+    // One manifest read and one store id per distinct doc, all in parallel.
+    const docs = [...new Set(weeks.filter((w) => w.slides_opened_at).flatMap((w) => w.decks.map((d) => d.doc)))];
+    const decksByDoc = new Map(await Promise.all(docs.map(async (doc) => {
+      const store = await deckStoreId(doc); // once per distinct doc
+      const m = await loadManifest(bucket, doc, store).catch(() => null);
+      return [doc, { m, store }];
+    })));
 
     const childWeeks = [];
     for (const [i, w] of weeks.entries()) {
       const lessons = [];
       if (w.slides_opened_at) {
         for (const d of w.decks) {
-          const m = await manifestOf(d.doc);
+          const { m, store } = decksByDoc.get(d.doc);
           const pages = [];
           if (m) {
-            const store = await deckStoreId(d.doc);
             const from = Math.max(1, d.from ?? 1), to = Math.min(m.count, d.to ?? m.count);
-            for (let n = from; n <= to; n++) pages.push(await urlFor(slideKey(store, m.version, n)));
+            const keys = [];
+            for (let n = from; n <= to; n++) keys.push(slideKey(store, m.version, n));
+            pages.push(...await Promise.all(keys.map(urlFor)));
           }
           lessons.push({ title: d.title, ready: pages.length > 0, w: m ? m.w : null, h: m ? m.h : null, pages });
         }

@@ -367,3 +367,54 @@ test('every answer is no-store JSON in the {ok} shape (media: private, max-age=3
   assert.equal((await ok.json()).ok, true);
   await drain(ctx(w.env, null));
 });
+
+// ---------------- round 2 ----------------
+test('a damaged plan refuses every plan action with 503 plan_unreadable and is never overwritten; a missing plan is empty', async () => {
+  const w = await buildWorld(routes);
+  await plan(w, { action: 'import', weeks: [weekOf('w01')] });
+  await plan(w, { action: 'open', week_id: 'w01' });
+  const good = w.bucket.store.get('plan/talk-lab-a.json');
+  w.bucket.store.set('plan/talk-lab-a.json', { bytes: new TextEncoder().encode('{"v":1,"weeks":'), etag: 'zz' });
+  for (const body of [{ action: 'import', weeks: [weekOf('w01')] }, { action: 'open', week_id: 'w01' }, { action: 'close', week_id: 'w01' },
+    { action: 'open_slides', week_id: 'w01' }, { action: 'edit_task', week_id: 'w01', task: null }, { action: 'set_deck', week_id: 'w01', index: 0, doc: DOC_A, title: 'x' }]) {
+    const r = await plan(w, body);
+    assert.equal(r.status, 503, body.action); assert.equal(r.json.error, 'plan_unreadable'); assert.ok(r.json.message.length > 10);
+  }
+  assert.equal(new TextDecoder().decode(w.bucket.store.get('plan/talk-lab-a.json').bytes), '{"v":1,"weeks":', 'untouched');
+  const child = await childGet(stateC, w.env, w.tokens.minh, '/api/speaking/state');
+  assert.equal(child.status, 200); assert.deepEqual((await child.json()).weeks, [], 'the child page keeps working');
+  assert.equal((await admin(stateA, w.env, P('state'), { method: 'GET' })).status, 200);
+  w.bucket.store.delete('plan/talk-lab-a.json');
+  assert.equal((await plan(w, { action: 'import', weeks: [weekOf('w01')] })).status, 200, 'missing = empty, import creates it');
+  void good;
+});
+
+test('a week closed during an upload refuses the recording and cleans up', async () => {
+  const w = await buildWorld(routes);
+  await plan(w, { action: 'import', weeks: [weekOf('w01')] });
+  await plan(w, { action: 'open', week_id: 'w01' });
+  let closed = false;
+  w.bucket.hooks.afterBody = async (key) => {
+    if (closed || !key.endsWith('.mp4')) return;
+    closed = true;
+    assert.equal((await plan(w, { action: 'close', week_id: 'w01' })).status, 200, 'nothing sent yet, so closing is allowed');
+  };
+  const c = ctx(w.env, uploadRequest('/api/speaking/submit?week=w01&d=5', { token: w.tokens.minh, type: 'video/mp4', length: 8, bytes: audioBytes(8) }));
+  const r = await asJson(await submitC.onRequestPost(c));
+  assert.ok(closed);
+  assert.equal(r.status, 404); assert.equal(r.json.error, 'task_not_found');
+  assert.deepEqual(w.bucket.keys(`work/${w.minh.id}/`).filter((k) => !k.includes('uploads-')), [], 'object removed, no record written');
+  assert.equal(w.bucket.json(`work/${w.minh.id}/uploads-2026-12-21.json`).n, 0, 'refunded');
+});
+
+test('admin state reads each distinct doc once and keeps the answer order', async () => {
+  const w = await buildWorld(routes);
+  await plan(w, { action: 'import', weeks: [weekOf('w01', { decks: [{ title: 'A', doc: DOC_A }, { title: 'A again', doc: DOC_A }] }), weekOf('w02')] });
+  const reads = [];
+  const real = w.bucket.get.bind(w.bucket);
+  w.bucket.get = async (k, o) => { reads.push(k); return real(k, o); };
+  const s = (await admin(stateA, w.env, P('state'), { method: 'GET' })).json;
+  assert.equal(reads.filter((k) => k.endsWith('/manifest.json')).length, 1, 'one manifest read for the shared doc');
+  assert.deepEqual(s.classes.map((c) => c.id), ['talk-lab-a', 'ielts-b']);
+  assert.deepEqual(s.classes[0].weeks.map((x) => x.id), ['w02', 'w01']);
+});

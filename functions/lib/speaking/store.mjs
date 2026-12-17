@@ -4,6 +4,7 @@
 import { ID, isDate } from './validate.mjs';
 
 export class BadRoster extends Error {}
+export class BadPlan extends Error {}
 
 const TRIES = 3;
 
@@ -94,7 +95,11 @@ export async function loadPlan(bucket, classId) {
   if (r.state !== 'ok' || !Array.isArray(r.value.weeks)) return [];
   return r.value.weeks.filter(weekShapeOk);
 }
-export const updatePlan = (bucket, classId, mutate) => updateJson(bucket, planKey(classId), (cur) => mutate(cur?.weeks ?? []));
+/** A missing plan is empty; a damaged one throws BadPlan (never overwritten, so opened_at is never lost). */
+export const updatePlan = (bucket, classId, mutate) => updateJson(bucket, planKey(classId), (cur, meta) => {
+  if (meta.state === 'bad' || (cur && !Array.isArray(cur.weeks))) throw new BadPlan('plan');
+  return mutate(cur?.weeks ?? []);
+});
 
 /** Newest first (starts, then id). */
 export const newestFirst = (weeks) => [...weeks].sort((a, b) => (a.starts < b.starts ? 1 : a.starts > b.starts ? -1 : a.id < b.id ? 1 : -1));
@@ -121,8 +126,8 @@ export async function loadRecord(bucket, sid, weekId) {
 // ---- slides ----
 export const manifestKey = (storeId) => `slides/${storeId}/manifest.json`;
 export const slideKey = (storeId, version, n) => `slides/${storeId}/${version}/${n}.webp`;
-export async function loadManifest(bucket, doc) {
-  const r = await readJson(bucket, manifestKey(await deckStoreId(doc)));
+export async function loadManifest(bucket, doc, storeId) {
+  const r = await readJson(bucket, manifestKey(storeId ?? await deckStoreId(doc)));
   const m = r.value;
   if (r.state !== 'ok' || !ID.version.test(String(m.version)) || !Number.isInteger(m.count) || m.count < 1 || !Number.isInteger(m.w) || !Number.isInteger(m.h)) return null;
   return m;

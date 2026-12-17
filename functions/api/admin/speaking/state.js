@@ -1,6 +1,6 @@
 // GET /api/admin/speaking/state. Spec section 4.1. (The middleware asks for the admin password.)
 import { adminGate, guarded, ok } from '../../../lib/speaking/access.mjs';
-import { currentWeek, deckStoreId, loadManifest, loadPlan, loadRecord, loadRoster, newestFirst } from '../../../lib/speaking/store.mjs';
+import { currentWeek, loadManifest, loadPlan, loadRecord, loadRoster, newestFirst } from '../../../lib/speaking/store.mjs';
 
 export async function onRequestGet(context) {
   return guarded(async () => {
@@ -8,24 +8,22 @@ export async function onRequestGet(context) {
     if (gate.response) return gate.response;
     const { bucket } = gate;
     const roster = await loadRoster(bucket);
+    const ordered = [...roster.classes].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const plans = await Promise.all(ordered.map(async (cls) => newestFirst(await loadPlan(bucket, cls.id))));
+    const docs = [...new Set(plans.flatMap((weeks) => weeks.flatMap((w) => w.decks.map((d) => d.doc))))];
+    const manifests = new Map(await Promise.all(docs.map(async (doc) => [doc, await loadManifest(bucket, doc).catch(() => null)])));
     const classes = [];
     const currentByClass = new Map();
-    for (const cls of [...roster.classes].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
-      const weeks = newestFirst(await loadPlan(bucket, cls.id));
-      const out = [];
-      for (const w of weeks) {
-        const decks = [];
-        for (const d of w.decks) {
-          let m = null;
-          try { m = await loadManifest(bucket, d.doc); } catch { m = null; }
-          decks.push({ ...d, slides: m ? { count: m.count, updated_at: m.updated_at ?? null } : null });
-        }
-        out.push({ ...w, decks });
-      }
+    ordered.forEach((cls, i) => {
+      const weeks = plans[i];
+      const out = weeks.map((w) => ({
+        ...w,
+        decks: w.decks.map((d) => { const m = manifests.get(d.doc); return { ...d, slides: m ? { count: m.count, updated_at: m.updated_at ?? null } : null }; }),
+      }));
       const current = currentWeek(weeks);
       currentByClass.set(cls.id, current);
       classes.push({ id: cls.id, name: cls.name, kind: cls.kind, weeks: out, current: current ? current.id : null });
-    }
+    });
     const students = await Promise.all(roster.students.map(async (s) => {
       const week = currentByClass.get(s.class_id);
       let status = 'none', sentAt = null;

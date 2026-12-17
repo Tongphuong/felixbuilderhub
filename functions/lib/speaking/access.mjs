@@ -1,5 +1,5 @@
 // SPK-HW: answers, storage guard, child token check and the admin same-origin check. Shared by every route.
-import { BadRoster, loadRoster, sha256Hex } from './store.mjs';
+import { BadPlan, BadRoster, loadRoster, sha256Hex } from './store.mjs';
 import { timingSafeEqual } from './media.mjs';
 
 export const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -31,6 +31,7 @@ export async function guarded(fn, { admin = false } = {}) {
     if (error instanceof BadRoster) {
       return fail(503, 'roster_unreadable', admin ? 'Danh sách học sinh đang bị lỗi, thầy báo kỹ thuật giúp nhé.' : STORAGE_VI);
     }
+    if (error instanceof BadPlan) return fail(503, 'plan_unreadable', 'Kế hoạch của lớp này đang bị lỗi nên thầy chưa sửa được. Thầy báo kỹ thuật giúp nhé.');
     return fail(502, 'storage_error', admin ? 'Kho lưu bài đang gặp lỗi. Thầy thử lại nhé.' : STORAGE_VI);
   }
 }

@@ -19,9 +19,8 @@ export function mediaTypeFor(key) {
 /** Next 6-hour mark, plus 6 hours: the same URL is stable (and cacheable) for hours. */
 export const expiryFor = (nowMs) => Math.ceil(Math.floor(nowMs / 1000) / SIX_HOURS) * SIX_HOURS + SIX_HOURS;
 
-async function hmacHex(keyHex, message) {
-  const raw = new Uint8Array(keyHex.match(/../g).map((h) => parseInt(h, 16)));
-  const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+const importHmacKey = (keyHex) => crypto.subtle.importKey('raw', new Uint8Array(keyHex.match(/../g).map((h) => parseInt(h, 16))), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+async function signWith(key, message) {
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
   return Array.from(sig, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -34,10 +33,10 @@ export function timingSafeEqual(a, b) {
 
 /** Builds signed URLs for one request (reads the key once). */
 export async function makeUrlSigner(bucket, nowMs) {
-  const keyHex = await getMediaKey(bucket);
+  const key = await importHmacKey(await getMediaKey(bucket)); // imported once per signer
   const e = expiryFor(nowMs);
   return async (objectKey) => {
-    const s = await hmacHex(keyHex, `${objectKey}\n${e}`);
+    const s = await signWith(key, `${objectKey}\n${e}`);
     return `/api/speaking/media?k=${encodeURIComponent(objectKey)}&e=${e}&s=${s}`;
   };
 }
@@ -45,8 +44,7 @@ export async function makeUrlSigner(bucket, nowMs) {
 /** true only for a well-formed, unexpired, correctly signed request for an allowed key. */
 export async function verifySignature(bucket, { k, e, s }, nowMs) {
   if (!mediaTypeFor(k) || !/^\d{1,12}$/.test(String(e ?? '')) || !/^[0-9a-f]{64}$/.test(String(s ?? ''))) return false;
-  const keyHex = await getMediaKey(bucket);
-  const expected = await hmacHex(keyHex, `${k}\n${e}`);
+  const expected = await signWith(await importHmacKey(await getMediaKey(bucket)), `${k}\n${e}`);
   const ok = timingSafeEqual(expected, s);
   return ok && Number(e) * 1000 >= nowMs;
 }
