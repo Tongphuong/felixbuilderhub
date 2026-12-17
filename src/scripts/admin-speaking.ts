@@ -261,7 +261,7 @@ function planView(): Node[] {
   ta.value = planDraft.text;
   const file = h('input', { type: 'file', id: 'p-file', accept: '.json,application/json', 'aria-label': 'Chọn file kế hoạch' }) as HTMLInputElement;
   file.addEventListener('change', async () => { const f = file.files?.[0]; if (f) { planDraft.text = await f.text(); render(); } });
-  out.push(h('div', { class: 'field' }, h('label', { for: 'p-class' }, 'Lớp nhận kế hoạch'), csel, h('label', { for: 'p-text' }, 'Kế hoạch (JSON)'), ta, h('div', { class: 'inline' }, file)));
+  out.push(h('div', { class: 'field' }, h('label', { for: 'p-class' }, 'Lớp nhận kế hoạch'), csel, h('label', { for: 'p-text' }, 'Kế hoạch (JSON)'), ta, h('div', { class: 'inline' }, h('label', { class: 'btn btn--o filebtn' }, 'Chọn file kế hoạch', file))));
   if (!planDraft.text.trim()) return out;
   const parsed: any = parsePlanText(planDraft.text, classId);
   if (!parsed.ok) {
@@ -376,7 +376,7 @@ function privateBox() {
   const input = h('input', { type: 'file', accept: 'application/pdf,.pdf', id: 'pdf-pick', 'aria-label': 'Chọn file PDF của slide' }) as HTMLInputElement;
   input.addEventListener('change', () => { const f = input.files?.[0]; if (f) { const res = p.resolve; privatePrompt = null; res(f); } });
   return h('div', { class: 'box', role: 'alert', id: 'private-box' }, h('b', {}, p.deck.title || 'Slide'),
-    h('p', {}, 'File này đang để riêng tư. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé.'), input,
+    h('p', {}, 'File này đang để riêng tư. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé.'), h('label', { class: 'btn btn--g filebtn' }, 'Chọn file PDF', input),
     h('div', { class: 'inline' }, h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'skip-deck', onclick: () => { const res = p.resolve; privatePrompt = null; res(null); } }, 'Bỏ qua slide này')));
 }
 

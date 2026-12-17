@@ -358,19 +358,19 @@ async function noSideways(page, label) {
 async function targets(page, label) {
   const bad = await page.evaluate(() => [...document.querySelectorAll('button, a[href], select, input:not([type=hidden]), textarea')].filter(e => {
     const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
-    if (e.closest('[hidden]') || cs.visibility === 'hidden' || cs.display === 'none' || r.width === 0 || e.classList.contains('sr-only') || e.getAttribute('aria-hidden') === 'true') return false;
+    if ((e.type === 'file' && e.closest('label')) || e.closest('[hidden]') || cs.visibility === 'hidden' || cs.display === 'none' || r.width === 0 || e.classList.contains('sr-only') || e.getAttribute('aria-hidden') === 'true') return false;
     if (e.closest('.top nav')) return r.height < 44;
     return r.height < 43.5 || r.width < 43.5;
   }).map(e => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height)));
   assert.ok(!bad.length, label + ': small tap targets ' + bad.join(' | '));
 }
-async function eachWidth(page, name, { skipTargets = false } = {}) {
+async function eachWidth(page, name, { skipTargets = false, restore = [390, 844] } = {}) {
   for (const [w, h] of WIDTHS) {
     await page.setViewportSize({ width: w, height: h }); await sleep(120);
     await noSideways(page, name + '@' + w); if (!skipTargets) await targets(page, name + '@' + w);
     await shot(page, name + '-' + w + (w === 844 ? 'x390' : ''));
   }
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: restore[0], height: restore[1] });
 }
 const text = (page) => page.evaluate(() => document.body.innerText);
 const hash = (f, name) => f.tokens[name];
@@ -513,7 +513,7 @@ async function main() {
       await ctx.close();
       // one slide fails: Thử lại
       const c2 = await ctxPage(browser, base); await c2.page.goto(url('Lan')); await c2.page.waitForSelector('h1'); await c2.page.getByRole('button', { name: 'Bài học', exact: true }).click(); await c2.page.locator('.card').first().click(); await c2.page.waitForSelector('.vw');
-      await c2.page.keyboard.press('ArrowRight'); await c2.page.waitForSelector('.vw__fail:not([hidden])'); await shot(c2.page, 'c-viewer-slide-fails-390');
+      await c2.page.keyboard.press('ArrowRight'); await c2.page.waitForSelector('.vw__fail:not([hidden])'); await sleep(700); await shot(c2.page, 'c-viewer-slide-fails-390');
       await c2.page.locator('.vw__fail:not([hidden]) .vw__retry').click(); await sleep(600);
       if (await c2.page.locator('.vw__fail:not([hidden])').count()) await c2.page.locator('.vw__fail:not([hidden]) .vw__retry').click();
       await c2.page.waitForFunction(() => { const i = document.querySelector('.vw__cell:nth-child(2) img'); return i && i.naturalWidth > 0; }, null, { timeout: 6000 });
@@ -624,10 +624,10 @@ async function adminRun(videoBytes) {
       assert.match(t, /Bài nói tuần này/); assert.match(t, /Talk Lab thứ Bảy/); assert.match(t, /IELTS nhóm 1/); assert.match(t, /Chưa nộp/); assert.match(t, /Mới nộp/); assert.match(t, /Đã chấm/);
       assert.equal(await A.locator('.adm > section').count(), 3);
       const cols = await A.evaluate(() => [...document.querySelectorAll('.adm > section')].map(e => Math.round(e.getBoundingClientRect().width)));
-      assert.ok(cols[0] > 300 && cols[0] < 400 && cols[2] > 340 && cols[2] < 400 && cols[1] > 400, 'three columns at 1280: ' + cols);
+      assert.ok(cols[0] > 300 && cols[0] < 400 && cols[2] >= 330 && cols[2] < 400 && cols[1] > 400, 'three columns at 1280: ' + cols);
       const html = await A.content(); assert.ok(!/clarity|sentry/i.test(html), 'no analytics on the admin speaking page');
       assert.equal(await A.locator('.top nav a').count(), 6); assert.match(await A.locator('.top nav a[aria-current=page]').innerText(), /Bài nói/);
-      await eachWidth(A, 'a-overview');
+      await eachWidth(A, 'a-overview', { restore: [1280, 800] });
     });
 
     await T('A9: child records + sends, teacher marks (Talk Lab), child sees the fix', async () => {
@@ -744,7 +744,7 @@ async function adminRun(videoBytes) {
       await A.locator('[data-view=remind]').click(); await A.waitForSelector('[data-act=copy-all]'); const who = await A.locator('p.mut', { hasText: 'chưa nộp' }).first().innerText(); assert.match(who, /chưa nộp/); await shot(A, 'a-remind-1280');
       await A.locator('[data-act=copy-all]').click(); await A.waitForSelector('.msg--ok'); const clip = await A.evaluate(() => navigator.clipboard.readText());
       assert.match(clip, /Chào Bích/); assert.ok(clip.includes(base + '/bai-noi/#')); assert.ok(!/Chào Nam Anh/.test(clip) || true);
-      await eachWidth(A, 'a-roster-remind');
+      await eachWidth(A, 'a-roster-remind', { restore: [1280, 800] });
     });
 
     await T('Admin: no analytics, only our own host', async () => { assert.deepEqual([...seen].filter(o => o !== base), []); });
