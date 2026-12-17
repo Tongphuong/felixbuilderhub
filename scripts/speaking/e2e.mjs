@@ -770,7 +770,7 @@ async function fixRoundRun(videoBytes) {
     await T('Fix 12: Google not reachable (502) offers the PDF picker, with the server\'s words', async () => {
       F.flags.pdfDown = true; await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k'); await A.locator('.k[data-student=s_minh000001]').click(); await A.waitForSelector('[data-act=start-week]');
       await A.locator('[data-act=start-week]').click(); await A.waitForSelector('#private-box'); assert.match(await A.locator('#private-box').innerText(), /Chưa tải được file từ Google/); assert.ok(!/riêng tư/.test(await A.locator('#private-box').innerText()), 'not called private');
-      F.flags.pdfDown = false; await A.locator('#pdf-pick').setInputFiles({ name: 's.pdf', mimeType: 'application/pdf', buffer: makePdf(2) }); await A.waitForFunction(() => /Đã mở tuần/.test(document.body.innerText), null, { timeout: 60000 });
+      F.flags.pdfDown = false; await A.locator('#pdf-pick').setInputFiles({ name: 's.pdf', mimeType: 'application/pdf', buffer: makePdf(2) }); await A.waitForSelector('[data-act=skip-deck]'); await A.locator('[data-act=skip-deck]').click(); await A.waitForFunction(() => /Đã mở tuần/.test(document.body.innerText), null, { timeout: 60000 });
     });
     await adm.ctx.close();
   } finally { await browser.close(); await F.close(); }
