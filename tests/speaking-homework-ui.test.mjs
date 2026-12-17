@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import * as F from '../src/lib/speaking/format.mjs';
 import { windowIndexes, counterText, clampIndex, indexFromScroll } from '../src/lib/speaking/slides.mjs';
 import { parsePlanText, planDiff } from '../src/lib/speaking/plan-import.mjs';
-import { waiting, reminderMessage, statusLabel } from '../src/lib/speaking/reminder.mjs';
+import { waiting, reminderMessage, statusLabel, statusKey, hasHomework } from '../src/lib/speaking/reminder.mjs';
 import { COPY, VI } from '../src/lib/speaking/copy.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
@@ -64,12 +64,32 @@ test('plan preview: new, changed, same, dropped, and opened weeks that cannot be
   assert.deepEqual(planDiff(cur, [wk('w02')]).blocked, ['w01']);
 });
 
-test('reminders: only children who have not sent; message carries the child link', () => {
-  const kids = [{ id: 'a', class_id: 'c1', name: 'Minh', paused: false, link_path: '/bai-noi/#tokenone', current: { status: 'none' } }, { id: 'b', class_id: 'c1', name: 'An', paused: false, link_path: '/bai-noi/#tokentwo', current: { status: 'sent' } },
-    { id: 'c', class_id: 'c1', name: 'Vy', paused: true, link_path: '/bai-noi/#x', current: { status: 'none' } }, { id: 'd', class_id: 'c2', name: 'Khôi', paused: false, link_path: '/bai-noi/#y', current: null }];
-  assert.deepEqual(waiting(kids, '').map(s => s.name), ['Minh', 'Khôi']); assert.deepEqual(waiting(kids, 'c1').map(s => s.name), ['Minh']);
-  const m = reminderMessage(kids[0], 'https://example.test/'); assert.match(m, /^Chào Minh/); assert.ok(m.includes('https://example.test/bai-noi/#tokenone'));
+test('reminders: only children whose class has an open week WITH a task, who have not sent', () => {
+  const classes = [
+    { id: 'c1', current: 'w02', weeks: [{ id: 'w02', opened_at: '2026-12-13T00:00:00Z', task: { media: 'video' } }] },
+    { id: 'c2', current: null, weeks: [{ id: 'w01', opened_at: null, task: { media: 'video' } }] },
+    { id: 'c3', current: 'w01', weeks: [{ id: 'w01', opened_at: '2026-12-13T00:00:00Z', task: null }] },
+  ];
+  const kid = (id, class_id, name, current, extra = {}) => ({ id, class_id, name, paused: false, link_path: '/bai-noi/#token' + id, current, ...extra });
+  const kids = [kid('a', 'c1', 'Minh', { week_id: 'w02', status: 'none' }), kid('b', 'c1', 'An', { week_id: 'w02', status: 'sent' }), kid('c', 'c1', 'Vy', { week_id: 'w02', status: 'none' }, { paused: true }),
+    kid('d', 'c2', 'Khôi', { week_id: null, status: 'none' }), kid('e', 'c3', 'Hoa', { week_id: 'w01', status: 'none' }), kid('f', 'c2', 'Bảo', null)];
+  assert.deepEqual(waiting(kids, '', classes).map(s => s.name), ['Minh'], 'no open week / no task / paused / already sent are all left out');
+  assert.deepEqual(waiting(kids, 'c2', classes), []);
+  assert.equal(hasHomework(kids[3], classes), false); assert.equal(hasHomework(kids[4], classes), false); assert.equal(hasHomework(kids[5], classes), false); assert.equal(hasHomework(kids[0], classes), true);
+  assert.equal(statusKey(kids[0], classes), 'none'); assert.equal(statusKey(kids[1], classes), 'sent');
+  assert.equal(statusKey(kids[3], classes), 'noweek'); assert.equal(statusKey(kids[4], classes), 'noweek'); assert.equal(statusLabel(statusKey(kids[3], classes)), 'Chưa có bài');
+  const m = reminderMessage(kids[0], 'https://example.test/'); assert.match(m, /^Chào Minh/); assert.ok(m.includes('https://example.test/bai-noi/#tokena'));
   assert.equal(statusLabel('none'), 'Chưa nộp'); assert.equal(statusLabel('sent'), 'Mới nộp'); assert.equal(statusLabel('marked'), 'Đã chấm');
+});
+
+test('source guards for the fix round: no always-true condition, no null into append, one editor id per week, drafts per record', () => {
+  const adm = readFileSync(new URL('../src/scripts/admin-speaking.ts', import.meta.url), 'utf8');
+  assert.ok(!/\|\| true/.test(adm), 'no "|| true" left');
+  assert.ok(!/let editTask = (false|true)/.test(adm), 'editTask is a week id, not one boolean');
+  assert.match(adm, /const drafts = new Map/); assert.match(adm, /markView\(\)\.filter\(Boolean\)/);
+  const kid = readFileSync(new URL('../src/scripts/speaking-homework.ts', import.meta.url), 'utf8');
+  assert.match(kid, /function canQuietRender/); assert.match(kid, /video\/\*/); assert.match(kid, /audio\/\*,video\/mp4,\.m4a,\.mp3,\.wav/);
+  assert.ok(!/picker\.click\(\)/.test(kid.replace(/function pickFor[\s\S]*?\n}\n/, '')), 'every file-picker click sets the accept list first');
 });
 
 test('words: Talk Lab Vietnamese and warm, IELTS English with no diamonds or games; errors Vietnamese in both', () => {

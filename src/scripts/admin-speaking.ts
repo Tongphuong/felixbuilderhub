@@ -198,6 +198,10 @@ function markForm(s: any, c: any, week: any, rec: any) {
   return box;
 }
 
+/** After a save or unlock: fetch the fresh state and records first, and only then drop the draft, so the form is rebuilt from what the server now holds. */
+async function refresh(recId: string) {
+  await loadState(); await loadRecords(true); drafts.delete(recId); render();
+}
 async function saveMark(s: any, week: any, rec: any, c: any) {
   const f = form;
   if (!f.fix.trim()) return say('err', 'Thầy viết một điều cần sửa nhé. Chỗ này bắt buộc.');
@@ -207,14 +211,14 @@ async function saveMark(s: any, week: any, rec: any, c: any) {
   f.saving = true; render();
   const r = await call('POST', 'mark', body);
   f.saving = false;
-  if (r.body?.ok) { drafts.delete(rec.id); await loadState(); await loadRecords(true); return say('ok', 'Đã lưu. Con sẽ thấy nhận xét ngay khi mở link.'); }
-  if (r.status === 409 && r.body?.error === 'record_changed') { drafts.delete(rec.id); await loadRecords(true); return say('err', 'Con vừa nộp lại bài khác. Thầy xem bài mới rồi chấm lại nhé.'); }
+  if (r.body?.ok) { await refresh(rec.id); return say('ok', 'Đã lưu. Con sẽ thấy nhận xét ngay khi mở link.'); }
+  if (r.status === 409 && r.body?.error === 'record_changed') { await loadRecords(true); drafts.delete(rec.id); return say('err', 'Con vừa nộp lại bài khác. Thầy xem bài mới rồi chấm lại nhé.'); }
   say('err', errText(r));
 }
 async function unmark(s: any, week: any, rec: any) {
   if (!confirm('Mở khóa để ' + s.name + ' quay lại bài này? Nhận xét hiện tại sẽ bị gỡ khỏi trang của con.')) return;
   const r = await call('POST', 'unmark', { student_id: s.id, week_id: week.id, record_id: rec.id });
-  if (r.body?.ok) { drafts.delete(rec.id); await loadState(); await loadRecords(true); return say('ok', 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
+  if (r.body?.ok) { await refresh(rec.id); return say('ok', 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
   say('err', errText(r));
 }
 
