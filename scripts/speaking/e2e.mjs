@@ -711,7 +711,7 @@ async function fixRoundRun(videoBytes) {
     /* ---- teacher side ---- */
     F.D.records.set('s_khoi000001/w01', { v: 1, id: nid('r_'), key: '', type: 'video/webm', size: 4000, duration_s: 51, sent_at: iso(NOW - 8 * 864e5), tries: 1, mark: null });
     const adm = await ctxPage(browser, base, { vp: [1280, 800], perms: ['clipboard-read', 'clipboard-write'] }); const A = adm.page;
-    const openKhoi = async () => { await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k'); await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForSelector('#f-fix'); };
+    const openKhoi = async () => { await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k'); await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForFunction(() => /^Khôi/.test(document.querySelector('h2')?.textContent || '')); await A.waitForSelector('#f-fix'); };
     await T('Fix 7: an older week can be opened from the history, marked, and the way back works', async () => {
       await openKhoi(); assert.match(await A.locator('h2').first().innerText(), /Khôi, One day with your hobby/);
       assert.equal(await A.locator('.hist').count(), 2); assert.match(await A.locator('.hist[data-hist=w01] small').innerText(), /Chưa chấm/);
@@ -735,11 +735,11 @@ async function fixRoundRun(videoBytes) {
       await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--err'); await sleep(300);
       s = await A.evaluate(() => ({ same: window.__vid.isConnected, paused: window.__vid.paused, t: window.__vid.currentTime, fix: document.getElementById('f-fix').value }));
       assert.ok(s.same && !s.paused && s.t > t0, 'a failed save must not stop the video ' + JSON.stringify(s)); assert.equal(s.fix, 'Bản nháp chưa lưu.'); await A.unroute('**/api/admin/speaking/mark');
-      await A.locator('.k[data-student=s_nam0000001]').click(); await A.waitForSelector('#f-fix'); assert.notEqual(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.');
-      await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForSelector('#f-fix'); assert.equal(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.', 'draft kept per record');
+      await A.locator('.k[data-student=s_nam0000001]').click(); await A.waitForFunction(() => /^Nam/.test(document.querySelector('h2')?.textContent || '')); await A.waitForSelector('#f-fix'); assert.notEqual(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.');
+      await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForFunction(() => /^Khôi/.test(document.querySelector('h2')?.textContent || '')); await A.waitForSelector('#f-fix'); assert.equal(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.', 'draft kept per record');
       assert.equal(await A.locator('.seg button[data-v=alone]').getAttribute('aria-pressed'), 'true');
       await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--ok'); assert.equal(F.D.records.get('s_khoi000001/w02').mark.fix, 'Bản nháp chưa lưu.');
-      await A.locator('.k[data-student=s_nam0000001]').click(); await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForSelector('#f-fix'); assert.equal(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.', 'after a save the form shows the saved mark');
+      await A.locator('.k[data-student=s_nam0000001]').click(); await A.locator('.k[data-student=s_khoi000001]').click(); await A.waitForFunction(() => /^Khôi/.test(document.querySelector('h2')?.textContent || '')); await A.waitForSelector('#f-fix'); assert.equal(await A.locator('#f-fix').inputValue(), 'Bản nháp chưa lưu.', 'after a save the form shows the saved mark');
       F.D.records.get('s_khoi000001/w02').mark = null;
     });
 
