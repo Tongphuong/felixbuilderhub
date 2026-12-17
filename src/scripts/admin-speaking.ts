@@ -19,7 +19,7 @@ let records: any[] | null = null;        // GET student?id=
 let recordsFor = '';
 let flash: { kind: 'ok' | 'err'; text: string } | null = null;
 let job: { text: string } | null = null;
-let privatePrompt: { deck: any; weekId: string; resolve: (f: File | null) => void } | null = null;
+let privatePrompt: { deck: any; weekId: string; message: string; resolve: (f: File | null) => void } | null = null;
 let form: any = null;                    // the marking form values for the selected record
 const drafts = new Map<string, any>();   // half-written marks, one per record id, kept for the session and dropped after a save
 const taskDrafts = new Map<string, any>(); // half-edited questions, one per week id
@@ -413,7 +413,7 @@ function privateBox() {
   const input = h('input', { type: 'file', accept: 'application/pdf,.pdf', id: 'pdf-pick', 'aria-label': 'Chọn file PDF của slide' }) as HTMLInputElement;
   input.addEventListener('change', () => { const f = input.files?.[0]; if (f) { const res = p.resolve; privatePrompt = null; res(f); } });
   return h('div', { class: 'box', role: 'alert', id: 'private-box' }, h('b', {}, p.deck.title || 'Slide'),
-    h('p', {}, 'File này đang để riêng tư. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé.'), h('label', { class: 'btn btn--g filebtn' }, 'Chọn file PDF', input),
+    h('p', {}, p.message || 'File này đang để riêng tư. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé.'), h('label', { class: 'btn btn--g filebtn' }, 'Chọn file PDF', input),
     h('div', { class: 'inline' }, h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'skip-deck', onclick: () => { const res = p.resolve; privatePrompt = null; res(null); } }, 'Bỏ qua slide này')));
 }
 
@@ -426,9 +426,9 @@ async function runCopy(c: any, week: any, decks: any[], thenOpen: boolean): Prom
       job = { text: 'Đang chép slide: ' + (d.title || d.doc) + '…' }; render();
       const r = await copyDeck(d.doc, (n, of) => { job = { text: 'Đang chép slide ' + n + '/' + of + ' (' + (d.title || 'slide') + ')' }; const el = document.getElementById('job'); if (el) el.textContent = job.text; }, file);
       if (r.ok) break;
-      if (r.reason === 'private') {
-        file = await new Promise<File | null>(resolve => { privatePrompt = { deck: d, weekId: week.id, resolve }; job = null; render(); });
-        if (!file) { problems.push((d.title || 'Slide') + ': file riêng tư, chưa chép.'); break; }
+      if (r.reason === 'private' || r.reason === 'pick') {
+        file = await new Promise<File | null>(resolve => { privatePrompt = { deck: d, weekId: week.id, message: r.reason === 'private' ? '' : r.message, resolve }; job = null; render(); });
+        if (!file) { problems.push((d.title || 'Slide') + (r.reason === 'private' ? ': file riêng tư, chưa chép.' : ': chưa tải được từ Google, chưa chép.')); break; }
         continue;
       }
       problems.push((d.title || 'Slide') + ': ' + r.message + (r.at ? ' (dừng ở slide ' + r.at + '/' + r.of + '; bản cũ vẫn dùng được, bạn nhỏ chưa thấy bản chép dở)' : ''));

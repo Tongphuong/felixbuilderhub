@@ -3,14 +3,14 @@
 // quality 0.82, upload page by page, then ask the server to publish the copy. pdfjs is imported only here, on demand.
 export type CopyResult =
   | { ok: true; count: number }
-  | { ok: false; reason: 'private' | 'error'; message: string; at?: number; of?: number };
+  | { ok: false; reason: 'private' | 'pick' | 'error'; message: string; at?: number; of?: number };
 
 const WIDTH = 1600, QUALITY = 0.82, MAX_PAGES = 120;
 const NET = 'Mạng bị gián đoạn lúc chép slide.';
 
 async function adminJson(res: Response) { try { return await res.json(); } catch { return null; } }
 
-async function fetchPdf(doc: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: 'private' | 'error'; message: string }> {
+async function fetchPdf(doc: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: 'private' | 'pick' | 'error'; message: string }> {
   let res: Response;
   try { res = await fetch('/api/admin/speaking/deck-pdf?doc=' + encodeURIComponent(doc), { cache: 'no-store' }); }
   catch { return { ok: false, reason: 'error', message: NET }; }
@@ -18,6 +18,8 @@ async function fetchPdf(doc: string): Promise<{ ok: true; bytes: Uint8Array } | 
   if (res.ok && /pdf|octet-stream/i.test(type)) return { ok: true, bytes: new Uint8Array(await res.arrayBuffer()) };
   const body = await adminJson(res);
   if (res.status === 422 || body?.error === 'deck_private') return { ok: false, reason: 'private', message: body?.message || 'File này đang để riêng tư. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé.' };
+  // Google not reachable (502) or too slow (504): the server's own words end with "hoặc chọn file PDF", so offer the file picker too.
+  if (res.status === 502 || res.status === 504 || body?.error === 'fetch_failed' || body?.error === 'deck_timeout') return { ok: false, reason: 'pick', message: body?.message || 'Chưa tải được file từ Google. Thầy chọn file PDF nhé.' };
   return { ok: false, reason: 'error', message: body?.message || 'Chưa lấy được file slide.' };
 }
 
