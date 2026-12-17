@@ -25,9 +25,10 @@
 ## Current task
 
 - Task ID: R2L-SHOP-PULL (the shop pulls again: goal card on the home page, class powers, dream gifts, one class goal)
-- Status: active
+- Status: blocked
 - Status notes:
-  - 2026-12-17: Phương, after the pictures and the story release: "things look good / continue" = OK on the 8 shop pictures. Build starts.
+  - 2026-12-17 evening: PAUSED by Phương ("stop this", then "pause for now"). Both builders were stopped before any code; their empty lanes are closed. Restart only on his word: set Status to active, run the build gate, create the lanes again, dispatch from the spec.
+  - 2026-12-17: Phương, after the pictures and the story release: "things look good / continue", taken as the OK on the 8 shop pictures.
   - 2026-12-16: plan approved (class powers + one class goal, equal share; a normal child has over 10,000 💎 and gets 1,000 to 3,000 a week; a dream gift costs him at most 1.500.000đ).
 - Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_SHOP_PULL.md`; plan `~/.claude/plans/idempotent-jingling-mango-of-05bc7a89-bd61-4f23-9b41-4302c5081ec0.md` (top part); pictures `_ops/outbox/osad-shop/shots/`.
