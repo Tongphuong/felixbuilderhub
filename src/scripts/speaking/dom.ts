@@ -1,5 +1,5 @@
 // Tiny DOM builder. Server text only ever goes in through textContent, never innerHTML (SPK-HW hard rule).
-type Child = Node | string | number | null | undefined | false;
+type Child = Node | string | number | null | undefined | false | Child[];
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -14,7 +14,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
   return node;
 }
 export function add(node: Node, kids: Child[]) {
-  for (const k of kids) {
+  for (const k of kids.flat(5) as Child[]) {
     if (k === null || k === undefined || k === false) continue;
     node.appendChild(typeof k === 'string' || typeof k === 'number' ? document.createTextNode(String(k)) : k);
   }
