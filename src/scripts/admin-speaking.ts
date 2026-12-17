@@ -45,7 +45,7 @@ async function loadState(keepSel = true) {
   if (r.status === 503 || (r.body && r.body.storage === false) || r.body?.error === 'storage_unavailable') {
     root.setAttribute('aria-busy', 'false');
     return mount(root, h('section', { class: 'col-m', style: 'grid-column:1/-1' }, h('h1', {}, 'Bài nói'),
-      h('p', { class: 'msg msg--err', role: 'alert' }, 'Kho lưu bài nói chưa nối được. Thầy nhờ Elon kiểm tra rồi bấm Thử lại nhé.'),
+      h('p', { class: 'msg msg--err', role: 'alert' }, 'Kho lưu bài nói chưa nối được. Thầy chờ một lát rồi bấm Thử lại nhé. Nếu vẫn vậy, thầy báo cho người hỗ trợ kỹ thuật.'),
       h('button', { type: 'button', class: 'btn', onclick: () => void loadState() }, 'Thử lại')));
   }
   if (!r.body?.ok) {
