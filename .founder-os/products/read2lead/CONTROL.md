@@ -36,7 +36,7 @@
   - Two packets in parallel: disjoint files, contracts fixed in spec §9.3. Integration order: Mark, then Steve.
 - Starting commit: local main with R2L-XMAS-STORY-TITLE merged; live Pages f07eb74f, live Worker a9dbc1ac.
 - Files owned: spec §9.6.
-- Acceptance criteria: B1–B9 (spec §9.5).
+- Acceptance criteria: B1–B9 (spec §9.5), B10 (§9.8), B11 (§9.9).
 - Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by workers. Stop and ask if a homework rule, a protected file or the pack schema would need to change.
 - Cost ceiling: Claude team (Max plan, not metered). Runtime: speech scoring on Workers AI, free up to about 210 minutes a day, hard stop at 5,000 takes a day for self-reading (under about USD 10 a month).
 - Reuse survey:
@@ -50,8 +50,25 @@
 - Runtime bindings/secrets: no new one. AI, R2L_MEDIA and READ2LEAD_CODES as before.
 - State inventory: {class child / public child / expired} x {path story / plain story} x {new / listened before / played before / half-done retell / finished} x {microphone ok / refused / missing / inside Zalo} x {scorer ok / low / 503 / slow} x {audio, picture, state call ok / failed} x {under / at the daily limit} x 360, 390, 768, 1280 x {normal, Christmas}.
 - Operational reality: Pages first, then the Worker, same commit, only on Phương's new "Deploy to production", sign-up still off. Rollback = Worker a9dbc1ac + Pages f07eb74f.
-- Design self-verification: pending
-- Founder handoff: pending (pictures of every step, then "Deploy to production", then one story with the retell on his phone, then "Bật đăng ký")
+- Scope added 2026-12-17: Phương, "ok, fix the homework one too" = spec §9.9, homework's Wake the Story hides the words while recording, same as self-reading (claude-bg/steve-hw-wake, 9c800ef8).
+- Acceptance criteria reconciliation (2026-12-17, release candidate `~/work/r2l-candidates/self-path-rc2`, code 9c800ef8, manifest 6f61cc36…; checked on a local copy of the real Worker, nothing uploaded):
+  - B1: PASS. Pure tests of the unlock rule, old records keep their progress.
+  - B2: PASS. 10 💎 once per finished run, a skipped picture pays only after it is said again, 195 gives +5, 200 gives 0 and the game still plays.
+  - B3: PASS. Same scorer as homework, per-child and total limits, refused calls write nothing, no voice stored.
+  - B4: PASS. Homework e2e 45, results with Wake off and on 21 + 21, say 19, live 15 team + 20 solo. The recording screens changed on purpose (§9.9).
+  - B5: PASS at 360, 390, 768, 1280, normal and Christmas.
+  - B6: PASS. Microphone refused, scorer down, lost saves, picture missing: each leaves a way forward.
+  - B7: PASS. Journey 68 of 68, 65 💎.
+  - B8: PASS. 50 players, 4427 requests, 0 errors, 0 wrong pay, 255 spoken answers, 17 retells.
+  - B9: PASS. Old page with the new Worker 34 of 34, twice. New page with the old Worker: listening and games pay, the retell ends without a score or 💎 (allowed by the spec).
+  - B10, B11: PASS in self-reading and in homework (self-read-e2e 66, wake-e2e 53, long sentences 16 of 16 sizes).
+  - Full `npm test`: 4900 tests, 4896 passed, 0 failed, 4 skipped.
+  - Two checks failed once on this candidate and passed on every repeat (listen button 5 of 5 + full set; old page 2 of 2). Cause: the tests read before the `play` event and before the script had noted the answer. `scripts/osad/self-read-e2e.mjs:512` should wait for the label: small follow-up.
+  - SKIPPED: a real phone, a real microphone, Safari, the real speech engine (no way to test them on this PC; his phone check covers them). The public page with the sign-up card (its key exists on live Pages only; live check after the release).
+- Design self-verification: match. Every step rendered from the candidate and compared with `_ops/outbox/osad-self-read/mocks/path.png`; pictures in `_ops/outbox/osad-self-read/final/` and `built/`.
+- Founder handoff: five picture sheets shown on 2026-12-17 (`_ops/outbox/osad-self-read/final/1…5`). Asked of him: "Deploy to production" (sign-up still off); then one full story with the retell on his phone; then "Bật đăng ký".
+- Verified commit: 9c800ef8 (local main, not pushed; the live pages are checked again right after the release).
+- Founder-operated surface check: pending (one full story with the retell on his phone, then "Bật đăng ký").
 
 ## Previous task — R2L-SELF-READ (released 2026-12-16; founder phone check moved to R2L-SELF-PATH)
 
