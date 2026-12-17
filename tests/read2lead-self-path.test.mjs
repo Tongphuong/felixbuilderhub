@@ -107,3 +107,14 @@ test('spec 9.8: one named switch hides the words while recording; homework keeps
   for (const s of ['Con nói cả câu nhé, cả chữ bị mất nữa!', 'Con nhìn tranh và kể nhé!']) assert.ok(w.includes(s), s);
   assert.match(w, /X\.selfRead \? \(W\.fit \|\| 0\) : 0/, 'the picture-strip fit is self mode only');
 });
+
+test('spec 9.8 polish: the strip floor and the sentence shrink are self mode only; the fit key holds the window size; the sentence never goes under 18px', () => {
+  const ts = read('src/scripts/osad-homework-wake.ts');
+  const css = read('src/styles/osad-wake.css');
+  assert.match(ts, /h: X\.selfRead \? Math\.max\(SELF_STRIP_MIN, raw\) : raw/, 'homework strip height has no floor');
+  assert.match(ts, /SELF_STRIP_MIN = 80, SELF_SEN_MAX = 31, SELF_SEN_MIN = 18/);
+  assert.match(ts, /window\.innerWidth\}x\$\{window\.innerHeight\}/, 'the fit key holds the window size');
+  assert.match(ts, /if \(!W\.floored\) W\.fit = /, 'W.fit stops growing at the floor');
+  assert.match(ts, /W\.screen !== 'rec'\) render\(\)/, 'a resize never re-renders a running recording');
+  assert.match(css, /\.wk-fitsen \.wk-sen \{ font-size: var\(--wk-sen-fz, 31px\)/);
+});

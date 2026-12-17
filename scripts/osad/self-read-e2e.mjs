@@ -67,7 +67,11 @@ function makeSv(o = {}) {
 }
 const sayDay = sv => ({ paid: sv.paid, cap: sv.cap });
 const mineOf = (sv, id) => sv.mine[id] || (sv.mine[id] = { listens: 0, pic: 0, boss: 0, fix_mem: 0, plays: { pic: 0, boss: 0, fix_mem: 0 }, listened: false });
-const sentencesOf = sv => (sv.mini ? MINI : fox.sentences);
+// made-up sentences of an exact length in letters (spaces and the full stop included), for the long-sentence matrix
+const POOL = ['Pip', 'walks', 'under', 'the', 'silver', 'moon', 'and', 'hums', 'a', 'happy', 'song', 'about', 'tiny', 'brave', 'foxes', 'who', 'love', 'warm', 'golden', 'bread'];
+const longText = (n, k) => { let t = '', i = k; while (n - 1 - t.length > 14) { t += (t ? ' ' : '') + POOL[i++ % POOL.length]; } const r = n - 1 - t.length - 1; return t + ' ' + 'moonlit'.slice(0, Math.max(1, r)).padEnd(Math.max(1, r), 'a') + '.'; };
+const longMini = n => MINI.slice(0, 1).map((s, k) => { const text = longText(n, k * 7), w = text.split(' '); return { ...s, text, words: w.map((x, j) => [x, j * 0.2, j * 0.2 + 0.2]), chunks: [{ text, s: s.s, e: s.e }] }; });
+const sentencesOf = sv => (sv.longN ? longMini(sv.longN) : sv.mini ? MINI : fox.sentences);
 const PANELS = sv => [...new Set(sentencesOf(sv).map(s => s.si))].sort((a, b) => a - b);
 function play(sv, body) {
   sv.plays.push(body);
@@ -1060,6 +1064,75 @@ try {
     check(await walk({ width: 390, height: 844 }, true, false), true, 'self 390x844, hint open'); ok('B10: self mode, 390x844, hint opened before the tap: r3 shows only the hint, nothing else leaks; ring fully on screen');
     check(await walk({ width: 360, height: 640 }, false, true), false, 'self 360x640, hint closed'); ok('B10: self mode, 360x640: same, ring fully on screen');
     check(await walk({ width: 360, height: 640 }, true, false), true, 'self 360x640, hint open'); ok('B10: self mode, 360x640, hint open: ring fully on screen');
+  }
+  // ---- 12e. spec 9.8 (long sentences): the whole microphone ring is on screen on listen, ready and rec, rounds 1-3, at four window sizes, for 24/60/110/140 letters ----
+  if (want('long') && !skipWake) {
+    const sizes = [[360, 560], [360, 640], [390, 700], [390, 844]], lens = [24, 60, 110, 140], table = [];
+    const walkLong = async (width, height, n) => {
+      const sv = makeSv({ mini: true, longN: n }); presetDone(sv, PG); const h = await newPage(browser, base, sv, { size: { width, height } });
+      await openWake(h, PG);
+      await h.page.evaluate(() => {
+        window.__lg = []; let last = '';
+        const wk = document.getElementById('wk');
+        new MutationObserver(() => {
+          const sc = wk.querySelector('.wk-screen'), scr = sc ? sc.dataset.screen : '';
+          const k = scr + ':' + (wk.querySelector('.wk-hint') ? 1 : 0) + ':' + (sc ? getComputedStyle(sc).getPropertyValue('--wk-sen-fz') : '');
+          if (k === last) return; last = k; if (!['listen', 'ready', 'rec'].includes(scr)) return;
+          const ring = (wk.querySelector('.wk-micr, button.wk-mic') || { getBoundingClientRect: () => ({ top: -1, bottom: 1e9 }) }).getBoundingClientRect(), sen = wk.querySelector('.wk-sen');
+          window.__lg.push({ scr, round: window.__state().round, hint: !!wk.querySelector('.wk-hint'), top: ring.top, bottom: ring.bottom, vh: innerHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            fz: sen ? parseFloat(getComputedStyle(sen).fontSize) : null, over: sc ? Math.round(sc.getBoundingClientRect().height - innerHeight) : 0, lab: (wk.querySelector('.wk-mlab') || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom, parts: sc ? [...sc.children].map(c => (c.className || c.tagName) + ':' + Math.round(c.getBoundingClientRect().height)).join(' ') : '', holes: wk.querySelectorAll('.wk-hole').length, strip: (wk.querySelector('.wk-strip') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height });
+        }).observe(wk, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+      });
+      let stop = false, shotDone = {};
+      const sampler = (async () => { while (!stop) { const st2 = await st(h.page).catch(() => null); if (n === 140 && width === 360 && height === 560 && st2 && st2.screen === 'rec' && st2.round <= 2 && !shotDone[st2.round]) { shotDone[st2.round] = 1; await shot(h.page, `sp-wake-long-rec${st2.round}-360x560`, { fullPage: false }).catch(() => {}); } await sleep(120); } })();
+      let hinted = false;
+      await drive(h, { stop: ['all'], hooks: { ready: async s => { if (s.round === 3 && !hinted) { hinted = true; await h.page.click('[data-act=hint]'); return true; } return false; } } });
+      stop = true; await sampler;
+      const rows = await h.page.evaluate(() => window.__lg); await h.context.close();
+      return rows;
+    };
+    const jobs = [];
+    for (const [w, hh] of sizes) for (const n of lens) if (!process.env.LONG_ONLY || process.env.LONG_ONLY === `${w}x${hh}x${n}`) jobs.push([w, hh, n]);
+    const results = [];
+    for (let i = 0; i < jobs.length; i += 4) results.push(...await Promise.all(jobs.slice(i, i + 4).map(([w, hh, n]) => walkLong(w, hh, n).then(rows => ({ w, hh, n, rows })))));
+    const bad = [];
+    for (const { w, hh, n, rows } of results) {
+      const worst = {};
+      for (const r of [1, 2, 3]) for (const sc of ['listen', 'ready', 'rec']) {
+        const hit = rows.filter(x => x.round === r && x.scr === sc);
+        if (r === 1 && sc === 'ready' || !hit.length) continue;   // round 1 has no ready screen of its own in the walk
+        const m = Math.max(...hit.map(x => x.bottom)); worst[r + sc.slice(0, 3)] = Math.round(m);
+        for (const x of hit) if (x.top < 0 || x.bottom > x.vh + 0.5 || x.sw > x.cw || x.over > 0 || x.lab > x.vh + 0.5) bad.push(`${w}x${hh} ${n} letters r${r} ${sc}${x.hint ? '+hint' : ''}: ring ${Math.round(x.top)}..${Math.round(x.bottom)} of ${x.vh}, label bottom ${Math.round(x.lab)}, page over ${x.over}, sideways ${x.sw}/${x.cw}, sentence ${x.fz}px, strip ${Math.round(x.strip)}px [${x.parts}]`);
+        for (const x of hit) if (x.fz !== null && x.fz < 18 - 0.01) bad.push(`${w}x${hh} ${n} letters: sentence ${x.fz}px is under 18`);
+      }
+      table.push(`${w}x${hh} ${String(n).padStart(3)} letters: worst ring bottom per screen ${JSON.stringify(worst)} (limit ${hh})`);
+    }
+    console.log(table.join('\n'));
+    assert.equal(bad.length, 0, 'the ring is cut off or too small a sentence:\n' + bad.join('\n'));
+    for (const { w, hh, n, rows } of results) for (const r of [1, 2, 3]) for (const sc of r === 1 ? ['listen', 'rec'] : ['ready', 'rec']) assert.ok(rows.some(x => x.round === r && x.scr === sc), `${w}x${hh} ${n}: the ${sc} screen of round ${r} was seen`);
+    ok('long sentences: ring fully on screen on listen, ready and rec, rounds 1-3 (r3 with the hint open), 360x560, 360x640, 390x700, 390x844, 24/60/110/140 letters; sentence never under 18px');
+  }
+  // ---- 12f. rotate / resize: the fit is worked out again for the new window; a running recording is never re-rendered by a resize ----
+  if (want('long') && !skipWake) {
+    const sv = makeSv({ mini: true, longN: 140 }); presetDone(sv, PG); const h = await newPage(browser, base, sv, { size: { width: 360, height: 560 } });
+    await openWake(h, PG);
+    const s1 = await drive(h, { stop: ['ready'] });
+    const geo = () => h.page.evaluate(() => { const wk = document.getElementById('wk'), m = wk.querySelector('button.wk-mic, .wk-micr').getBoundingClientRect(), sc = wk.querySelector('.wk-screen'), sen = wk.querySelector('.wk-sen'); return { strip: Math.round(wk.querySelector('.wk-strip .wk-pn').getBoundingClientRect().height), fz: sen ? parseFloat(getComputedStyle(sen).fontSize) : 0, bottom: m.bottom, vh: innerHeight, over: Math.round(sc.getBoundingClientRect().height - innerHeight) }; });
+    const a = await geo();
+    assert.ok(a.bottom <= a.vh + 0.5 && a.over <= 0 && a.fz < 31, `360x560 r${s1.round} ready, 140 letters: the sentence shrank and the ring fits: ${JSON.stringify(a)}`);
+    await h.page.setViewportSize({ width: 390, height: 844 }); await sleep(500);
+    const b = await geo();
+    assert.ok(b.bottom <= b.vh + 0.5 && b.fz > a.fz && b.strip > a.strip, `rotated/resized to 390x844: the fit is worked out again (sentence and strip grow back): ${JSON.stringify({ a, b })}`);
+    await h.page.setViewportSize({ width: 360, height: 560 }); await sleep(500);
+    const c = await geo();
+    assert.ok(c.bottom <= c.vh + 0.5 && c.fz === a.fz && c.strip === a.strip, `and back to 360x560: the same fit as the first time: ${JSON.stringify({ a, c })}`);
+    // a running recording: resize must not re-render it
+    await h.page.click('[data-act=mic]'); await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
+    await h.page.evaluate(() => { document.querySelector('#wk .wk-screen').__mark = 1; });
+    await h.page.setViewportSize({ width: 390, height: 844 }); await sleep(600);
+    assert.equal(await h.page.evaluate(() => (document.querySelector('#wk .wk-screen') || {}).__mark), 1, 'a resize during the recording does not re-render the screen');
+    await h.context.close();
+    ok('rotate/resize: the fit is worked out again for the new window (and back to the same numbers); a recording in progress is never re-rendered by a resize');
   }
   // ---- 13. every width: no sideways scroll, tap targets >= 44 px ----
   if (want('widths')) for (const w of [360, 390, 768, 1100, 1280]) {

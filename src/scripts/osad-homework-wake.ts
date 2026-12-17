@@ -118,7 +118,9 @@ function states(opts: { cur?: number; round?: number } = {}): string[] {
 }
 function strip(h: number, o: { cur?: number; round?: number; even?: boolean; ticks?: boolean; minBig?: number } = {}) {
   const width = Math.max(200, Math.min(root().clientWidth || 390, 520) - 32);
-  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: Math.max(80, Math.round(h * viewScale()) - (X.selfRead ? (W.fit || 0) : 0)), states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
+  const raw = Math.round(h * viewScale()) - (X.selfRead ? (W.fit || 0) : 0);
+  if (X.selfRead) W.floored = raw <= SELF_STRIP_MIN;   // homework keeps its strip heights exactly
+  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: X.selfRead ? Math.max(SELF_STRIP_MIN, raw) : raw, states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
 }
 const bar = (label: string, right: string) => `<div class="wk-bar"><a class="wk-back" href="${esc(pathUrl())}">${BACK}${label}</a>${right}</div>`;
 const pill = (t: string) => `<span class="wk-pill">${t}</span>`;
@@ -143,20 +145,28 @@ function micBlock(opts: { recording?: boolean; label: string; act: string }) {
   return `<div class="wk-microw"><button class="wk-micr" type="button" data-act="${opts.act}" aria-label="${rec ? 'Đang nghe con nói. Bấm để dừng.' : esc(opts.label)}">${ring(0, rec)}<span class="wk-mic${rec ? ' rec' : ''}">${MIC}</span></button><span class="wk-mlab" role="status">${esc(opts.label)}</span></div>`;
 }
 
-// Self-reading, the screens with the microphone: when the page is taller than the phone, the picture strip gives the difference back so the ring is never cut off (360x640, 390x844). Homework is untouched.
+// Self-reading, the screens with the microphone: when the page is taller than the phone, first the picture strip gives the difference back (never under SELF_STRIP_MIN),
+// then the sentence gets smaller (never under SELF_SEN_MIN, with tighter padding), so the ring is never cut off. Homework is untouched.
+const SELF_STRIP_MIN = 80, SELF_SEN_MAX = 31, SELF_SEN_MIN = 18;
 function render() {
   if (!W) return;
-  if (!X.selfRead || !['listen', 'rec', 'ready'].includes(W.screen)) { W.fit = 0; return renderOnce(); }
-  const key = `${W.screen}:${W.m.view().round}:${W.hint ? 1 : 0}`;
-  if (W.fitKey !== key) { W.fitKey = key; W.fit = 0; }
+  if (!X.selfRead || !['listen', 'rec', 'ready'].includes(W.screen)) { W.fit = 0; W.fz = 0; return renderOnce(); }
+  const key = `${W.screen}:${W.m.view().round}:${W.hint ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
+  if (W.fitKey !== key) { W.fitKey = key; W.fit = 0; W.fz = 0; }
   renderOnce();
-  const sc = root().firstElementChild as HTMLElement | null, over = sc ? Math.ceil(sc.getBoundingClientRect().height - window.innerHeight) : 0;
-  if (over > 0 && (W.fit || 0) < 400) { W.fit = (W.fit || 0) + over; renderOnce(); }
+  for (let i = 0; i < 16; i++) {
+    const sc = root().firstElementChild as HTMLElement | null, over = sc ? Math.ceil(sc.getBoundingClientRect().height - window.innerHeight) : 0;
+    if (over <= 0) break;
+    if (!W.floored) W.fit = (W.fit || 0) + over;
+    else if ((W.fz || SELF_SEN_MAX) > SELF_SEN_MIN) W.fz = Math.max(SELF_SEN_MIN, (W.fz || SELF_SEN_MAX) - 2);
+    else break;   // nothing left to give
+    renderOnce();
+  }
 }
 function renderOnce() {
   if (!W) return;
   const v = W.m.view(), tag = v.total ? pill(`Tranh ${v.number}/${v.total}`) : '';
-  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}" data-screen="${W.screen}">${html}</div>`; publish(); };
+  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}${X.selfRead && W.fz ? ' wk-fitsen' : ''}" data-screen="${W.screen}"${X.selfRead && W.fz ? ` style="--wk-sen-fz:${W.fz}px"` : ''}>${html}</div>`; publish(); };
   const s = W.screen, u = v.unit;
   if (s === 'start') {
     const aw = v.awake.filter((p: number) => playablePanels(W.pics).includes(p)).length, started = aw > 0;
