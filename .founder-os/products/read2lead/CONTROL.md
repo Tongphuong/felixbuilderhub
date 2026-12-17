@@ -8,7 +8,7 @@
   - Then FROZEN: fixes only, no features.
 - **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
 - Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
-- Last updated: 2026-12-17 (R2L-SELF-PATH: see Current task).
+- Last updated: 2026-12-17 (R2L-SHOP-PULL: see Current task).
   - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
     - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
     - R2, the "story week" practice steps (ticks, not 💎): pictures next;
@@ -23,6 +23,37 @@
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
+
+- Task ID: R2L-SHOP-PULL (the shop pulls again: goal card on the home page, class powers, dream gifts, one class goal)
+- Status: in progress
+- Status notes:
+  - 2026-12-17: Phương, after the pictures and the story release: "things look good / continue" = OK on the 8 shop pictures. Build starts.
+  - 2026-12-16: plan approved (class powers + one class goal, equal share; a normal child has over 10,000 💎 and gets 1,000 to 3,000 a week; a dream gift costs him at most 1.500.000đ).
+- Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_R2L_SHOP_PULL.md`; plan `~/.claude/plans/idempotent-jingling-mango-of-05bc7a89-bd61-4f23-9b41-4302c5081ec0.md` (top part); pictures `_ops/outbox/osad-shop/shots/`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-shop`, branch claude-bg/mark-shop.
+  - Steve: worktree `.claude/worktrees/steve-shop`, branch claude-bg/steve-shop.
+  - Two packets in parallel: disjoint files, contracts fixed in spec §2. Integration order: Mark, then Steve.
+  - Another session works on speaking homework in this repo (lanes mark-spk, steve-spk): no shared files; never clear its lanes; agree the release order before any push.
+- Starting commit: local main at dispatch (this CONTROL commit); live Pages 14a865b1, live Worker 563626c3.
+- Files owned: spec §4.
+- Acceptance criteria: S1–S12 (spec §5).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by workers. Stop and ask if a protected file, a live price or the way 💎 are earned would need to change.
+- Cost ceiling: Claude team (Max plan, not metered). Runtime USD 0 new.
+- Reuse survey:
+  - Our own gift shop, 💎 ledger and refund flow: ADOPTED and extended.
+  - Telegram Bot API: ADOPTED, the same bot and sender as the homework message.
+  - Classcraft powers: idea ADOPTED (rights in class instead of things), tool rejected: outside child accounts and its own points.
+  - ClassDojo rewards: rejected, outside child accounts and no link to our 💎.
+- Tradeoff watch: spec §6.
+  - SIGNAL: the shop still doesn't pull. QUERY: children with a purchase or a goal, 3 weeks after he adds the powers. THRESHOLD: fewer than half → change what is on sale, not the prices.
+  - SIGNAL: powers eat class time. QUERY: open powers per class. THRESHOLD: more than 3 waiting in one class → suggest switching off the 5-minute ones.
+- Runtime bindings/secrets: no new one. READ2LEAD_CODES, TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID as before.
+- State inventory: {class child / child without class / public child} x {no goal / goal far / goal reached / goal gone} x {no powers / powers / power held / power of another week held} x {no class goal / open / paid / unlocked / cancelled / child not in it} x {gift free / requested / preparing} x {enough 💎 / not enough} x {answer ok / lost / 409 / 503} x {Telegram ok / down} x {old Worker / old page} x 360, 390, 768, 1280.
+- Operational reality: Pages first, then the Worker, same commit, only on Phương's new "Deploy to production". After it he adds the powers, photos and prices and presses save; until then children see only the new look with today's gifts. Rollback = Worker 563626c3 + Pages 14a865b1.
+
+## Previous task — R2L-SELF-PATH (released 2026-12-17; his phone check still open)
 
 - Task ID: R2L-SELF-PATH (self-reading works like homework: picture first, listen and read, then 5 challenges with a scored retell)
 - Status: released (open: his phone check, then he opens sign-up)
