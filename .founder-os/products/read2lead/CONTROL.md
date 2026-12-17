@@ -19,14 +19,15 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/self-read-rc1** (2026-12-16 self-reading, code 54f507e, manifest bc20fcc7…; its wrangler.release.json holds absolute paths — do not move it); live Worker **a9dbc1ac** + Pages **f07eb74f** (rollback Worker bf676502 + Pages 8858ddea, candidate say-solo-results-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/self-path-rc2** (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
 
 - Task ID: R2L-SELF-PATH (self-reading works like homework: picture first, listen and read, then 5 challenges with a scored retell)
-- Status: active
+- Status: released (open: his phone check, then he opens sign-up)
 - Status notes:
+  - 2026-12-17 afternoon: RELEASED on Phương's "deploy to production": 56cb0988 = Pages 14a865b1, then Worker 563626c3 @100%. Public page checked live at 390 and 1280; new and old routes answer correctly; 7 minutes of Worker log without errors (only test visits). NOT checked live: a logged-in child, a real voice, Safari (no Testbot link on file).
   - 2026-12-16: Phương, after the release: "the public story didn't have the retell? … no picture were introduce … the reading must be like homework, where people read, then go through each challenge". Retell: "The computer scores it". Plan approved. Public sign-up stays OFF until this is live and his phone check is done. The gift shop waits.
 - Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
 - Source: `_ops/specs/SPEC_R2L_SELF_READ.md` §9; plan `~/.claude/plans/twinkling-booping-axolotl-of-2bfa65f8-be77-4bea-884a-abf9cb000074.md`; drawing `_ops/outbox/osad-self-read/mocks/path.png`.
