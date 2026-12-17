@@ -8,6 +8,8 @@ export interface CaptureOpts {
   media: 'video' | 'audio'; maxSeconds: number; preview?: HTMLVideoElement | null;
   onTick: (seconds: number) => void; onLevel: (level: number) => void;
   onDone: (blob: Blob, seconds: number) => void; onError: (code: CaptureError) => void;
+  /** Asked after every wait: when true the child already left (e.g. pressed Stop at the permission prompt): release at once, start nothing, say nothing. */
+  cancelled?: () => boolean;
 }
 export interface Capture { stop(): void; cancel(): void; }
 
@@ -52,6 +54,7 @@ export async function startCapture(o: CaptureOpts): Promise<Capture | null> {
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }, audio: true,
       });
+      if (o.cancelled?.()) { release(); return null; }
       if (o.preview) { o.preview.srcObject = stream; o.preview.muted = true; void o.preview.play().catch(() => {}); }
       const mime = videoMime();
       const chunks: Blob[] = [];
@@ -78,7 +81,9 @@ export async function startCapture(o: CaptureOpts): Promise<Capture | null> {
     }
     // audio
     stream = await R2L().getStream();
+    if (o.cancelled?.()) { release(); return null; }
     monitor = await R2L().startMonitor(stream, { onLevel: (l: number) => o.onLevel(l) });
+    if (o.cancelled?.()) { release(); return null; }
     const rec = R2L().createRecorder(stream, { maxSeconds: o.maxSeconds + 5 });
     startedAt = Date.now(); rec.start();
     let stopping = false;
@@ -99,6 +104,6 @@ export async function startCapture(o: CaptureOpts): Promise<Capture | null> {
       cancel() { ended = true; try { void rec.stop(); } catch { /* ignore */ } release(); },
     };
   } catch (err) {
-    release(); o.onError(errorCode(err)); return null;
+    release(); if (!o.cancelled?.()) o.onError(errorCode(err)); return null;
   }
 }

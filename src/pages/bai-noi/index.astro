@@ -119,16 +119,19 @@ const recorderSrc = r2lRecorderScriptSrc();
   .vw__title { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .vw__count { font-weight: 800; font-variant-numeric: tabular-nums; }
   .vw__close { min-height: 44px; min-width: 64px; padding: 0 16px; border-radius: 22px; border: 2px solid #fff6; background: #ffffff1a; color: #fff; font-weight: 800; }
-  .vw__stage { position: relative; flex: 1; min-height: 0; }
+  .vw__stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 0 8px max(10px, env(safe-area-inset-bottom)); }
+  .vw__stage .vw__track { grid-column: 1 / -1; grid-row: 1; }
+  @media (orientation: landscape) and (min-width: 700px) { .vw__stage { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); align-items: center; } .vw__stage .vw__track { grid-column: 2; grid-row: 1; }}
   .vw__track { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .vw__track::-webkit-scrollbar { display: none; }
   .vw__cell { position: relative; flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; }
   .vw__cell img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }
   .vw__fail { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; background: #0E1219; text-align: center; padding: 20px; }
   .vw__retry { min-height: 48px; padding: 0 28px; border-radius: 24px; border: 0; background: #fff; color: #0E1219; font-weight: 800; }
-  .vw__nav { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; border-radius: 50%; border: 2px solid #fff5; background: #000a; color: #fff; font-size: 34px; line-height: 1; padding: 0 0 4px; z-index: 2; }
-  .vw__nav--prev { left: 10px; } .vw__nav--next { right: 10px; } .vw__nav:disabled { opacity: .25; cursor: default; }
+  .vw__nav { min-height: 52px; min-width: 56px; border-radius: 28px; border: 2px solid #fff5; background: #ffffff1a; color: #fff; font-size: 34px; line-height: 1; padding: 0 0 4px; }
+  .vw__nav--prev { grid-column: 1; grid-row: 2; } .vw__nav--next { grid-column: 2; grid-row: 2; } .vw__nav:disabled { opacity: .25; cursor: default; }
+  @media (orientation: landscape) and (min-width: 700px) { .vw__nav { width: 56px; height: 56px; border-radius: 50%; } .vw__nav--prev { grid-column: 1; grid-row: 1; } .vw__nav--next { grid-column: 3; grid-row: 1; } }
   .vw :focus-visible { outline-color: #fff; }
-  @media (max-height: 500px) { .dock { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; } .dock .btn { flex: 1 1 320px; width: auto; } .dock .btn--o { margin-top: 0; } .dock small { display: none; } .vw__bar { min-height: 44px; padding-top: 4px; padding-bottom: 4px; } .vw__nav { width: 52px; height: 52px; } .clock { font-size: 48px; } .dock { padding: 8px 16px; } .btn { min-height: 48px; } .btn--o { min-height: 48px; margin-top: 6px; } .tab { min-height: 46px; } }
+  @media (max-height: 500px) { .dock { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; } .dock .btn { flex: 1 1 320px; width: auto; } .dock .btn--o { margin-top: 0; } .dock small { display: none; } .vw__bar { min-height: 44px; padding-top: 4px; padding-bottom: 4px; } .clock { font-size: 48px; } .dock { padding: 8px 16px; } .btn { min-height: 48px; } .btn--o { min-height: 48px; margin-top: 6px; } .tab { min-height: 46px; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 </style>

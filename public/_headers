@@ -14,3 +14,13 @@
 
 /*
   Cache-Control: public, max-age=0, must-revalidate
+
+# SpeakUp speaking homework (SPK-HW): the child's link carries a secret in the address, so never leak it in a Referer,
+# and keep both pages out of search. Cloudflare merges these with the /* rule above (Cache-Control stays one value).
+/bai-noi/*
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+
+/admin/speaking*
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow

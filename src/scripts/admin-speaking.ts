@@ -5,7 +5,7 @@ import { h, mount } from './speaking/dom';
 import { copyDeck } from './speaking/deck-copy';
 import { clock, whenVi } from '../lib/speaking/format.mjs';
 import { parsePlanText, planDiff } from '../lib/speaking/plan-import.mjs';
-import { reminderAll, reminderMessage, statusLabel, waiting } from '../lib/speaking/reminder.mjs';
+import { reminderAll, reminderMessage, statusKey, statusLabel, waiting } from '../lib/speaking/reminder.mjs';
 
 const root = document.getElementById('adm') as HTMLElement;
 type View = 'mark' | 'roster' | 'plan' | 'remind';
@@ -21,7 +21,11 @@ let flash: { kind: 'ok' | 'err'; text: string } | null = null;
 let job: { text: string } | null = null;
 let privatePrompt: { deck: any; weekId: string; resolve: (f: File | null) => void } | null = null;
 let form: any = null;                    // the marking form values for the selected record
-let editTask = false;
+const drafts = new Map<string, any>();   // half-written marks, one per record id, kept for the session and dropped after a save
+const taskDrafts = new Map<string, any>(); // half-edited questions, one per week id
+const typed: Record<string, string> = {};  // text typed in the roster boxes, kept when a save fails
+let mediaCache: { key: string; el: HTMLElement } | null = null; // the one player on screen, reused so a redraw never stops it
+let editTask = '';                       // id of the week whose question editor is open (one at a time)
 let planDraft = { text: '', classId: '' };
 let remindClass = '';
 
@@ -72,7 +76,7 @@ async function loadRecords(force = false) {
   if (!force && recordsFor === sel.studentId && records) return;
   const r = await call('GET', 'student?id=' + encodeURIComponent(sel.studentId));
   records = r.body?.ok ? r.body.records : [];
-  recordsFor = sel.studentId; form = null;
+  recordsFor = sel.studentId;
 }
 
 const cls = () => (A?.classes || []).find((c: any) => c.id === sel.classId);
@@ -88,10 +92,10 @@ function left() {
     const kids = (A.students || []).filter((s: any) => s.class_id === c.id);
     if (!kids.length) col.append(h('p', { class: 'mut sm' }, 'Chưa có học sinh.'));
     for (const s of kids) {
-      const st = s.paused ? 'paused' : s.current?.status || 'none';
+      const st = s.paused ? 'paused' : statusKey(s, A.classes);
       const label = s.paused ? 'Tạm nghỉ' : statusLabel(st);
       col.append(h('button', { type: 'button', class: 'k' + (sel.studentId === s.id && view === 'mark' ? ' on' : ''), 'data-student': s.id,
-        onclick: async () => { sel = { classId: c.id, studentId: s.id, weekId: '' }; view = 'mark'; flash = null; editTask = false; await loadRecords(true); render(); } },
+        onclick: async () => { sel = { classId: c.id, studentId: s.id, weekId: '' }; view = 'mark'; flash = null; editTask = ''; await loadRecords(true); render(); } },
         h('b', {}, s.name), h('span', { class: st === 'sent' ? 'new' : st === 'marked' ? 'ok' : '' }, label)));
     }
   }
@@ -110,7 +114,7 @@ function middle() {
   if (view === 'roster') col.append(...rosterView());
   else if (view === 'plan') col.append(...planView());
   else if (view === 'remind') col.append(...remindView());
-  else col.append(...markView());
+  else col.append(...markView().filter(Boolean));
   return col;
 }
 
@@ -125,28 +129,43 @@ function markView(): Node[] {
   const s = stu(), c = cls();
   if (!s || !c) return [h('h2', {}, 'Chưa chọn học sinh'), h('p', { class: 'empty' }, 'Thầy chọn một bạn ở cột bên trái nhé.')];
   const cur = currentRecord()!;
-  const title = cur.week?.title || '';
-  const out: Node[] = [h('h2', {}, s.name + (title ? ', ' + title : ''))];
+  const openWid = s.current?.week_id || c.current;
+  const week = cur.week || (cur.rec ? { id: cur.wid, title: cur.rec.title || cur.wid, kind: 'lesson', task: null } : null);
+  const title = week?.title || '';
+  const out: (Node | null)[] = [];
+  if (sel.weekId && cur.wid !== openWid) {
+    out.push(h('button', { type: 'button', class: 'lk', 'data-act': 'back-current', onclick: () => { sel.weekId = ''; render(); } }, '← Về bài tuần đang mở'));
+  }
+  out.push(h('h2', {}, s.name + (title ? ', ' + title : '')));
   const rec = cur.rec;
-  if (!cur.week) return [...out, h('p', { class: 'empty' }, 'Lớp này chưa mở tuần nào.')];
+  if (!week) return [...out, h('p', { class: 'empty' }, 'Lớp này chưa mở tuần nào.')];
   if (!rec) return [...out, h('p', { class: 'empty' }, s.paused ? 'Bạn này đang tạm nghỉ.' : s.name + ' chưa nộp bài tuần này.')];
   if (rec.unreadable) return [...out, h('p', { class: 'msg msg--err', role: 'alert' }, 'Không đọc được bài này'), rec.message ? h('p', { class: 'mut' }, String(rec.message)) : null];
   const prev = (records || []).filter((r: any) => r.week_id !== cur.wid && r.mark?.fix)[0];
   out.push(h('p', { class: 'mut' }, 'Nộp ' + whenVi(rec.sent_at) + ', dài ' + clock(rec.duration_s) + (rec.tries > 1 ? ' (lần ' + rec.tries + ')' : '') + '.' + (prev ? ' Lần trước dặn: ' + prev.mark.fix : '')));
-  const audio = cur.week.task?.media === 'audio';
-  const media = audio ? h('audio', { class: 'aud', controls: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Bài nói của ' + s.name })
-    : h('video', { class: 'vid', controls: true, playsinline: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Video của ' + s.name });
+  const audio = week.task?.media === 'audio';
   out.push(h('div', { class: 'two' },
-    h('div', {}, media, h('a', { class: 'lk', href: rec.media_url, download: 'bai-noi-' + (cur.wid || '') }, audio ? 'Tải bài nói về máy' : 'Tải video về máy')),
-    markForm(s, c, cur.week, rec)));
-  return out;
+    h('div', {}, player(rec, audio, s.name), h('a', { class: 'lk', href: rec.media_url, download: 'bai-noi-' + (cur.wid || '') }, audio ? 'Tải bài nói về máy' : 'Tải video về máy')),
+    markForm(s, c, week, rec)));
+  return out as Node[];
+}
+
+/** One player per recording: a redraw (saving, a message, a button press) puts the same element back, so playback is not cut. */
+function player(rec: any, audio: boolean, name: string): HTMLElement {
+  const key = rec.id + '|' + (audio ? 'a' : 'v');
+  if (mediaCache?.key === key) return mediaCache.el;
+  const el = audio ? h('audio', { class: 'aud', controls: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Bài nói của ' + name })
+    : h('video', { class: 'vid', controls: true, playsinline: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Video của ' + name });
+  mediaCache = { key, el };
+  return el;
 }
 
 function markForm(s: any, c: any, week: any, rec: any) {
-  if (!form || form.recId !== rec.id) {
+  if (!drafts.has(rec.id)) {
     const m = rec.mark || {};
-    form = { recId: rec.id, good: m.good || '', fix: m.fix || '', level: m.level || null, correct10: m.correct10 ?? '', weakest: m.weakest || null, band: m.band || '', saving: false };
+    drafts.set(rec.id, { recId: rec.id, good: m.good || '', fix: m.fix || '', level: m.level || null, correct10: m.correct10 ?? '', weakest: m.weakest || null, band: m.band || '', saving: false });
   }
+  form = drafts.get(rec.id);
   const f = form, ielts = c.kind === 'ielts';
   const box = h('div', { class: 'field' });
   const ta = (label: string, key: string, id: string) => {
@@ -157,7 +176,7 @@ function markForm(s: any, c: any, week: any, rec: any) {
   const seg = (label: string, key: string, opts: readonly (readonly [string, string])[]) => {
     const wrap = h('div', { class: 'seg', role: 'group', 'aria-label': label });
     for (const [v, text] of opts) wrap.append(h('button', { type: 'button', 'aria-pressed': f[key] === v ? 'true' : 'false', 'data-v': v,
-      onclick: () => { f[key] = f[key] === v ? null : v; render(); } }, text));
+      onclick: () => { f[key] = f[key] === v ? null : v; wrap.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', f[key] === b.getAttribute('data-v') ? 'true' : 'false')); } }, text));
     return [h('label', {}, label), wrap];
   };
   if (!ielts) box.append(...seg('Con kể được câu chuyện có bước ngoặt', 'level', LEVEL));
@@ -188,14 +207,14 @@ async function saveMark(s: any, week: any, rec: any, c: any) {
   f.saving = true; render();
   const r = await call('POST', 'mark', body);
   f.saving = false;
-  if (r.body?.ok) { await loadState(); await loadRecords(true); return say('ok', 'Đã lưu. Con sẽ thấy nhận xét ngay khi mở link.'); }
-  if (r.status === 409 && r.body?.error === 'record_changed') { await loadRecords(true); return say('err', 'Con vừa nộp lại bài khác. Thầy xem bài mới rồi chấm lại nhé.'); }
+  if (r.body?.ok) { drafts.delete(rec.id); await loadState(); await loadRecords(true); return say('ok', 'Đã lưu. Con sẽ thấy nhận xét ngay khi mở link.'); }
+  if (r.status === 409 && r.body?.error === 'record_changed') { drafts.delete(rec.id); await loadRecords(true); return say('err', 'Con vừa nộp lại bài khác. Thầy xem bài mới rồi chấm lại nhé.'); }
   say('err', errText(r));
 }
 async function unmark(s: any, week: any, rec: any) {
   if (!confirm('Mở khóa để ' + s.name + ' quay lại bài này? Nhận xét hiện tại sẽ bị gỡ khỏi trang của con.')) return;
   const r = await call('POST', 'unmark', { student_id: s.id, week_id: week.id, record_id: rec.id });
-  if (r.body?.ok) { await loadState(); await loadRecords(true); form = null; return say('ok', 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
+  if (r.body?.ok) { drafts.delete(rec.id); await loadState(); await loadRecords(true); return say('ok', 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
   say('err', errText(r));
 }
 
@@ -227,19 +246,23 @@ function rosterView(): Node[] {
           } }, 'Đổi tên'))));
     }
     out.push(list);
-    const input = h('input', { type: 'text', maxlength: '40', placeholder: 'Tên học sinh mới', 'aria-label': 'Tên học sinh mới trong ' + c.name }) as HTMLInputElement;
+    const tk = 's:' + c.id;
+    const input = h('input', { type: 'text', maxlength: '40', placeholder: 'Tên học sinh mới', 'aria-label': 'Tên học sinh mới trong ' + c.name, oninput: (e: Event) => { typed[tk] = (e.target as HTMLInputElement).value; } }) as HTMLInputElement;
+    input.value = typed[tk] || '';
     out.push(h('div', { class: 'inline' }, input, h('button', { type: 'button', class: 'btn btn--g', 'data-act': 'add-student', onclick: async () => {
       if (!input.value.trim()) return say('err', 'Thầy gõ tên học sinh trước nhé.');
       const r = await call('POST', 'roster', { action: 'add_student', class_id: c.id, name: input.value });
-      if (r.body?.ok) { await loadState(); say('ok', 'Đã thêm ' + (r.body.student?.name || input.value.trim()) + '.'); } else say('err', errText(r));
+      if (r.body?.ok) { delete typed[tk]; await loadState(); say('ok', 'Đã thêm ' + (r.body.student?.name || input.value.trim()) + '.'); } else say('err', errText(r));
     } }, 'Thêm học sinh')));
   }
-  const cn = h('input', { type: 'text', maxlength: '40', placeholder: 'Tên lớp mới', 'aria-label': 'Tên lớp mới' }) as HTMLInputElement;
-  const ck = h('select', { 'aria-label': 'Loại lớp', style: 'max-width:200px' }, h('option', { value: 'talk' }, 'Talk Lab'), h('option', { value: 'ielts' }, 'IELTS')) as HTMLSelectElement;
+  const cn = h('input', { type: 'text', maxlength: '40', placeholder: 'Tên lớp mới', 'aria-label': 'Tên lớp mới', oninput: (e: Event) => { typed.cn = (e.target as HTMLInputElement).value; } }) as HTMLInputElement;
+  cn.value = typed.cn || '';
+  const ck = h('select', { 'aria-label': 'Loại lớp', style: 'max-width:200px', onchange: (e: Event) => { typed.ck = (e.target as HTMLSelectElement).value; } }, h('option', { value: 'talk' }, 'Talk Lab'), h('option', { value: 'ielts' }, 'IELTS')) as HTMLSelectElement;
+  ck.value = typed.ck || 'talk';
   out.push(h('h3', {}, 'Thêm lớp'), h('div', { class: 'inline' }, cn, ck, h('button', { type: 'button', class: 'btn btn--g', 'data-act': 'add-class', onclick: async () => {
     if (!cn.value.trim()) return say('err', 'Thầy gõ tên lớp trước nhé.');
     const r = await call('POST', 'roster', { action: 'add_class', name: cn.value, kind: ck.value });
-    if (r.body?.ok) { await loadState(); say('ok', 'Đã thêm lớp.'); } else say('err', errText(r));
+    if (r.body?.ok) { delete typed.cn; delete typed.ck; await loadState(); say('ok', 'Đã thêm lớp.'); } else say('err', errText(r));
   } }, 'Thêm lớp')));
   return out;
 }
@@ -291,7 +314,7 @@ function planView(): Node[] {
 /* ---------- reminders ---------- */
 function remindView(): Node[] {
   const classId = remindClass || '';
-  const list = waiting(A.students, classId);
+  const list = waiting(A.students, classId, A.classes);
   const out: Node[] = [h('h2', {}, 'Nhắc nộp bài')];
   const csel = h('select', { id: 'r-class', 'aria-label': 'Lớp', style: 'max-width:280px', onchange: (e: Event) => { remindClass = (e.target as HTMLSelectElement).value; render(); } },
     h('option', { value: '' }, 'Tất cả các lớp'), ...(A.classes || []).map((c: any) => h('option', { value: c.id }, c.name))) as HTMLSelectElement;
@@ -323,9 +346,16 @@ function right() {
   const s = stu();
   if (s) {
     col.append(h('h3', {}, 'Các bài trước của ' + s.name));
-    const past = (records || []).filter((r: any) => r.mark?.fix || r.week_id);
+    const past = records || [];
+    const shown = view === 'mark' ? currentRecord()?.wid : '';
     if (!past.length) col.append(h('p', { class: 'mut sm' }, 'Chưa có bài nào.'));
-    for (const r of past) col.append(h('div', { class: 'hist', 'data-hist': r.week_id }, r.title || r.week_id, h('small', {}, r.unreadable ? 'Không đọc được bài này' : r.mark ? 'Sửa: ' + r.mark.fix : 'Chưa chấm')));
+    for (const r of past) {
+      const on = shown === r.week_id;
+      col.append(h('button', { type: 'button', class: 'hist' + (on ? ' on' : ''), 'data-hist': r.week_id, 'aria-pressed': on ? 'true' : 'false',
+        onclick: () => { sel.weekId = r.week_id; view = 'mark'; flash = null; render(); } },
+        h('b', {}, r.title || r.week_id),
+        h('small', { class: !r.unreadable && !r.mark ? 'new' : '' }, r.unreadable ? 'Không đọc được bài này' : r.mark ? 'Sửa: ' + r.mark.fix : 'Chưa chấm')));
+    }
   }
   return col;
 }
@@ -351,23 +381,26 @@ function weekCard(heading: string, w: any, upcoming: boolean, c: any) {
       h('p', { class: 'mut sm' }, 'Slide bài thi đang đóng, các bạn chưa thấy.'));
     else if (w.slides_opened_at) box.append(h('p', { class: 'mut sm' }, 'Các bạn đang thấy slide của tuần này.'));
   }
-  if (t && (upcoming || !w.opened_at || true)) {
-    box.append(h('button', { type: 'button', class: 'lk', 'data-act': 'edit-task', onclick: () => { editTask = !editTask; render(); } }, 'Tự viết câu hỏi khác'));
-    if (editTask) box.append(taskEditor(c, w));
+  if (t) {   // the question may be changed for any week that has a speaking task, open or not
+    box.append(h('button', { type: 'button', class: 'lk', 'data-act': 'edit-task', onclick: () => { editTask = editTask === w.id ? '' : w.id; render(); } }, 'Tự viết câu hỏi khác'));
+    if (editTask === w.id) box.append(taskEditor(c, w));
   }
   return box;
 }
 
 function taskEditor(c: any, w: any) {
   const t = w.task;
-  const q = h('input', { type: 'text', id: 't-q', 'aria-label': 'Câu hỏi' }) as HTMLInputElement; q.value = t.question || '';
-  const hint = h('input', { type: 'text', id: 't-h', 'aria-label': 'Gợi ý' }) as HTMLInputElement; hint.value = t.hint || '';
-  const due = h('input', { type: 'text', id: 't-d', 'aria-label': 'Hạn nộp (2026-01-10)', placeholder: '2026-01-10' }) as HTMLInputElement; due.value = t.due || '';
-  const max = h('input', { type: 'text', id: 't-m', 'aria-label': 'Số giây tối đa' }) as HTMLInputElement; max.value = String(t.max_s || 60);
-  return h('div', { class: 'box field' }, h('label', { for: 't-q' }, 'Câu hỏi'), q, h('label', { for: 't-h' }, 'Gợi ý'), hint, h('label', { for: 't-d' }, 'Hạn nộp (năm-tháng-ngày)'), due, h('label', { for: 't-m' }, 'Số giây tối đa'), max,
+  const d = taskDrafts.get(w.id) || { question: t.question || '', hint: t.hint || '', due: t.due || '', max: String(t.max_s || 60) };
+  taskDrafts.set(w.id, d);
+  const field = (id: string, key: string, label: string, ph = '') => {
+    const i = h('input', { type: 'text', id: id + '-' + w.id, 'aria-label': label, placeholder: ph, oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value; } }) as HTMLInputElement;
+    i.value = d[key]; return i;
+  };
+  const q = field('t-q', 'question', 'Câu hỏi'), hint = field('t-h', 'hint', 'Gợi ý'), due = field('t-d', 'due', 'Hạn nộp (2026-01-10)', '2026-01-10'), max = field('t-m', 'max', 'Số giây tối đa');
+  return h('div', { class: 'box field' }, h('label', { for: q.id }, 'Câu hỏi'), q, h('label', { for: hint.id }, 'Gợi ý'), hint, h('label', { for: due.id }, 'Hạn nộp (năm-tháng-ngày)'), due, h('label', { for: max.id }, 'Số giây tối đa'), max,
     h('button', { type: 'button', class: 'btn', 'data-act': 'save-task', style: 'margin-top:12px', onclick: async () => {
-      const r = await call('POST', 'plan', { action: 'edit_task', class_id: c.id, week_id: w.id, task: { ...t, question: q.value.trim(), hint: hint.value.trim(), due: due.value.trim(), max_s: Number(max.value) || t.max_s } });
-      if (r.body?.ok) { editTask = false; await loadState(); say('ok', 'Đã đổi câu hỏi.'); } else say('err', errText(r));
+      const r = await call('POST', 'plan', { action: 'edit_task', class_id: c.id, week_id: w.id, task: { ...t, question: d.question.trim(), hint: d.hint.trim(), due: d.due.trim(), max_s: Number(d.max) || t.max_s } });
+      if (r.body?.ok) { taskDrafts.delete(w.id); editTask = ''; await loadState(); say('ok', 'Đã đổi câu hỏi.'); } else say('err', errText(r));
     } }, 'Lưu câu hỏi'));
 }
 

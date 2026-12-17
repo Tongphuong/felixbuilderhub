@@ -20,7 +20,9 @@ let C: any = copyFor('talk');
 let mode: Mode = 'boot';
 let tab: Tab = 'week';
 let fatal: { title: string; text: string; retry?: boolean } | null = null;
-let notice: { code: CaptureError | 'type' | 'big'; text: string } | null = null;
+let notice: { code: CaptureError | 'type' | 'big' | 'marked'; text: string } | null = null;
+let attempt = 0;               // bumped whenever a recording attempt ends or is abandoned, so late answers can be ignored
+let waitingPerm = false;       // the browser permission prompt is still open
 let loadedAt = 0;
 let focusNext = true;
 let sentNote = '';
@@ -46,6 +48,17 @@ async function api(path: string, init: RequestInit = {}): Promise<{ status: numb
   } catch { return { status: 0, body: null }; }
 }
 
+/** A quiet reload may redraw only the plain week screen: not while recording or reviewing, not while sound is playing, not behind the slide viewer. */
+function canQuietRender() {
+  if (mode !== 'view') return false;
+  if (document.documentElement.classList.contains('vw-open')) return false;
+  return ![...document.querySelectorAll<HTMLMediaElement>('audio, video')].some(m => !m.paused && !m.ended);
+}
+function pickFor(task: any) {
+  picker.accept = task?.media === 'audio' ? 'audio/*,video/mp4,.m4a,.mp3,.wav' : 'video/*';
+  picker.click();
+}
+
 function setFatal(title: string, text: string, retry = false) { fatal = { title, text, retry }; mode = 'fatal'; render(); }
 
 async function loadState(silent = false) {
@@ -54,8 +67,8 @@ async function loadState(silent = false) {
     S = body; loadedAt = Date.now();
     kind = body.class?.kind === 'ielts' ? 'ielts' : 'talk'; C = copyFor(kind);
     document.title = C.brand + ' · ' + (body.student?.name || '');
-    if (mode === 'boot' || mode === 'fatal') mode = 'view';
-    render();
+    if (mode === 'boot' || mode === 'fatal') { mode = 'view'; render(); return; }
+    if (!silent || canQuietRender()) render();   // a quiet reload never rebuilds a screen the child is using
     return;
   }
   if (silent && S) return;
@@ -167,24 +180,23 @@ function renderWeek() {
   if (task.hint) body.push(h('p', { class: 'hint' }, task.hint));
   body.push(h('p', { class: 'sub' }, C.due(task)));
   if (sentNote && r) body.push(h('p', { class: 'ok', role: 'status' }, sentNote));
+  if (notice) body.push(noticeCard(task));            // always drawn: also after something was already sent
+  const can = canRecord(task.media);
+  const hideLink = !!notice && notice.code !== 'marked';   // the notice card has its own file button
+  const pickLink = h('button', { type: 'button', class: 'link', onclick: () => pickFor(task), 'data-act': 'pick' }, C.pickFile);
   if (!r) {
     if (isInAppBrowser(navigator.userAgent)) body.push(inAppNotice());
-    if (notice) body.push(noticeCard());
-    if (sentNote) body.push(h('p', { class: 'ok', role: 'status' }, sentNote));
     const st = steps(task); if (st) body.push(st);
-    const can = canRecord(task.media);
-    const recBtn = can ? btn(task.media === 'audio' ? C.recordAudio : C.record, '', () => void beginRecord(wk), { 'data-act': 'record' }) : btn(VI.pickFile, '', () => picker.click(), { 'data-act': 'pick' });
+    const recBtn = can ? btn(task.media === 'audio' ? C.recordAudio : C.record, '', () => void beginRecord(wk), { 'data-act': 'record' }) : btn(VI.pickFile, '', () => pickFor(task), { 'data-act': 'pick' });
     if (can) recBtn.prepend(dot());
-    dock = [
-      recBtn,
-      h('small', {}, can ? C.recordNote : VI.noMicApi),
-      can && !notice ? h('button', { type: 'button', class: 'link', onclick: () => picker.click(), 'data-act': 'pick' }, C.pickFile) : null,
-    ].filter(Boolean) as Node[];
+    dock = [recBtn, h('small', {}, can ? C.recordNote : VI.noMicApi), can && !hideLink ? pickLink : null].filter(Boolean) as Node[];
   } else {
     body.push(sentBlock(wk));
     if (r.mark) body.push(...markBlock(r.mark));
     if (!r.mark && !r.locked) {
-      dock = [btn(C.again, 'btn--o', () => { sentNote = ''; notice = null; void beginRecord(wk); }, { 'data-act': 'again' }), h('small', {}, C.sentNote)];
+      const again = can ? btn(C.again, 'btn--o', () => { sentNote = ''; notice = null; void beginRecord(wk); }, { 'data-act': 'again' })
+        : btn(VI.pickFile, 'btn--o', () => pickFor(task), { 'data-act': 'pick' });
+      dock = [again, h('small', {}, can ? C.sentNote : VI.noMicApi), can && !hideLink ? pickLink : null].filter(Boolean) as Node[];
     }
   }
   const s = shell([], body, dock, true); paint(s.look, s.main, s.nodes);
@@ -211,12 +223,12 @@ function markBlock(m: any): Node[] {
   return out;
 }
 
-function noticeCard() {
+function noticeCard(task: any) {
   const n = notice!;
   const title = n.code === 'denied' || n.code === 'nodevice' ? VI.permTitle : '';
   return h('section', { class: 'fix fix--warn', role: 'alert' },
     title ? h('small', {}, title) : null, h('p', {}, n.text),
-    h('div', { class: 'row' }, btn(VI.pickFile, 'btn--sm btn--o', () => picker.click(), { 'data-act': 'pick-help' })));
+    n.code === 'marked' ? null : h('div', { class: 'row' }, btn(VI.pickFile, 'btn--sm btn--o', () => pickFor(task), { 'data-act': 'pick-help' })));
 }
 
 /* ---------- lessons / recordings ---------- */
@@ -267,14 +279,15 @@ async function beginRecord(wk: any) {
   const task = wk.task;
   if (!canRecord(task.media)) { notice = { code: 'api', text: VI.noMicApi }; render(); return; }
   levels = new Array(28).fill(0);
+  const mine = ++attempt; waitingPerm = true;
   mode = 'record'; focusNext = true;
   renderRecord(true);
   const preview = document.getElementById('preview') as HTMLVideoElement | null;
   const clockEl = () => document.getElementById('clock');
   const barEl = () => document.getElementById('bar') as HTMLElement | null;
   const live = document.getElementById('live');
-  cap = await startCapture({
-    media: task.media, maxSeconds: task.max_s, preview,
+  const got = await startCapture({
+    media: task.media, maxSeconds: task.max_s, preview, cancelled: () => mine !== attempt,
     onTick: (s: number) => {
       const c = clockEl(); if (c) c.textContent = clock(s);
       const b = barEl(); if (b) b.style.width = Math.min(100, (s / task.max_s) * 100) + '%';
@@ -285,19 +298,34 @@ async function beginRecord(wk: any) {
       document.querySelectorAll<HTMLElement>('#wave u').forEach((u, i) => { u.style.height = Math.max(6, Math.min(76, 6 + levels[i] * 1.6)) + 'px'; });
     },
     onDone: (blob, seconds) => {
-      cap = null;
+      if (mine !== attempt) return;
+      cap = null; attempt++;
       const type = blob.type;
       const prob = fileProblem(task.media, type, blob.size);
       if (prob) { backToWeek(prob === 'big' ? { code: 'big', text: VI.tooBig } : { code: 'type', text: VI.wrongType }); return; }
       toReview(blob, seconds, 'bai-noi.' + extFor(type));
     },
     onError: (code: CaptureError) => {
-      cap = null;
+      if (mine !== attempt) return;
+      cap = null; waitingPerm = false; attempt++;
       const text = code === 'denied' ? VI.permHelp : code === 'nodevice' ? VI.noDevice : code === 'silent' ? VI.silent : code === 'empty' ? VI.empty : code === 'api' ? VI.noMicApi : VI.recErr;
       backToWeek({ code, text });
     },
   });
+  if (mine !== attempt) { got?.cancel(); return; }   // the child left while the prompt was open
+  cap = got;
+  if (cap) setWaiting(false);
   if (cap && live) live.textContent = kind === 'ielts' ? 'Recording started' : 'Đang ghi';
+}
+/** Stop is pressed: stop for real, or (permission prompt still open) walk away: late answers are ignored and the tracks are closed at once. */
+function stopOrLeave() {
+  if (cap) { cap.stop(); return; }
+  attempt++; waitingPerm = false; notice = null; mode = 'view'; tab = 'week'; focusNext = true; render();
+}
+function setWaiting(on: boolean) {
+  waitingPerm = on;
+  const w = document.getElementById('wait'); if (w) w.hidden = !on;
+  const b = document.querySelector<HTMLElement>('[data-act=stop]'); if (b) b.lastChild!.textContent = on ? VI.permBack : C.stop;
 }
 function backToWeek(n: typeof notice) { notice = n; mode = 'view'; tab = 'week'; focusNext = true; render(); }
 
@@ -308,13 +336,14 @@ function renderRecord(first = false) {
     body.push(h('div', { class: 'vid vid--live' }, h('video', { id: 'preview', class: 'mirror', muted: true, playsinline: true, autoplay: true, 'aria-label': C.prep }),
       h('span', { class: 'tm', 'aria-hidden': 'true' }, '● REC')));
   }
+  body.push(h('p', { class: 'sub center', id: 'wait', role: 'status', hidden: !waitingPerm }, VI.permWait));
   body.push(h('div', { class: 'clock', id: 'clock', 'aria-hidden': 'true' }, '0:00'));
   if (S.last_seconds) body.push(h('p', { class: 'sub center' }, C.lastTime(clock(S.last_seconds))));
   if (task.media === 'audio') body.push(h('div', { class: 'wave', id: 'wave', 'aria-hidden': 'true' }, ...levels.map(() => h('u', {}))));
   body.push(h('div', { class: 'bar', id: 'barwrap', role: 'progressbar', 'aria-label': C.brand, 'aria-valuemin': '0', 'aria-valuemax': String(task.max_s), 'aria-valuenow': '0' }, h('i', { id: 'bar' })));
   body.push(h('p', { class: 'sr-only', id: 'live', role: 'status', 'aria-live': 'polite' }, ''));
   const st = steps(task, false); if (st) body.push(st);
-  const dock = [btn(C.stop, '', () => cap?.stop(), { 'data-act': 'stop' }), h('small', {}, C.stopNote(clock(task.max_s)))];
+  const dock = [btn(waitingPerm ? VI.permBack : C.stop, '', stopOrLeave, { 'data-act': 'stop' }), h('small', {}, C.stopNote(clock(task.max_s)))];
   (dock[0] as HTMLElement).prepend(dot(true));
   const s = shell([], body, dock, false); paint(s.look, s.main, s.nodes);
   if (first) { const b = document.querySelector<HTMLElement>('[data-act=stop]'); b?.focus(); }
@@ -382,7 +411,7 @@ async function sendNow() {
     let body: any = null; try { body = JSON.parse(xhr.responseText); } catch { body = null; }
     if (xhr.status === 200 && body?.ok) { return done(wk.id, body.record); }
     if (xhr.status === 409 && body?.error === 'already_marked') {
-      discard(); upload = null; retrying = false; sentNote = ''; notice = { code: 'type', text: body.message || VI.already };
+      discard(); upload = null; retrying = false; sentNote = ''; notice = { code: 'marked', text: body.message || VI.already };
       mode = 'view'; tab = 'week'; focusNext = true; void loadState(); return;
     }
     fail(body?.message ? String(body.message) : VI.uploadFail);
