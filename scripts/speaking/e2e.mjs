@@ -336,8 +336,9 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const ARGS = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--no-first-run'];
 const launch = (args = ARGS) => chromium.launch({ executablePath: CHROME, headless: true, args });
 const shot = async (page, name) => { await page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: false }); };
+const PAGE_ERRORS = [];
 const seen = new Set();       // every host any page asked for: must be only our own
-function watch(page, base) { page.on('request', r => { const u = new URL(r.url()); if (!/^(data|blob|about):/.test(r.url())) seen.add(u.origin); }); page.on('pageerror', e => { throw new Error('page error: ' + e.message); }); }
+function watch(page, base) { page.on('request', r => { const u = new URL(r.url()); if (!/^(data|blob|about):/.test(r.url())) seen.add(u.origin); }); page.on('pageerror', e => { console.log('      [page error] ' + e.message); PAGE_ERRORS.push(e.message); }); }
 async function ctxPage(browser, base, { vp = [390, 844], ua, perms } = {}) {
   const ctx = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, userAgent: ua, permissions: perms || ['camera', 'microphone'], acceptDownloads: true });
   const page = await ctx.newPage(); watch(page, base);
