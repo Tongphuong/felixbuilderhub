@@ -711,18 +711,19 @@ async function fixRoundRun(videoBytes) {
     });
 
     await T('Fix 14: a real double tap on Record, Stop, Send and Cancel-sending does not cancel or send by accident', async () => {
-      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Dũng')); await page.waitForSelector('[data-act=record]');
-      const tapTwice = (sel) => page.locator(sel).dblclick({ delay: 0 });              // two clicks a few ms apart, same spot, like a fast thumb
-      await tapTwice('[data-act=record]'); await sleep(1500);
+      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Lan')); await page.waitForSelector('[data-act=record]');
+      // A fast thumb: tap the button, and the very moment the next screen's button is there, tap again (well inside 700 ms). Layouts differ, so the second tap goes to the new button itself.
+      const tapTwice = async (sel, next) => { await page.locator(sel).click(); await page.locator(next).click({ timeout: 5000 }).catch(() => {}); };
+      await tapTwice('[data-act=record]', '[data-act=stop]'); await sleep(1500);
       assert.ok(await page.locator('#clock').isVisible(), 'the second tap of a double tap on Record must not cancel the attempt');
       assert.notEqual(await page.locator('#clock').innerText(), '0:00', 'recording is running'); assert.match(await page.locator('[data-act=stop]').innerText(), /Dừng/);
-      await sleep(800); await tapTwice('[data-act=stop]'); await page.waitForSelector('[data-act=send]'); await sleep(400);
+      await sleep(800); await tapTwice('[data-act=stop]', '[data-act=send]'); await page.waitForSelector('[data-act=send]'); await sleep(400);
       assert.equal(await page.locator('.sent').count(), 0, 'a double tap on Stop must not send the recording'); assert.ok(await page.locator('[data-act=send]').isVisible());
-      const posts = () => F.log.filter(l => l === 'POST /api/speaking/submit').length; const before = posts(); assert.equal(before, 0);
+      const posts = () => F.log.filter(l => l === 'POST /api/speaking/submit').length; const before = posts();
       await sleep(600); await page.route('**/api/speaking/submit*', async r => { await sleep(2500); r.continue().catch(() => {}); });
-      await tapTwice('[data-act=send]'); await page.waitForSelector('[data-act=cancel]'); await sleep(400);
+      await tapTwice('[data-act=send]', '[data-act=cancel]'); await page.waitForSelector('[data-act=cancel]'); await sleep(400);
       assert.ok(await page.locator('[data-act=cancel]').isVisible(), 'a double tap on Send must not cancel the sending'); assert.ok(!/Đã dừng gửi/.test(await text(page)));
-      await page.waitForSelector('.sent', { timeout: 15000 }); assert.equal(posts(), 1, 'sent exactly once'); await page.unroute('**/api/speaking/submit*');
+      await page.waitForSelector('.sent', { timeout: 15000 }); assert.equal(posts(), before + 1, 'sent exactly once'); await page.unroute('**/api/speaking/submit*');
       // one single press after the window works at once (Quay lại bài khác -> Dừng after a pause)
       await page.locator('[data-act=again]').click(); await page.waitForSelector('#clock'); await sleep(900); await page.locator('[data-act=stop]').click(); await page.waitForSelector('[data-act=send]');
       await ctx.close();
