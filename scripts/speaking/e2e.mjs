@@ -702,7 +702,8 @@ async function fixRoundRun(videoBytes) {
       let g = await geo(); assert.ok(g.prev.top >= g.track.bottom - 1 && g.next.top >= g.track.bottom - 1, 'portrait: buttons under the slide ' + JSON.stringify(g.prev));
       assert.ok(g.prev.height >= 48 && g.next.height >= 48 && g.prev.width >= 48, 'big buttons'); assert.ok(g.prev.top >= g.img.bottom - 1, 'buttons never cover the picture'); await shot(page, 'c-viewer-portrait-390');
       await page.keyboard.press('ArrowRight'); await sleep(300); assert.match(await page.locator('.vw__count').innerText(), /2/);
-      await page.setViewportSize({ width: 844, height: 390 }); await sleep(300); g = await geo();
+      await page.setViewportSize({ width: 844, height: 390 }); await sleep(900); g = await geo();
+      const aligned = await page.evaluate(() => { const t = document.querySelector('.vw__track'); return Math.abs(t.scrollLeft - t.clientWidth) < 3; }); assert.ok(aligned, 'after turning the phone the current slide must stay in view');
       assert.ok(g.prev.right <= g.track.left + 1 && g.next.left >= g.track.right - 1, 'landscape: buttons beside the slide ' + JSON.stringify([g.prev, g.track])); await shot(page, 'c-viewer-landscape-844x390');
       await ctx.close();
     });

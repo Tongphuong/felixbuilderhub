@@ -70,7 +70,11 @@ export function openViewer(opts: ViewerOptions) {
       else if (!e.shiftKey && idx === f.length - 1) { e.preventDefault(); f[0].focus(); }
     }
   }
+  // Turning the phone changes the slide width: put the current slide back under the eye (no animation).
+  const onResize = () => { track.scrollTo({ left: current * track.clientWidth, behavior: 'auto' }); };
+  window.addEventListener('resize', onResize);
   function shut() {
+    window.removeEventListener('resize', onResize);
     document.removeEventListener('keydown', onKey, true);
     root.remove(); document.documentElement.classList.remove('vw-open');
     opts.opener?.focus?.(); opts.onClose?.();

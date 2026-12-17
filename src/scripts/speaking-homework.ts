@@ -325,6 +325,7 @@ function stopOrLeave() {
 function setWaiting(on: boolean) {
   waitingPerm = on;
   const w = document.getElementById('wait'); if (w) w.hidden = !on;
+  const tag = document.getElementById('rectag'); if (tag) tag.hidden = on;
   const b = document.querySelector<HTMLElement>('[data-act=stop]'); if (b) b.lastChild!.textContent = on ? VI.permBack : C.stop;
 }
 function backToWeek(n: typeof notice) { notice = n; mode = 'view'; tab = 'week'; focusNext = true; render(); }
@@ -334,7 +335,7 @@ function renderRecord(first = false) {
   const body: Node[] = [];
   if (task.media === 'video') {
     body.push(h('div', { class: 'vid vid--live' }, h('video', { id: 'preview', class: 'mirror', muted: true, playsinline: true, autoplay: true, 'aria-label': C.prep }),
-      h('span', { class: 'tm', 'aria-hidden': 'true' }, '● REC')));
+      h('span', { class: 'tm', id: 'rectag', 'aria-hidden': 'true', hidden: waitingPerm }, '● REC')));
   }
   body.push(h('p', { class: 'sub center', id: 'wait', role: 'status', hidden: !waitingPerm }, VI.permWait));
   body.push(h('div', { class: 'clock', id: 'clock', 'aria-hidden': 'true' }, '0:00'));
