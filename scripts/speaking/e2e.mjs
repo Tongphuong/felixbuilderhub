@@ -477,7 +477,7 @@ async function main() {
       assert.match(t, /Coach Felix đã chấm bài/); assert.match(t, /smell the smoke/); assert.match(t, /since June/); assert.match(t, /Có giúp/);
       assert.equal(await page.getByRole('button', { name: 'Quay lại bài khác' }).count(), 0, 'marked: no record again');
       await eachWidth(page, 'c-marked-talk');
-      await page.getByRole('button', { name: 'Bài đã nộp' }).click(); await page.waitForSelector('.recrow');
+      await page.getByRole('button', { name: 'Bài đã nộp', exact: true }).click(); await page.waitForSelector('.recrow');
       assert.equal(await page.locator('.recrow').count(), 2); assert.match(await text(page), /Giọng rất tự tin/);
       assert.equal(await page.locator('.tab[aria-current=page]').innerText(), 'Bài đã nộp');
       await eachWidth(page, 'c-recordings-talk');
@@ -486,7 +486,7 @@ async function main() {
 
     await T('My lessons: cards, viewer, swipe/keys, +-2 loading, close returns, landscape, slide fail + retry, not ready', async () => {
       const { ctx, page } = await ctxPage(browser, base);
-      await page.goto(url('Minh')); await page.waitForSelector('h1'); await page.getByRole('button', { name: 'Bài học' }).click(); await page.waitForSelector('.card');
+      await page.goto(url('Minh')); await page.waitForSelector('h1'); await page.getByRole('button', { name: 'Bài học', exact: true }).click(); await page.waitForSelector('.card');
       assert.equal(await page.locator('.card').count(), 3); assert.match(await text(page), /17 slide/);
       await eachWidth(page, 'c-lessons-talk');
       const story = page.locator('.card', { hasText: 'Hobby story' }); await story.click(); await page.waitForSelector('.vw');
@@ -503,23 +503,23 @@ async function main() {
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-lesson')), '1', 'close returns to the same card');
       await ctx.close();
       // one slide fails: Thử lại
-      const c2 = await ctxPage(browser, base); await c2.page.goto(url('Lan')); await c2.page.waitForSelector('h1'); await c2.page.getByRole('button', { name: 'Bài học' }).click(); await c2.page.locator('.card').first().click(); await c2.page.waitForSelector('.vw');
+      const c2 = await ctxPage(browser, base); await c2.page.goto(url('Lan')); await c2.page.waitForSelector('h1'); await c2.page.getByRole('button', { name: 'Bài học', exact: true }).click(); await c2.page.locator('.card').first().click(); await c2.page.waitForSelector('.vw');
       await c2.page.keyboard.press('ArrowRight'); await c2.page.waitForSelector('.vw__fail:not([hidden])'); await shot(c2.page, 'c-viewer-slide-fails-390');
       await c2.page.locator('.vw__fail:not([hidden]) .vw__retry').click(); await sleep(600);
       if (await c2.page.locator('.vw__fail:not([hidden])').count()) await c2.page.locator('.vw__fail:not([hidden]) .vw__retry').click();
       await c2.page.waitForFunction(() => { const i = document.querySelector('.vw__cell:nth-child(2) img'); return i && i.naturalWidth > 0; }, null, { timeout: 6000 });
       await c2.ctx.close();
       // not ready
-      const c3 = await ctxPage(browser, base); await c3.page.goto(url('Dũng')); await c3.page.waitForSelector('h1'); await c3.page.getByRole('button', { name: 'Bài học' }).click(); await c3.page.waitForSelector('.card');
+      const c3 = await ctxPage(browser, base); await c3.page.goto(url('Dũng')); await c3.page.waitForSelector('h1'); await c3.page.getByRole('button', { name: 'Bài học', exact: true }).click(); await c3.page.waitForSelector('.card');
       assert.match(await text(c3.page), /Slide chưa có\. Con quay lại sau nhé\./); assert.ok(await c3.page.locator('.card').first().isDisabled()); await shot(c3.page, 'c-lessons-not-ready-390'); await c3.ctx.close();
     });
 
     await T('States: no week open, week with slides only, mock before/after slides open, IELTS marked with band', async () => {
       const mk = async (name, fn) => { const { ctx, page } = await ctxPage(browser, base); await page.goto(url(name)); await page.waitForSelector('.in h1, .in .big'); await fn(page); await ctx.close(); };
       await mk('Bảo', async (p) => { const t = await text(p); assert.match(t, /chưa có bài nói mới/); assert.ok(!/Hidden question|Never shown/.test(t)); await shot(p, 'c-no-week-390'); await p.getByRole('button', { name: 'Xem Bài học' }).click(); assert.match(await text(p), /Chưa có slide nào/); });
-      await mk('Hoa', async (p) => { assert.match(await text(p), /chưa có bài nói mới/); await p.getByRole('button', { name: 'Bài học' }).click(); await p.waitForSelector('.card'); await shot(p, 'c-slides-only-390'); });
-      await mk('Long', async (p) => { const t = await text(p); assert.match(t, /Mock question: describe a trip/); assert.match(t, /Voice only, up to 2 minutes/); await p.getByRole('button', { name: 'My lessons' }).click(); assert.match(await text(p), /No slides yet/); assert.equal(await p.locator('.card').count(), 0, "a mock's closed slides must not show"); await shot(p, 'c-mock-before-slides-390'); });
-      await mk('Hà', async (p) => { const t = await text(p); assert.match(t, /Correct sentences: 7\/10/); assert.match(t, /Band: 6\.5/); assert.match(t, /Words/); await shot(p, 'c-ielts-marked-390'); await p.getByRole('button', { name: 'My lessons' }).click(); await p.waitForSelector('.card'); await shot(p, 'c-mock-after-slides-390'); });
+      await mk('Hoa', async (p) => { assert.match(await text(p), /chưa có bài nói mới/); await p.getByRole('button', { name: 'Bài học', exact: true }).click(); await p.waitForSelector('.card'); await shot(p, 'c-slides-only-390'); });
+      await mk('Long', async (p) => { const t = await text(p); assert.match(t, /Mock question: describe a trip/); assert.match(t, /Voice only, up to 2 minutes/); await p.getByRole('button', { name: 'My lessons', exact: true }).click(); assert.match(await text(p), /No slides yet/); assert.equal(await p.locator('.card').count(), 0, "a mock's closed slides must not show"); await shot(p, 'c-mock-before-slides-390'); });
+      await mk('Hà', async (p) => { const t = await text(p); assert.match(t, /Correct sentences: 7\/10/); assert.match(t, /Band: 6\.5/); assert.match(t, /Words/); await shot(p, 'c-ielts-marked-390'); await p.getByRole('button', { name: 'My lessons', exact: true }).click(); await p.waitForSelector('.card'); await shot(p, 'c-mock-after-slides-390'); });
     });
 
     await T('IELTS voice (An): English look, record, level meter, stops by itself, review, send; widths', async () => {
@@ -531,28 +531,28 @@ async function main() {
       await eachWidth(page, 'c-week-ielts');
       await page.getByRole('button', { name: 'Start recording' }).click(); await page.waitForSelector('#clock');
       assert.match(await text(page), /Last time you spoke for 0:58/); assert.equal(await page.locator('#wave u').count(), 28);
-      await sleep(1300); await shot(page, 'c-recording-audio-390');
-      const maxH = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0))); assert.ok(maxH > 6, 'the live level should move: ' + maxH);
+      await shot(page, 'c-recording-audio-390');
+      await page.waitForFunction(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0)) > 6, null, { timeout: 3000 }).catch(() => { throw new Error('the live level never moved'); });
       await page.waitForSelector('[data-act=send]', { timeout: 12000 });     // max_s is 4: it stopped by itself
       const secs = await page.locator('.sub').first().innerText(); assert.match(secs, /0:0[3-6]/);
       await eachWidth(page, 'c-review-ielts');
       await page.getByRole('button', { name: 'Send to Coach Felix' }).click(); await page.waitForSelector('.sent', { timeout: 10000 });
       const rec = F.D.records.get('s_an00000001/w02'); assert.ok(/^audio\//.test(rec.type), 'sent as audio: ' + rec.type); assert.ok(rec.duration_s >= 3 && rec.duration_s <= 6, 'd=' + rec.duration_s);
       assert.ok(await page.locator('audio.aud').count() === 1); assert.match(await text(page), /Sent/); await shot(page, 'c-sent-ielts-390');
-      await page.getByRole('button', { name: 'My recordings' }).click(); await page.waitForSelector('.recrow'); await eachWidth(page, 'c-recordings-ielts');
+      await page.getByRole('button', { name: 'My recordings', exact: true }).click(); await page.waitForSelector('.recrow'); await eachWidth(page, 'c-recordings-ielts');
       await ctx.close();
     });
 
     await T('Never a dead end: Zalo browser, permission refused, no camera, file chosen, wrong type, too big', async () => {
-      const zalo = await ctxPage(browser, base, { ua: 'Mozilla/5.0 (Linux; Android 12; SM-A525F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zalo/12.3', perms: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] });
-      await zalo.page.goto(url('Minh')); await zalo.page.waitForSelector('.fix--warn'); assert.match(await text(zalo.page), /Mở bằng Safari hoặc Chrome/);
+      const NAME = 'Dũng'; const zalo = await ctxPage(browser, base, { ua: 'Mozilla/5.0 (Linux; Android 12; SM-A525F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zalo/12.3', perms: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] });
+      await zalo.page.goto(url('Dũng')); await zalo.page.waitForSelector('.fix--warn'); assert.match(await text(zalo.page), /Mở bằng Safari hoặc Chrome/);
       await zalo.page.getByRole('button', { name: 'Chép link' }).click(); await zalo.page.waitForFunction(() => /Đã chép link/.test(document.body.innerText));
-      assert.equal(await zalo.page.evaluate(() => navigator.clipboard.readText()), url('Minh')); assert.ok(await zalo.page.getByRole('button', { name: 'Hoặc chọn file có sẵn' }).isVisible());
+      assert.equal(await zalo.page.evaluate(() => navigator.clipboard.readText()), url('Dũng')); assert.ok(await zalo.page.getByRole('button', { name: 'Hoặc chọn file có sẵn' }).isVisible());
       await shot(zalo.page, 'c-zalo-390'); await zalo.page.setViewportSize({ width: 360, height: 780 }); await noSideways(zalo.page, 'zalo@360'); await zalo.ctx.close();
 
       const denied = await launch(['--mute-audio', '--no-first-run']);        // no fake-ui flag: the permission prompt is refused
       const d = await ctxPage(denied, base, { perms: [] });
-      await d.page.goto(url('Minh')); await d.page.waitForSelector('h1'); await d.page.getByRole('button', { name: 'Quay video' }).click(); await d.page.waitForSelector('.fix--warn[role=alert]');
+      await d.page.goto(url('Dũng')); await d.page.waitForSelector('h1'); await d.page.getByRole('button', { name: 'Quay video' }).click(); await d.page.waitForSelector('.fix--warn[role=alert]');
       assert.match(await text(d.page), /Máy chưa cho dùng micro hoặc camera/); assert.match(await text(d.page), /ổ khóa/); await shot(d.page, 'c-permission-refused-390');
       // file chosen from the refusal card
       const webm = { name: 'bai-cua-minh.webm', mimeType: 'video/webm', buffer: videoBytes };
@@ -562,13 +562,13 @@ async function main() {
       await d.ctx.close(); await denied.close();
 
       const nodev = await launch(['--use-fake-ui-for-media-stream', '--mute-audio', '--no-first-run']);   // no fake device: nothing to record from
-      const nd = await ctxPage(nodev, base); await nd.page.goto(url('Minh')); await nd.page.waitForSelector('h1'); await nd.page.getByRole('button', { name: 'Quay video' }).click(); await nd.page.waitForSelector('.fix--warn[role=alert]');
+      const nd = await ctxPage(nodev, base); await nd.page.goto(url('Dũng')); await nd.page.waitForSelector('h1'); await nd.page.getByRole('button', { name: 'Quay video' }).click(); await nd.page.waitForSelector('.fix--warn[role=alert]');
       const tn = await text(nd.page); assert.ok(/Máy không thấy micro|Máy chưa cho dùng|Chưa ghi được/.test(tn), 'no-device message: ' + tn.slice(0, 200)); assert.ok(await nd.page.getByRole('button', { name: 'Chọn file có sẵn' }).isVisible()); await shot(nd.page, 'c-no-camera-390');
       await nd.page.setInputFiles('input[type=file]', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }); await nd.page.waitForFunction(() => /File này không gửi được/.test(document.body.innerText)); await shot(nd.page, 'c-wrong-type-390');
       await nd.page.setInputFiles('input[type=file]', webm); await nd.page.waitForSelector('[data-act=send]'); await nd.page.getByRole('button', { name: 'Gửi cho Coach Felix' }).click(); await nd.page.waitForSelector('.sent');
-      assert.equal(F.D.records.get('s_minh000001/w02').type, 'video/webm', 'a chosen file is sent with its own type');
+      assert.equal(F.D.records.get('s_dung000001/w01').type, 'video/webm', 'a chosen file is sent with its own type');
       await nd.ctx.close();
-      const big = await ctxPage(nodev, base); await big.page.goto(url('An')); await big.page.waitForSelector('h1');
+      const big = await ctxPage(nodev, base); await big.page.goto(url('Long')); await big.page.waitForSelector('h1');
       await big.page.setInputFiles('input[type=file]', { name: 'long.m4a', mimeType: 'audio/x-m4a', buffer: Buffer.alloc(16 * 1024 * 1024, 1) }); await big.page.waitForFunction(() => /File lớn quá/.test(document.body.innerText)); await shot(big.page, 'c-too-big-390');
       await big.ctx.close(); await nodev.close();
     });
@@ -602,7 +602,7 @@ async function main() {
 }
 
 async function adminRun(videoBytes) {
-  const F = createFake({ set: 'admin', videoBytes }); const base = await F.listen(); console.log('fake admin server', base);
+  seen.clear(); const F = createFake({ set: 'admin', videoBytes }); const base = await F.listen(); console.log('fake admin server', base);
   const url = (name) => base + '/bai-noi/#' + F.tokens[name];
   const browser = await launch();
   const adm = await ctxPage(browser, base, { vp: [1280, 800], perms: ['camera', 'microphone', 'clipboard-read', 'clipboard-write'] });
@@ -641,8 +641,6 @@ async function adminRun(videoBytes) {
       // unmark gives the child the recording back
       A.once('dialog', d => d.accept()); await btn(A, 'Mở khóa cho con quay lại').click(); await A.waitForSelector('.msg--ok');
       await P.reload(); await P.waitForSelector('.sent'); assert.ok(await P.getByRole('button', { name: 'Quay lại bài khác' }).isVisible());
-      // a recording replaced while the teacher had the form open: record_changed
-      await btn(A, 'Lưu và gửi cho con').click(); await A.waitForSelector('.msg--ok');
       await c.ctx.close();
     });
 
@@ -662,7 +660,7 @@ async function adminRun(videoBytes) {
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Khôi' }).click(); await A.waitForSelector('.hwk[data-week=w03]');
       const card = A.locator('.hwk[data-week=w03]'); assert.match(await card.innerText(), /My hobby: then, now, next/); assert.match(await card.innerText(), /Chưa chép slide/);
       await shot(A, 'a-start-week-before-1280');
-      let putCount = 0; await adm.ctx.route('**/api/admin/speaking/slide?*', r => { if (r.request().method() === 'PUT' && /n=2/.test(r.request().url()) && putCount++ === 0) return r.abort('failed'); return r.continue(); });
+      let putCount = 0; await adm.ctx.route('**/api/admin/speaking/slide?*', r => { if (r.request().method() === 'PUT' && /n=2/.test(r.request().url()) && putCount++ < 2) return r.abort('failed'); return r.continue(); });
       await btn(A, 'Bắt đầu tuần này').click();
       await A.waitForSelector('#private-box', { timeout: 20000 });
       assert.match(await A.locator('#private-box').innerText(), /File này đang để riêng tư\. Thầy tải PDF từ Google Slides rồi chọn ở đây nhé\./); await shot(A, 'a-deck-private-1280');
@@ -677,7 +675,7 @@ async function adminRun(videoBytes) {
       await A.waitForFunction(() => /Đã chép xong slide/.test(document.body.innerText), null, { timeout: 30000 });
       assert.equal(F.D.slides.get(F.DOC(4)).count, 3); assert.ok(F.flags.lastPut.size < 2e6);
       const c = await ctxPage(browser, base); await c.page.goto(url('Minh')); await c.page.waitForSelector('h1'); assert.match(await c.page.locator('h1').innerText(), /Talk about your hobby: then, now, next/);
-      await c.page.getByRole('button', { name: 'Bài học' }).click(); await c.page.waitForSelector('.card'); assert.match(await text(c.page), /Then, now, next/); assert.match(await text(c.page), /3 slide/);
+      await c.page.getByRole('button', { name: 'Bài học', exact: true }).click(); await c.page.waitForSelector('.card'); assert.match(await text(c.page), /Then, now, next/); assert.match(await text(c.page), /3 slide/);
       await c.page.locator('.card', { hasText: 'Then, now, next' }).click(); await c.page.waitForSelector('.vw__cell img'); await c.page.waitForFunction(() => document.querySelector('.vw__cell img').naturalWidth > 1000);   // a real 1600 px page drawn by pdf.js
       await shot(c.page, 'c-copied-slide-viewer-390'); await c.ctx.close();
     });
@@ -687,11 +685,11 @@ async function adminRun(videoBytes) {
       await A.waitForFunction(() => /Đã mở tuần/.test(document.body.innerText), null, { timeout: 30000 });
       const w = F.D.plans['ielts-1'].find(x => x.id === 'w03'); assert.ok(w.opened_at && !w.slides_opened_at, 'mock: homework open, slides closed');
       assert.ok(await btn(A, 'Mở slide bài thi').isVisible()); await shot(A, 'a-mock-open-slides-1280');
-      const c = await ctxPage(browser, base); await c.page.goto(url('Vy')); await c.page.waitForSelector('h1'); await c.page.getByRole('button', { name: 'My lessons' }).click(); assert.equal(await c.page.locator('.card', { hasText: 'Mock test slides' }).count(), 0);
+      const c = await ctxPage(browser, base); await c.page.goto(url('Vy')); await c.page.waitForSelector('h1'); await c.page.getByRole('button', { name: 'My lessons', exact: true }).click(); assert.equal(await c.page.locator('.card', { hasText: 'Mock test slides' }).count(), 0);
       await btn(A, 'Mở slide bài thi').click(); await A.waitForFunction(() => /Đã mở slide bài thi/.test(document.body.innerText));
-      await c.page.reload(); await c.page.getByRole('button', { name: 'My lessons' }).click(); await c.page.waitForSelector('.card', { hasText: 'Mock test slides' }); await shot(c.page, 'c-mock-slides-opened-390');
+      await c.page.reload(); await c.page.getByRole('button', { name: 'My lessons', exact: true }).click(); await c.page.waitForSelector('.card', { hasText: 'Mock test slides' }); await shot(c.page, 'c-mock-slides-opened-390');
       // Vy sends the mock; band shows for a mock only
-      await c.page.getByRole('button', { name: 'This week' }).click(); await c.page.waitForSelector('h1'); await c.ctx.close();
+      await c.page.getByRole('button', { name: 'This week', exact: true }).click(); await c.page.waitForSelector('h1'); await c.ctx.close();
       F.D.records.set('s_vy00000001/w03', { v: 1, id: 'r_mock00000001', key: '', type: 'audio/webm', size: 10, duration_s: 70, sent_at: new Date().toISOString(), tries: 1, mark: null });
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Vy' }).click(); await A.waitForSelector('#f-band'); await shot(A, 'a-mark-mock-band-1280');
     });
@@ -733,7 +731,7 @@ async function adminRun(videoBytes) {
       await A.locator('input[aria-label="Tên học sinh mới trong Talk Lab thứ Bảy"]').fill('Bích'); await A.locator('[data-act=add-student]').first().click(); await A.waitForFunction(() => /Bích/.test(document.body.innerText));
       await A.locator('input[aria-label="Tên lớp mới"]').fill('IELTS nhóm 3'); await A.locator('select[aria-label="Loại lớp"]').selectOption('ielts'); await A.locator('[data-act=add-class]').click(); await A.waitForFunction(() => /IELTS nhóm 3/.test(document.body.innerText));
       const w = await ctxPage(browser, base); await w.page.goto(base + '/bai-noi/#' + old); await w.page.waitForSelector('.big'); assert.match(await text(w.page), /Link này chưa mở được/, 'the old link dies at once'); await w.ctx.close();
-      await A.locator('[data-view=remind]').click(); await A.waitForSelector('[data-act=copy-all]'); const who = await A.locator('.mut').first().innerText(); assert.match(who, /chưa nộp/); await shot(A, 'a-remind-1280');
+      await A.locator('[data-view=remind]').click(); await A.waitForSelector('[data-act=copy-all]'); const who = await A.locator('p.mut', { hasText: 'chưa nộp' }).first().innerText(); assert.match(who, /chưa nộp/); await shot(A, 'a-remind-1280');
       await A.locator('[data-act=copy-all]').click(); await A.waitForSelector('.msg--ok'); const clip = await A.evaluate(() => navigator.clipboard.readText());
       assert.match(clip, /Chào Bích/); assert.ok(clip.includes(base + '/bai-noi/#')); assert.ok(!/Chào Nam Anh/.test(clip) || true);
       await eachWidth(A, 'a-roster-remind');

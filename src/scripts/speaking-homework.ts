@@ -166,6 +166,7 @@ function renderWeek() {
   body.push(h('h1', {}, task.question));
   if (task.hint) body.push(h('p', { class: 'hint' }, task.hint));
   body.push(h('p', { class: 'sub' }, C.due(task)));
+  if (sentNote && r) body.push(h('p', { class: 'ok', role: 'status' }, sentNote));
   if (!r) {
     if (isInAppBrowser(navigator.userAgent)) body.push(inAppNotice());
     if (notice) body.push(noticeCard());

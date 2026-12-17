@@ -52,8 +52,8 @@ export function lengthWords(seconds, lang) {
     if (s % 60 === 0 && s >= 60) return s / 60 === 1 ? '1 minute' : s / 60 + ' minutes';
     return s + ' seconds';
   }
-  if (s >= 60 && s % 60 === 0) return s / 60 + ' phút';
-  if (s > 60) return Math.floor(s / 60) + ' phút ' + (s % 60) + ' giây';
+  if (s >= 120 && s % 60 === 0) return s / 60 + ' phút';
+  if (s > 120) return Math.floor(s / 60) + ' phút ' + (s % 60) + ' giây';
   return s + ' giây';
 }
 

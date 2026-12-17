@@ -257,7 +257,7 @@ function planView(): Node[] {
   const csel = h('select', { id: 'p-class', 'aria-label': 'Lớp', onchange: (e: Event) => { planDraft.classId = (e.target as HTMLSelectElement).value; render(); } },
     ...(A.classes || []).map((c: any) => h('option', { value: c.id }, c.name))) as HTMLSelectElement;
   csel.value = classId;
-  const ta = h('textarea', { id: 'p-text', rows: '8', 'aria-label': 'Nội dung kế hoạch', placeholder: '{"weeks":[…]}', style: 'min-height:160px;font-family:ui-monospace,monospace;font-size:14px', oninput: (e: Event) => { planDraft.text = (e.target as HTMLTextAreaElement).value; } }) as HTMLTextAreaElement;
+  const ta = h('textarea', { id: 'p-text', rows: '8', 'aria-label': 'Nội dung kế hoạch', placeholder: '{"weeks":[…]}', style: 'min-height:160px;font-family:ui-monospace,monospace;font-size:14px', oninput: (e: Event) => { planDraft.text = (e.target as HTMLTextAreaElement).value; render(); } }) as HTMLTextAreaElement;
   ta.value = planDraft.text;
   const file = h('input', { type: 'file', id: 'p-file', accept: '.json,application/json', 'aria-label': 'Chọn file kế hoạch' }) as HTMLInputElement;
   file.addEventListener('change', async () => { const f = file.files?.[0]; if (f) { planDraft.text = await f.text(); render(); } });
