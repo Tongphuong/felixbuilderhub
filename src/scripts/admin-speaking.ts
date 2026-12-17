@@ -130,7 +130,7 @@ function markView(): Node[] {
   const rec = cur.rec;
   if (!cur.week) return [...out, h('p', { class: 'empty' }, 'Lớp này chưa mở tuần nào.')];
   if (!rec) return [...out, h('p', { class: 'empty' }, s.paused ? 'Bạn này đang tạm nghỉ.' : s.name + ' chưa nộp bài tuần này.')];
-  if (rec.unreadable || rec.error === 'unreadable') return [...out, h('p', { class: 'msg msg--err', role: 'alert' }, 'Không đọc được bài này')];
+  if (rec.unreadable) return [...out, h('p', { class: 'msg msg--err', role: 'alert' }, 'Không đọc được bài này'), rec.message ? h('p', { class: 'mut' }, String(rec.message)) : null];
   const prev = (records || []).filter((r: any) => r.week_id !== cur.wid && r.mark?.fix)[0];
   out.push(h('p', { class: 'mut' }, 'Nộp ' + whenVi(rec.sent_at) + ', dài ' + clock(rec.duration_s) + (rec.tries > 1 ? ' (lần ' + rec.tries + ')' : '') + '.' + (prev ? ' Lần trước dặn: ' + prev.mark.fix : '')));
   const audio = cur.week.task?.media === 'audio';
@@ -325,7 +325,7 @@ function right() {
     col.append(h('h3', {}, 'Các bài trước của ' + s.name));
     const past = (records || []).filter((r: any) => r.mark?.fix || r.week_id);
     if (!past.length) col.append(h('p', { class: 'mut sm' }, 'Chưa có bài nào.'));
-    for (const r of past) col.append(h('div', { class: 'hist', 'data-hist': r.week_id }, r.title || r.week_id, h('small', {}, r.mark ? 'Sửa: ' + r.mark.fix : 'Chưa chấm')));
+    for (const r of past) col.append(h('div', { class: 'hist', 'data-hist': r.week_id }, r.title || r.week_id, h('small', {}, r.unreadable ? 'Không đọc được bài này' : r.mark ? 'Sửa: ' + r.mark.fix : 'Chưa chấm')));
   }
   return col;
 }

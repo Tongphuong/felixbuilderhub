@@ -44,6 +44,18 @@ export async function copyDeck(doc: string, onProgress: (n: number, of: number) 
   if (count > MAX_PAGES) return { ok: false, reason: 'error', message: 'File có ' + count + ' trang, nhiều hơn ' + MAX_PAGES + '. Thầy tách bớt rồi chép lại nhé.' };
   const version = String(Date.now());
   let w = 0, h = 0;
+  const kept = new Map<number, Blob>();   // kept so pages the server says are missing can be sent again
+  const put = async (n: number, blob: Blob): Promise<string> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const res = await fetch('/api/admin/speaking/slide?doc=' + encodeURIComponent(doc) + '&version=' + version + '&n=' + n, { method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: blob });
+        const body = await adminJson(res);
+        if (res.ok && body?.ok) return '';
+        if (attempt === 1) return body?.message || 'Chưa lưu được slide ' + n + '.';
+      } catch { if (attempt === 1) return NET; }
+    }
+    return NET;
+  };
   for (let n = 1; n <= count; n += 1) {
     onProgress(n, count);
     let blob: Blob | null = null;
@@ -59,19 +71,17 @@ export async function copyDeck(doc: string, onProgress: (n: number, of: number) 
       canvas.width = 1; canvas.height = 1;
     } catch { return { ok: false, reason: 'error', message: 'Chưa vẽ được slide ' + n + '.', at: n, of: count }; }
     if (!blob || blob.type !== 'image/webp') return { ok: false, reason: 'error', message: 'Trình duyệt này chưa xuất được ảnh WebP. Thầy dùng Chrome để chép slide nhé.', at: n, of: count };
-    let sent = false;
-    for (let attempt = 0; attempt < 2 && !sent; attempt += 1) {
-      try {
-        const res = await fetch('/api/admin/speaking/slide?doc=' + encodeURIComponent(doc) + '&version=' + version + '&n=' + n, { method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: blob });
-        const body = await adminJson(res);
-        if (res.ok && body?.ok) sent = true;
-        else if (attempt === 1) return { ok: false, reason: 'error', message: body?.message || 'Chưa lưu được slide ' + n + '.', at: n, of: count };
-      } catch { if (attempt === 1) return { ok: false, reason: 'error', message: NET, at: n, of: count }; }
-    }
+    kept.set(n, blob);
+    const failed = await put(n, blob);
+    if (failed) return { ok: false, reason: 'error', message: failed, at: n, of: count };
   }
   try {
-    const res = await fetch('/api/admin/speaking/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc, version, count, w, h }) });
-    const body = await adminJson(res);
+    const publish = async () => { const res = await fetch('/api/admin/speaking/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc, version, count, w, h }) }); return { res, body: await adminJson(res) }; };
+    let { res, body } = await publish();
+    if (res.status === 409 && body?.error === 'pages_missing' && Array.isArray(body.missing)) {   // the server lost some pages: send exactly those again
+      for (const n of body.missing) { const blob = kept.get(Number(n)); if (blob) { const failed = await put(Number(n), blob); if (failed) return { ok: false, reason: 'error', message: failed, at: Number(n), of: count }; } }
+      ({ res, body } = await publish());
+    }
     if (res.ok && body?.ok) return { ok: true, count };
     return { ok: false, reason: 'error', message: body?.message || 'Chưa xuất bản được bản chép slide.' };
   } catch { return { ok: false, reason: 'error', message: NET }; }
