@@ -664,7 +664,7 @@ async function fixRoundRun(videoBytes) {
       const page = await c.newPage(); await page.goto(url('Minh')); await page.waitForSelector('[data-act=record]');
       await page.locator('[data-act=record]').click(); await page.waitForSelector('#wait:not([hidden])');
       assert.match(await text(page), /Con bấm Cho phép để bắt đầu nhé/); assert.equal(await page.locator('#clock').innerText(), '0:00');
-      assert.match(await page.locator('[data-act=stop]').innerText(), /Quay lại/); await shot(page, 'c-waiting-permission-390');
+      assert.match(await page.locator('[data-act=stop]').innerText(), /Hủy bỏ/); await shot(page, 'c-waiting-permission-390');
       await page.locator('[data-act=stop]').click(); await page.waitForSelector('h1'); assert.equal(await page.locator('#clock').count(), 0, 'back on the week page');
       await page.evaluate(() => window.__gum.forEach(f => f())); await page.waitForFunction(() => window.__streams.length === 1); await sleep(400);
       assert.equal(await page.evaluate(() => window.__streams[0].getTracks().every(t => t.readyState === 'ended')), true, 'camera and mic closed');
