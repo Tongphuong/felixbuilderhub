@@ -10,6 +10,7 @@ import {
 } from '../lib/osad-games/engine.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
 import * as S from '../lib/osad-games/solo.mjs';
+import { pathAfterPlay, pathNextOpen } from '../lib/osad-games/self-path.mjs';
 
 const win = window as any;
 export const audio = createAudio({ win: window });
@@ -18,7 +19,6 @@ export const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '
 const MSG_LOAD = 'Chưa tải được truyện. Con thử lại nhé.';
 const MSG_NOT_READY_SELF = 'Truyện này chưa có trò chơi. Con về truyện và nghe tiếp nhé!';
 const MSG_LIMIT_SELF = 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!';
-const SELF_NEXT: Record<string, string | null> = { pic: 'boss', boss: 'fix_mem', fix_mem: null };
 const MSG_NOT_READY = 'Game chưa sẵn sàng. Thầy Felix đang chuẩn bị trò chơi cho truyện này. Con nghe truyện và quay video trước nhé!';
 const EAR = '<svg viewBox="0 0 24 24" width="28" height="28" style="vertical-align:-7px;margin-right:6px" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" stroke="#17324D" stroke-width="2.2" fill="none"></path><rect x="3" y="13" width="5" height="8" rx="2" fill="#FF7A3D"></rect><rect x="16" y="13" width="5" height="8" rx="2" fill="#FF7A3D"></rect></svg>';
 const HEART = (on: boolean) => `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z" fill="${on ? '#ff4d6d' : '#ffffff'}" stroke="#17324D" stroke-width="1.4"></path></svg>`;
@@ -154,7 +154,8 @@ function header() {
   const info: any = (S.GAME_INFO as any)[X.game];
   $('hp-gmain').hidden = false; $('hp-gsay').hidden = true;
   $('hp-gtitle').textContent = info.title; setAsk(info.vi);
-  $('hp-step').textContent = X.selfRead ? info.title : info.station ? `Trạm ${info.station} · ${info.title}` : 'Trò chơi thêm';
+  // Self-reading counts the listening as station 1, so its three games are stations 2 to 4 (spec 9.4).
+  $('hp-step').textContent = info.station ? `Trạm ${info.station + (X.selfRead ? 1 : 0)} · ${info.title}` : 'Trò chơi thêm';
   $('hp-mid').textContent = ''; $('hp-hearts').hidden = true; $('hp-ctl').innerHTML = ''; $('hp-tbox').hidden = true;
   ($('hp-exit') as HTMLAnchorElement).href = X.pageUrl({ task: X.taskId });
 }
@@ -220,12 +221,19 @@ export function showWin(stars: number, hearts: number | null, body: any) {
   $('hp-wline').innerHTML = `<span lang="en">${esc(info.title)}</span>${hearts !== null ? ` · còn ${Array.from({ length: S.HEARTS }, (_, k) => HEART(k < hearts)).join('')}` : ''}`;
   $('hp-wgem').hidden = true; $('hp-whint').hidden = true; $('hp-wretry').hidden = true;
   $('hp-wsave').textContent = 'Đang lưu điểm…';
-  const next = stars > 0 ? (X.selfRead ? SELF_NEXT[X.game] : (S.NEXT_STATION as any)[X.game]) : null;
+  const next = X.selfRead ? null : stars > 0 ? (S.NEXT_STATION as any)[X.game] : null;
   const a = $('hp-wnext') as HTMLAnchorElement;
+  // Library self-reading (spec 9.4): the yellow button goes to the next station when the one rule (self-path.mjs) says it is open after
+  // this play; otherwise the yellow button is "Chơi lại". "Về truyện" always stays. Drawn at once from what the page knows, then again from the reply.
+  let selfNext: string | null = null;
+  const selfLayout = (id: string | null) => {
+    selfNext = id; a.hidden = !id; a.textContent = 'Trạm tiếp →'; if (id) a.href = X.pageUrl({ task: X.taskId, play: id });
+    a.classList.toggle('hp-btn--sun', !!id); $('hp-wagain').classList.toggle('hp-btn--sun', !id);
+  };
+  const selfOpenNext = (played: any) => stars > 0 ? pathNextOpen(pathAfterPlay(X.selfMine, X.game, stars, played), X.game) : null;
   if (X.selfRead) {
-    // Library self-reading: next game when there is one, and always a way back to the story.
-    a.textContent = next ? 'Trò tiếp →' : 'Về truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
-    const back = $('hp-wback') as HTMLAnchorElement; back.hidden = !next; back.href = X.pageUrl({ task: X.taskId });
+    selfLayout(null);   // the next station is offered only once the server has the play (a tap before that would bounce back to the story)
+    const back = $('hp-wback') as HTMLAnchorElement; back.hidden = false; back.href = X.pageUrl({ task: X.taskId });
     $('hp-wretry').textContent = 'Thử lại';
   } else {
     a.textContent = next ? 'Trạm tiếp →' : 'Đường truyện'; a.href = next ? X.pageUrl({ task: X.taskId, play: next }) : X.pageUrl({ task: X.taskId });
@@ -237,20 +245,24 @@ export function showWin(stars: number, hearts: number | null, body: any) {
     const retry = $('hp-wretry'), btns = document.querySelector('.hp-win__btns') as HTMLElement;
     // "Chơi lại" would throw away the stars the message says are safe, so it waits until the result is saved.
     $('hp-wagain').hidden = fail;
-    if (fail) { btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); }
-    else { $('hp-wback').after(retry); retry.className = 'hp-btn hp-btn--dash'; retry.style.marginTop = '12px'; retry.style.marginBottom = ''; $('hp-wnext').classList.add('hp-btn--sun'); }
+    if (fail) { $('hp-wnext').hidden = true; btns.before(retry); retry.className = 'hp-btn hp-btn--sun hp-btn--xl'; retry.style.marginTop = '12px'; retry.style.marginBottom = '4px'; $('hp-wnext').classList.remove('hp-btn--sun'); $('hp-wagain').classList.remove('hp-btn--sun'); }
+    else { $('hp-wback').after(retry); retry.className = 'hp-btn hp-btn--dash'; retry.style.marginTop = '12px'; retry.style.marginBottom = ''; selfLayout(selfNext); }
   };
   failLayout(false);
   confetti();
   $('hp-win').hidden = false; $('hp-wtitle').focus({ preventScroll: true });
   const send = async () => {
-    $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true;
+    $('hp-wsave').textContent = 'Đang lưu điểm…'; $('hp-wretry').hidden = true; if (X.selfRead) a.hidden = true;   // no next station while the save is in flight
     // Self-reading: "Chơi lại" waits until the reply arrives, so the result is never dropped in flight.
     if (X.selfRead) $('hp-wagain').hidden = true;
     const resp = await X.postPlay(body);
     // The wallet is the child's, whichever pop-up asked: a late reply still updates it. A stale reply never touches the pop-up.
     if (resp && typeof resp.diamonds === 'number') X.setWallet(resp.diamonds);
+    // Self-reading: the saved play joins what the page knows (so a second play or the next station reads the right state), whichever pop-up asked.
+    let nx: string | null = null;
+    if (X.selfRead && resp) { nx = selfOpenNext(resp.game); X.selfMine = pathAfterPlay(X.selfMine, X.game, stars, resp.game); if (resp.day && typeof resp.day === 'object') X.day = resp.day; }
     if (mine !== winSeq) return;
+    if (X.selfRead && resp) selfNext = nx;
     const v = S.winView({ game: X.game, stars, hearts, resp, weekOpen: X.story.open !== false });
     if (!resp) { $('hp-wsave').textContent = X.selfRead ? 'Chưa gửi được kết quả. Sao của con vẫn ở đây. Con bấm “Thử lại” nhé.' : 'Chưa lưu được điểm. Con bấm “Lưu lại” nhé.'; $('hp-wretry').hidden = false; failLayout(true); return; }
     failLayout(false);
@@ -284,7 +296,7 @@ function detPlay() {
 function detRound() {
   if (G.k >= G.queue.length) { finish(S.heartStars(G.hearts)); return; }
   G.lock = true; G.panels = S.panelOrder(L.np, G.seed, G.k); drawPanels(); setFb('');
-  $('hp-step').textContent = `${X.selfRead ? 'Trò chơi' : 'Trạm 1'} · Câu ${G.k + 1}/${G.queue.length}`;
+  $('hp-step').textContent = `Trạm ${X.selfRead ? 2 : 1} · Câu ${G.k + 1}/${G.queue.length}`;
   const g = G; flash(EAR + 'Nghe nhé!', 700); setTimeout(() => { if (alive(g)) detPlay(); }, 600);
 }
 function detWrong(el: HTMLElement | null) {

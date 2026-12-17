@@ -57,7 +57,11 @@ export const viewScale = () => Math.max(0.45, Math.min(1, window.innerHeight / R
 let W: any = null, wired = false, capture: any = null, size: PicSize = { w: 1600, h: 900 }, ringTimer = 0, tickTimer = 0, watchTimer = 0;
 const gate = createGate(); // a new screen (or leaving the game) makes every request in flight stale
 // 💎 can still be had: the week is open and nothing was paid for the game yet
-const canEarn = () => X.story.open !== false && (W.paidBefore + W.awarded) === 0;
+// Library self-reading (spec 9.4): 💎 is promised only while the day is not full; homework keeps today's rule.
+const canEarn = () => X.selfRead ? !dayFull() : X.story.open !== false && (W.paidBefore + W.awarded) === 0;
+const dayFull = () => !!(X.day && Number.isFinite(Number(X.day.paid)) && Number(X.day.paid) >= (Number(X.day.cap) || 200)) || !!(W && W.limit);
+const LIMIT_SENTENCE = 'Hôm nay con đã nhận đủ 200 💎. Con vẫn chơi và nghe tiếp được nhé!';
+const storyTitle = () => X.story.title || (L && L.pack && typeof L.pack.title === 'string' ? L.pack.title : '');
 const root = () => $('wk');
 const reduced = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pathUrl = () => X.pageUrl({ task: X.taskId });
@@ -75,7 +79,7 @@ async function begin() {
   const m = createWake(pics, { awake: wk.awake || [], voiced: wk.voiced || [] });
   W = {
     pics, np: pics.length, m, screen: 'start', playing: null as null | 'book' | 'me', take: null, takeInfo: null, blob: null, msg: MSG_SILENT, micIssue: null,
-    pending: [] as any[], saving: false, awarded: 0, paidBefore: Number(wk.paid) || 0, t0: Date.now(), gen: 0, flush: null, ringEnd: 0, ringLen: 0, last: null,
+    pending: [] as any[], saving: false, limit: false, awarded: 0, paidBefore: Number(wk.paid) || 0, t0: Date.now(), gen: 0, flush: null, ringEnd: 0, ringLen: 0, last: null,
   };
   if (!capture) {
     capture = createWakeCapture({ win: window, scriptSrc: root().dataset.recorderSrc || '' });
@@ -114,7 +118,9 @@ function states(opts: { cur?: number; round?: number } = {}): string[] {
 }
 function strip(h: number, o: { cur?: number; round?: number; even?: boolean; ticks?: boolean; minBig?: number } = {}) {
   const width = Math.max(200, Math.min(root().clientWidth || 390, 520) - 32);
-  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: Math.round(h * viewScale()), states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
+  const raw = Math.round(h * viewScale()) - (X.selfRead ? (W.fit || 0) : 0);
+  if (X.selfRead) W.floored = raw <= SELF_STRIP_MIN;   // homework keeps its strip heights exactly
+  return stripHtml({ url: X.assetUrl(X.taskId, 'pic.jpg'), np: W.np, size, width, h: X.selfRead ? Math.max(SELF_STRIP_MIN, raw) : raw, states: states(o), cur: o.cur, even: o.even, ticks: o.ticks, minBig: o.minBig });
 }
 const bar = (label: string, right: string) => `<div class="wk-bar"><a class="wk-back" href="${esc(pathUrl())}">${BACK}${label}</a>${right}</div>`;
 const pill = (t: string) => `<span class="wk-pill">${t}</span>`;
@@ -125,6 +131,9 @@ const roundsHtml = (r: number) => `<div class="wk-rounds">${ROUND_NAMES.map((n, 
 const holeHtml = (text: string) => vanish(text).map((k: any) => k.hidden
   ? `${esc(k.lead)}<span class="wk-hole" style="min-width:${Math.max(48, k.w.length * 14 + 16)}px" aria-label="chỗ trống">${esc(k.first)}</span>${esc(k.trail)}`
   : esc(k.t)).join(' ');
+// Spec 9.8: while the child speaks, round 2 keeps the holes and round 3 shows no story text (the ready screen already did). Self-reading only for now;
+// homework keeps today's recording screen until Phương says yes: to make homework follow, change this one function to `() => true`.
+const hideWordsWhileRec = () => !!X.selfRead;
 const cant = () => W.micIssue === 'denied' ? MSG_DENIED : W.micIssue === 'no_mic' ? MSG_NOMIC : W.micIssue === 'no_recorder' ? MSG_NOREC : W.msg;
 const bookMs = () => Math.round(W.m.bookSeconds() * 1000);
 
@@ -136,18 +145,36 @@ function micBlock(opts: { recording?: boolean; label: string; act: string }) {
   return `<div class="wk-microw"><button class="wk-micr" type="button" data-act="${opts.act}" aria-label="${rec ? 'Đang nghe con nói. Bấm để dừng.' : esc(opts.label)}">${ring(0, rec)}<span class="wk-mic${rec ? ' rec' : ''}">${MIC}</span></button><span class="wk-mlab" role="status">${esc(opts.label)}</span></div>`;
 }
 
+// Self-reading, the screens with the microphone: when the page is taller than the phone, first the picture strip gives the difference back (never under SELF_STRIP_MIN),
+// then the sentence gets smaller (never under SELF_SEN_MIN, with tighter padding), so the ring is never cut off. Homework is untouched.
+const SELF_STRIP_MIN = 80, SELF_SEN_MAX = 31, SELF_SEN_MIN = 18;
 function render() {
   if (!W) return;
+  if (!X.selfRead || !['listen', 'rec', 'ready'].includes(W.screen)) { W.fit = 0; W.fz = 0; return renderOnce(); }
+  const key = `${W.screen}:${W.m.view().round}:${W.hint ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
+  if (W.fitKey !== key) { W.fitKey = key; W.fit = 0; W.fz = 0; }
+  renderOnce();
+  for (let i = 0; i < 16; i++) {
+    const sc = root().firstElementChild as HTMLElement | null, over = sc ? Math.ceil(sc.getBoundingClientRect().height - window.innerHeight) : 0;
+    if (over <= 0) break;
+    if (!W.floored) W.fit = (W.fit || 0) + over;
+    else if ((W.fz || SELF_SEN_MAX) > SELF_SEN_MIN) W.fz = Math.max(SELF_SEN_MIN, (W.fz || SELF_SEN_MAX) - 2);
+    else break;   // nothing left to give
+    renderOnce();
+  }
+}
+function renderOnce() {
+  if (!W) return;
   const v = W.m.view(), tag = v.total ? pill(`Tranh ${v.number}/${v.total}`) : '';
-  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}" data-screen="${W.screen}">${html}</div>`; publish(); };
+  const set = (html: string, cls = '') => { root().innerHTML = `<div class="wk-screen ${cls}${X.selfRead && W.fz ? ' wk-fitsen' : ''}" data-screen="${W.screen}"${X.selfRead && W.fz ? ` style="--wk-sen-fz:${W.fz}px"` : ''}>${html}</div>`; publish(); };
   const s = W.screen, u = v.unit;
   if (s === 'start') {
     const aw = v.awake.filter((p: number) => playablePanels(W.pics).includes(p)).length, started = aw > 0;
-    set(`${bar('Đường truyện', pill('Khoảng 6 phút'))}
+    set(`${bar(X.selfRead ? 'Về truyện' : 'Đường truyện', pill('Khoảng 6 phút'))}
       <h1 class="wk-d wk-h1" lang="en">Wake the Story</h1>
       <p class="wk-p0 wk-lead">${started ? `Còn ${v.total - aw} bức tranh đang ngủ. Con đánh thức tiếp <b>bằng giọng của con</b> nhé!` : `${W.np} bức tranh đang ngủ. Con đánh thức từng tranh <b>bằng giọng của con</b> nhé!`}</p>
       ${strip(220, { even: true })}
-      <p class="wk-d wk-story" lang="en">${esc(X.story.title || '')}</p>
+      <p class="wk-d wk-story" lang="en">${esc(storyTitle())}</p>
       <div class="wk-card wk-legend">
         <div class="wk-lg"><span class="n">1</span><div><b class="wk-d">Nói theo</b><br><span class="wk-lbl">Nghe sách, rồi nói lại y hệt</span></div></div>
         <div class="wk-lg"><span class="n">2</span><div><b class="wk-d">Chữ biến mất</b><br><span class="wk-lbl">Thiếu chữ, con vẫn nói đủ câu</span></div></div>
@@ -164,6 +191,11 @@ function render() {
     const top = `${head}${strip(stripH, { cur: v.panel, round: r, minBig: 150, ticks: s === 'think' || s === 'result' })}${roundsHtml(r)}`;
     if (s === 'listen' || s === 'rec') {
       const rec = s === 'rec';
+      if (rec && r >= 2 && hideWordsWhileRec()) {
+        const hint = r === 3 && W.hint ? `<div class="wk-hint" role="status" lang="en">${esc(hintText(v.units))}</div>` : '';   // only if the child opened it before tapping
+        set(`${top}${r === 2 ? `<div class="wk-sen" lang="en">${holeHtml(text)}</div>` : ''}<p class="wk-ask">${r === 2 ? 'Con nói cả câu nhé, cả chữ bị mất nữa!' : 'Con nhìn tranh và kể nhé!'}</p>${hint}<div class="wk-grow"></div>${micBlock({ recording: true, label: 'Đang nghe con nói…', act: 'stoptake' })}`);
+        return;
+      }
       set(`${top}<div class="wk-sen" lang="en">${esc(text)}</div><p class="wk-ask">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p><div class="wk-grow"></div>${micBlock({ recording: rec, label: rec ? 'Đang nghe con nói…' : 'Nghe sách…', act: 'stoptake' })}`);
       return;
     }
@@ -222,6 +254,7 @@ function render() {
       <button class="wk-btn wk-btn--sun wk-btn--w" type="button" data-act="${nextP < 0 ? 'toall' : 'nextpic'}">${nextP < 0 ? 'Xem cả truyện →' : `Đánh thức tranh ${nextP + 1} →`}</button>`, 'wk-sky');
     return;
   }
+  if (s === 'all' && X.selfRead) return renderAllSelf(set, v);
   if (s === 'all') {
     const gem = W.awarded > 0 ? `<div class="wk-gem" role="status">${GEM}<span class="wk-d">+${W.awarded} kim cương!</span></div>` : '';
     const end = endCard(W.pics, v.awake, v.voiced, canEarn());
@@ -240,6 +273,23 @@ function render() {
     return;
   }
 }
+// Library self-reading end screen (spec 9.4): no film, no teacher. All voiced: the story is told in the child's own voice; some pictures
+// without a voice: today's "Nói lại tranh n" card; the limit sentence replaces any promise of 💎. Always a way back: "Về truyện".
+function renderAllSelf(set: (html: string, cls?: string) => void, v: any) {
+  const gem = W.awarded > 0 ? `<div class="wk-gem" role="status">${GEM}<span class="wk-d">+${W.awarded} kim cương!</span></div>` : '';
+  const end = endCard(W.pics, v.awake, v.voiced, canEarn());
+  const save = W.pending.length ? `<div class="wk-save" role="status"><span>${W.saving ? 'Đang lưu…' : 'Chưa lưu được. Con bấm “Lưu lại” nhé.'}</span>${W.saving ? '' : '<button class="wk-btn wk-btn--sm" type="button" data-act="save" style="min-height:48px">Lưu lại</button>'}</div>` : '';
+  const bold = (t: string) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const limit = dayFull() ? `<p class="wk-p0 wk-c" style="margin:10px 4px 0;font-size:17px" role="status">${esc(LIMIT_SENTENCE)}</p>` : '';
+  const card = end
+    ? `<div class="wk-card wk-end"><b class="wk-d">${esc(end.title)}</b><p class="wk-p0">${bold(end.line)}</p><button class="wk-btn wk-btn--sun wk-btn--w" style="font-size:23px" type="button" data-act="redo" data-p="${end.button.p}">${esc(end.button.label)}</button></div>`
+    : `<div class="wk-card wk-done"><p class="wk-d" style="margin:0;font-size:25px">Con đã kể lại cả truyện bằng giọng của con!</p></div>`;
+  const again = !end && !W.pending.length ? `<button class="wk-btn wk-btn--sm wk-btn--w" style="margin-top:14px;min-height:52px" type="button" data-act="newrun">Kể lại lần nữa</button>` : '';
+  set(`${reduced() || end ? '' : confetti(3, [[7, 4], [51, 2], [86, 6]])}<div style="height:${Math.round((end ? 44 : 70) * viewScale())}px"></div>
+    <h1 class="wk-d wk-h1 wk-c" lang="en" style="font-size:${end ? 36 : 38}px;margin:0 0 ${end ? 12 : 14}px">The story is awake!</h1>${strip(end ? 210 : 250, { even: true, ticks: true })}${gem}${limit}
+    ${card}${save}
+    <div class="wk-grow"></div><a class="wk-btn ${end ? '' : 'wk-btn--sun wk-btn--xl '}wk-btn--w" style="min-height:56px" href="${esc(pathUrl())}" data-act="back">Về truyện</a>${again}`, 'wk-sky');
+}
 // spots = [left%, top%] pairs; s7 keeps all of them above the title so nothing sits on text
 const confetti = (n: number, spots?: number[][]) => ['#FFC83D', '#FF7A3D', '#237A41', '#FF4D6D', '#3CC8F0', '#FF4D6D'].slice(0, n).map((c, i) => {
   const [l, t] = spots ? spots[i] : [[8, 84, 13, 85, 76, 7][i], [10, 14, 38, 42, 7, 25][i]];
@@ -252,7 +302,7 @@ function stopTimers() { clearInterval(ringTimer); ringTimer = 0; clearTimeout(ti
 
 // ---------- the flow ----------
 
-const ONCE = new Set(['go', 'again', 'next', 'goon', 'skip', 'nextpic', 'toall', 'redo', 'retry']);
+const ONCE = new Set(['go', 'again', 'next', 'goon', 'skip', 'nextpic', 'toall', 'redo', 'retry', 'newrun']);
 async function act(name: string, b: HTMLElement) {
   // one tap = one step: a second fast tap on the same screen is ignored (the lock opens when the next screen shows)
   if (ONCE.has(name)) { if (W.lock) return; W.lock = true; }
@@ -290,6 +340,8 @@ async function act(name: string, b: HTMLElement) {
   if (name === 'skip') { stopPlay(); return passed(W.micIssue ? skipPicture() : W.m.skip()); }
   if (name === 'nextpic') return step();
   if (name === 'toall') return show('all');
+  // Self-reading only: a completed run was saved (the server already emptied its lists), so "Kể lại lần nữa" starts a fresh run here.
+  if (name === 'newrun') { if (W.pending.length) { W.lock = false; return; } W.m = createWake(W.pics, { awake: [], voiced: [] }); W.awarded = 0; W.limit = false; W.runDone = false; W.t0 = Date.now(); return show('start'); }
   if (name === 'save') return void flush();
   if (name === 'redo') { const p = Number(b.dataset.p); if (W.m.redo(p)) { W.t0 = Date.now(); return step(); } W.lock = false; }
 }
@@ -373,11 +425,11 @@ async function score(blob: Blob, round: number) {
   const v = W.m.view();
   if (navigator.onLine === false) { W.blob = blob; return showResult(null, round); }
   const form = new FormData();
-  form.append('code', X.code); form.append('task_id', X.taskId); form.append('panel', String(v.panel)); form.append('round', String(round));
+  form.append('code', X.code); form.append(X.selfRead ? 'story_id' : 'task_id', X.taskId); form.append('panel', String(v.panel)); form.append('round', String(round));
   form.append('unit', String(round === 3 ? 0 : v.ui)); form.append('audio', blob, 'take.wav');
   show('think'); W.blob = blob;
   const t = gate.next();
-  const a = await askScorer({ fetchFn: win.fetch.bind(win), form, round, timeoutMs: SAY_TIMEOUT_MS, online: true });
+  const a = await askScorer({ fetchFn: win.fetch.bind(win), form, round, timeoutMs: SAY_TIMEOUT_MS, online: true, ...(X.sayUrl ? { url: X.sayUrl } : {}) });
   if (!gate.ok(t) || W.screen !== 'think') return; // the child left, or another screen is showing: this answer is not wanted
   showResult(a, round);
 }
@@ -429,6 +481,7 @@ async function flush() {
     W.pending.shift();
     if (resp.diamonds_awarded > 0) W.awarded += Number(resp.diamonds_awarded) || 0;
     if (typeof resp.diamonds === 'number') X.setWallet(resp.diamonds);
+    if (X.selfRead) { if (resp.day && typeof resp.day === 'object') X.day = resp.day; if (resp.daily_limit_reached) W.limit = true; if (resp.wake && resp.wake.run_done) W.runDone = true; }
     win.__lastPlay = { resp };
   }
   W.saving = false;
@@ -440,7 +493,7 @@ function publish() {
     const v = W ? W.m.view() : null;
     return { view: 'game', game: 'wake', ready: !!W, stage: W ? W.screen : 'loading', screen: W ? W.screen : 'loading', np: W ? W.np : 0, round: v?.round, panel: v?.panel, ui: v?.ui,
       awake: v?.awake, voiced: v?.voiced, fails: v?.fails, skipVisible: !!v?.skipVisible, pending: W ? W.pending.length : 0, saving: W ? W.saving : false,
-      awarded: W ? W.awarded : 0, micIssue: W ? W.micIssue : null, playing: W ? W.playing : null, micWarm: capture ? capture.warm : false, diamondsPay: WAKE_DIAMONDS,
+      awarded: W ? W.awarded : 0, runDone: W ? !!W.runDone : false, limit: W ? dayFull() : false, micIssue: W ? W.micIssue : null, playing: W ? W.playing : null, micWarm: capture ? capture.warm : false, diamondsPay: WAKE_DIAMONDS,
       lows: v?.lows, goOnVisible: !!v?.goOnVisible, stats: v?.stats, result: W && W.last ? W.last.kind : null, canEarn: W ? canEarn() : null };
   };
   win.__wakeLeave = leaveWake; // test hook: "the child left / closed the game" while a request is in flight

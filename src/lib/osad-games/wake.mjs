@@ -107,6 +107,7 @@ export const GREY_CLASS = { asleep: 'grey', part1: 'g1', part2: 'g2', part3: 'g3
 export const LOW_TRIES = 3;          // the 3rd low try on one step shows "Đi tiếp"
 export const SAY_TIMEOUT_MS = 8000;  // the scorer has 8 s from the start of the upload; then it is "not scored"
 export const SAY_URL = '/api/read2lead-homework-say';
+export const SELF_SAY_URL = '/api/read2lead-self-say'; // library self-reading (spec 9.3); homework keeps SAY_URL
 
 // steps of one picture: round 1 (one step per unit), round 2 (one per unit), round 3 (one step, all units).
 // Counters per picture (sent with its `awake` event, reset when it wakes and on redo): said = steps that ended with a score,
@@ -215,14 +216,14 @@ export function parseAnswer(j, round) {
 
 // Sends one take to the scorer. Resolves to the checked answer, or null for ANY failure: offline, hanging (8 s from the start of
 // the upload), non-200, broken JSON, odd shape. Never rejects. `form` is a FormData built by the page.
-export async function askScorer({ fetchFn, form, round, timeoutMs = SAY_TIMEOUT_MS, online = true, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export async function askScorer({ fetchFn, form, round, timeoutMs = SAY_TIMEOUT_MS, online = true, setTimer = setTimeout, clearTimer = clearTimeout, url = SAY_URL }) {
   if (!online || typeof fetchFn !== 'function') return null;
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
   let timer;
   const timeout = new Promise(res => { timer = setTimer(() => { try { ctl && ctl.abort(); } catch { /* off */ } res(null); }, timeoutMs); });
   const run = (async () => {
     try {
-      const r = await fetchFn(SAY_URL, { method: 'POST', body: form, ...(ctl ? { signal: ctl.signal } : {}) });
+      const r = await fetchFn(url, { method: 'POST', body: form, ...(ctl ? { signal: ctl.signal } : {}) });
       if (!r || r.status !== 200) return null;
       return parseAnswer(await r.json(), round);
     } catch { return null; }

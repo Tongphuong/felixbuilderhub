@@ -431,6 +431,9 @@ async function doubletap(vb, base) {
   const before0 = say(h).length;
   await dbl('[data-act=mic]');
   await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
+  // spec 9.8 keeps HOMEWORK exactly as it was: round 2 recording still prints the full sentence (no holes, round-1 ask line)
+  const hwRec = await h.page.evaluate(() => ({ holes: document.querySelectorAll('#wk .wk-hole').length, t: document.getElementById('wk').innerText }));
+  assert.equal(hwRec.holes, 0, 'homework rec screen: no holes'); assert.ok(hwRec.t.includes('Đến lượt con! Nói giống sách nhé.') && !hwRec.t.includes('Con nói cả câu nhé, cả chữ bị mất nữa!'), 'homework rec screen is unchanged: ' + hwRec.t.slice(0, 120));
   s = await st(h.page); assert.equal(s.micIssue, null, 'two taps on the mic: never a mic problem');
   assert.equal(await gum(h), 1);
   ok('B2 double tap on the mic: one take starts, no "busy" lock-out, micIssue stays null');
@@ -630,6 +633,21 @@ async function earned(vb, base, { size, tag = 'earned' } = {}) {
   assertNothingUploaded(h, tag); await clean(h, tag); await h.context.close();
 }
 
+// homework keeps its "Wide awake!" strip exactly as on be5ba9dc: no 80 px floor on a small window (spec 9.8 polish, self mode only)
+const AWAKE_STRIP_360x560 = 69   // measured on be5ba9dc;
+async function awakestrip(vb, base) {
+  const sv = lastOne({ say: (n, f) => ({ body: sayBody(f, 'pass') }) });
+  const h = await newPage(vb, base, sv, { size: { width: 360, height: 560 } });
+  await open(h); await h.page.click('[data-act=go]');
+  await drive(h, { stop: ['awake'] });
+  const hh = await h.page.evaluate(() => [...document.querySelectorAll('#wk .wk-strip .wk-pn')].map(e => Math.round(e.getBoundingClientRect().height)));
+  console.log('awake strip tile heights at 360x560: ' + hh.join(','));
+  assert.ok(hh.length >= 1 && Math.max(...hh) < 80, 'homework: the "Wide awake!" strip has no 80 px floor (' + hh.join(',') + ')');
+  assert.equal(Math.max(...hh), AWAKE_STRIP_360x560, 'homework: the "Wide awake!" strip height equals be5ba9dc');
+  await clean(h, 'awakestrip'); await h.context.close();
+  ok('homework: the "Wide awake!" strip at 360x560 is ' + Math.max(...hh) + ' px, the value on be5ba9dc (no floor)');
+}
+
 // the scorer fails in every way: the child sees "Minny chưa nghe được" and "Tiếp →" moves on; it never counts against the child
 async function failure(vb, base, name, say0, expectMs = [0, 6000]) {
   const sv = lastOne({ say: say0 }), h = await newPage(vb, base, sv);
@@ -760,7 +778,7 @@ const all = {
   badjson,
   hang: (b, u) => failure(b, u, 'hang', () => ({ hang: true }), [7000, 12000]),
   abort: (b, u) => failure(b, u, 'abort', () => ({ abort: true })),
-  offline, late, earned,
+  offline, late, earned, awakestrip,
 };
 try {
   if (shotsDir) {

@@ -104,7 +104,7 @@ test('markup: hero copy is the approved text, code box and logged-in card are un
   const entry = astro.slice(astro.indexOf('id="home-entry"'), astro.indexOf('id="home-error"'));
   assert.match(entry, />Con nghe truyện tiếng Anh và chơi trò chơi</); // R2L-SELF-READ: the old H1 promised speaking with Minny to a logged-out visitor
   assert.match(entry, /bổ trợ cho việc học tại nhà/);
-  assert.match(entry, /<ol id="entry-steps"[\s\S]*Nghe truyện[\s\S]*Chơi 3 trò chơi[\s\S]*Nhận kim cương/);
+  assert.match(entry, /<ol id="entry-steps"[\s\S]*Nghe truyện[\s\S]*Vượt thử thách[\s\S]*Nhận kim cương/);
   assert.match(entry, /href="#home-code"[^>]*>Nhập mã/);
   for (const keep of ['Góc đọc sách đang chờ con', 'Nhập mã học sinh để mở truyện của con nhé.', 'Mã học sinh của con', 'Mở góc đọc sách', 'Con cũng có thể mở link riêng Coach Felix đã gửi.']) assert.ok(entry.includes(keep), keep);
   // The full board needs a code (401 without one), so the public card is NOT a link.

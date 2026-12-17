@@ -290,7 +290,7 @@ if (root) {
       el('home-level-tag').textContent = level; el('home-level-tag').hidden = !level || !hasTitle || started;
       if (publicHome) {
         el('home-heading').textContent = 'Hôm nay mình nghe truyện nhé!'; el('home-heading').removeAttribute('lang');
-        el('home-instruction').textContent = 'Nghe truyện, chơi 3 trò chơi và nhận kim cương.'; el('home-instruction').hidden = false;
+        el('home-instruction').textContent = 'Nghe truyện, vượt thử thách và nhận kim cương.'; el('home-instruction').hidden = false;
         el('home-level-tag').hidden = true;
       } else if (noWork) {
         el('home-heading').textContent = 'Hôm nay chưa có bài tập'; el('home-heading').removeAttribute('lang');

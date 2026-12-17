@@ -337,21 +337,61 @@ footer{text-align:center;font-size:14px;padding:12px 16px 32px;max-width:1200px;
 [data-season="christmas"] #reader{margin-top:10px}
 @media(min-width:768px){[data-season="christmas"] body:has(#reader:not([hidden])) .night{height:148px}}
 @media(min-width:1100px){[data-season="christmas"] body:has(#reader:not([hidden])) .night{height:100px}}
-/* R2L-SELF-READ: "Chơi với truyện này" card (rows in the look of the approved homework path, hp-kid-path-390) + the list tag. */
-.play{display:flex;flex-direction:column;gap:10px}
-.play[hidden]{display:none}
-.play h3{margin:0;font-size:26px}
-.play-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.play-row{display:flex;align-items:center;gap:12px;padding:12px;min-height:78px;border:3px solid #17324D;border-radius:20px;background:#fff;color:#17324D;text-decoration:none}
-.play-row.now{background:#FFE7A8;box-shadow:0 5px 0 #17324D}
-.play-ic{flex:none;width:52px;height:52px;border-radius:50%;border:3px solid #17324D;display:flex;align-items:center;justify-content:center;font-size:26px;background:#fff}
-.play-row.now .play-ic{background:#FFC83D}
-.play-tx{min-width:0;flex:1}
-.play-tx b{display:block;font-family:'Baloo 2',system-ui,sans-serif;font-weight:800;font-size:21px;line-height:1.05}
-.play-tx small{display:block;margin-top:3px;font-weight:800;font-size:14px;line-height:1.25;color:#3D5268}
-.play-go{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.play-go .btn{min-height:52px;font-size:20px;border-radius:18px;box-shadow:0 4px 0 #17324D;padding:0 18px}
-.play-stars{display:inline-flex;gap:1px}
-.play-day{margin:0;font-weight:800;font-size:15px;text-align:center}
+/* R2L-SELF-PATH: the story path (drawing of record _ops/outbox/osad-self-read/mocks/path.png; rows as the approved homework path hp-kid-path-390) + the list tag. */
 .tag-game{background:#FFC83D;color:#17324D}
-@media(max-width:380px){.play-row{flex-wrap:wrap}.play-go{flex-direction:row;align-items:center;margin-left:auto}}
+.play-stars{display:inline-flex;gap:1px}
+#reader.is-path{width:100%;max-width:760px;margin-left:auto;margin-right:auto}
+.ptop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pback{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 16px 0 10px;border-radius:999px;border:3px solid #17324D;background:#fff;color:#17324D;font:800 18px 'Baloo 2',system-ui,sans-serif;cursor:pointer}
+.pchip{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 18px;border-radius:999px;border:3px solid #17324D;background:#fff;font:800 24px 'Baloo 2',system-ui,sans-serif}
+.pcard{background:#fff;padding:14px 16px 16px;display:flex;flex-direction:column;gap:0}
+.ppic{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:16px;border:3px solid #17324D;background:#6CC7F5}
+.ptitle{margin:12px 0 0;font-size:32px;overflow-wrap:anywhere}
+#path-title:focus,#path-title:focus-visible{outline:none}
+.prow{display:flex;align-items:center;gap:10px;margin-top:10px}
+.plisten{flex:1;min-width:0;min-height:60px;font-size:18px;padding:0 10px;gap:8px}
+.pseg{display:inline-flex;border:3px solid #17324D;border-radius:14px;overflow:hidden;flex:none;background:#fff}
+.pseg button{min-height:54px;min-width:56px;padding:0 12px;border:0;background:#fff;font:900 16px 'Nunito',system-ui,sans-serif;color:#17324D;cursor:pointer}
+.pseg button+button{border-left:3px solid #17324D}
+.pseg button[aria-pressed="true"]{background:#FFC83D}
+.pbar{height:10px;margin-top:10px;border:2px solid #17324D;border-radius:999px;background:#fff;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:#237A41}
+.pnote{margin-top:8px;font-weight:800;font-size:14px;color:#3D5268}
+.pnote:empty{display:none}
+.pnote-say{margin-top:10px}
+.pdone{margin-top:10px;min-height:56px}
+.pcard .paper-panel{border:0;padding:0;background:none;margin-top:12px}
+.pcard .paper-panel::before{content:"Đọc theo sách";display:block;font-weight:800;font-size:15px;margin-bottom:6px}
+.pcard .page-controls{margin-bottom:8px}
+.pcard .page-controls button{width:56px;height:56px}
+.pcard #canvas-wrap{margin:8px 0}
+/* as the drawing: a path story has no library header, no extra "Mở lại" or status line (they come back only when a page fails), one-line listen button, no previous/next story buttons */
+.path-open .back,.path-open .head,.path-open .story-navigation{display:none}
+.plisten{white-space:nowrap;font-size:17px;padding:0 8px;gap:6px}
+.pseg button{padding:0 10px;min-width:48px}
+.pcard #page-status,.pcard #retry-story{display:none}
+.pcard .paper-panel.perr #page-status{display:block}
+.pcard .paper-panel.perr #retry-story{display:inline-flex;align-items:center;justify-content:center}
+.pcard .page-controls{gap:4px}
+.pcard .page-controls button{width:48px;height:48px}
+.ppath{display:flex;flex-direction:column;gap:10px}
+.pline{display:flex;justify-content:space-between;align-items:baseline;margin:6px 2px 0}
+.pline .d{font-size:26px}.pline b{font-size:17px}
+.prows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.st{display:flex;align-items:center;gap:12px;padding:12px;min-height:78px;border:3px solid #17324D;border-radius:20px;background:#fff;color:#17324D;text-decoration:none}
+.st-dot{flex:none;width:52px;height:52px;border-radius:50%;border:3px solid #17324D;display:flex;align-items:center;justify-content:center;font-size:26px;background:#fff}
+.st.done .st-dot{background:#DDF5E3}
+.st.now{background:#FFE7A8;box-shadow:0 5px 0 #17324D}.st.now .st-dot{background:#FFC83D}
+.st.lock{background:#F4F6F9;color:#3D5268;border-style:dashed}
+.st.lock .st-dot{background:#E6EBF1;filter:grayscale(1);opacity:.7}
+.st-tx{min-width:0;flex:1}
+.st-t{font:800 21px/1.05 'Baloo 2',system-ui,sans-serif;overflow-wrap:anywhere}
+.st-s{margin-top:3px;font-weight:800;font-size:14px;line-height:1.25;color:#3D5268}
+.st-go{flex:none;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}
+.st-go .btn{min-height:52px;font-size:20px;border-radius:18px;box-shadow:0 4px 0 #17324D;padding:0 18px}
+.st-res{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.st-gem{font:800 16px 'Baloo 2',system-ui,sans-serif;white-space:nowrap}
+.pnote2{margin:4px 4px 0;font-weight:800;font-size:14px;color:#3D5268;text-align:center}
+.pday{color:#17324D}
+@media(max-width:380px){.st{flex-wrap:wrap}.st-go{flex-direction:row;align-items:center;margin-left:auto}}
+@media(min-width:768px){.ptitle{font-size:40px}}
