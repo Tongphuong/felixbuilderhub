@@ -15,7 +15,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPictures } from '../../src/lib/osad-games/wake.mjs';
+import { buildPictures, vanish, hintText } from '../../src/lib/osad-games/wake.mjs';
 import { scoreSay, properWordsOf } from '../../functions/lib/read2lead/homework-say.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -1008,6 +1008,58 @@ try {
       assert.ok((await p.page.evaluate(() => window.__seen)).some(t => /Đang mở câu chuyện/.test(t)), 'a plain story keeps today\'s loading line'); await p.context.close();
       ok('status line: none for a path story (Christmas 390), book error shown inside the card with "Mở lại câu chuyện", plain story unchanged');
     }
+  }
+  // ---- 12d. spec 9.8 (B10): while the child speaks, self mode shows no hidden word (round 2 = holes, round 3 = no story text); ring fully on screen ----
+  if (want('rec') && !skipWake) {
+    const units = buildPictures(MINI)[0].units.map(u => u.text);
+    const bareWord = w => w.replace(/[^A-Za-z'’-]/g, '');
+    const hiddenOf = t => vanish(t).filter(k => k.hidden).map(k => bareWord(k.w)).filter(Boolean);
+    const has = (hay, w) => new RegExp('(^|[^A-Za-z])' + w + '([^A-Za-z]|$)', 'i').test(hay);
+    const walk = async (size, hint, tag) => {
+      const sv = makeSv({ mini: true }); presetDone(sv, PG); const h = await newPage(browser, base, sv, { size });
+      await openWake(h, PG);
+      await h.page.evaluate(() => {
+        window.__recs = []; let last = '';
+        const wk = document.getElementById('wk');
+        new MutationObserver(() => {
+          const sc = wk.querySelector('.wk-screen'), scr = sc ? sc.dataset.screen : '';
+          if (scr === last) return; last = scr; if (scr !== 'rec') return;
+          const ring = (wk.querySelector('.wk-micr') || { getBoundingClientRect: () => ({ top: -1, bottom: 1e9 }) }).getBoundingClientRect();
+          window.__recs.push({ round: window.__state().round, text: wk.innerText, content: wk.textContent, aria: [...wk.querySelectorAll('[aria-label],[title],[alt]')].map(e => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('alt')].filter(Boolean).join(' ')).join(' | '),
+            holes: wk.querySelectorAll('.wk-hole').length, hint: !!wk.querySelector('.wk-hint'), sen: !!wk.querySelector('.wk-sen'), ringTop: ring.top, ringBottom: ring.bottom, vh: innerHeight });
+        }).observe(wk, { childList: true, subtree: true });
+      });
+      let stop = false, shotDone = {};
+      const sampler = (async () => { while (!stop) { const s = await st(h.page).catch(() => null); if (tag && s && s.screen === 'rec' && !shotDone[s.round]) { shotDone[s.round] = 1; await shot(h.page, `sp-wake-rec${s.round}-${size.width}`, { fullPage: false }).catch(() => {}); } await sleep(120); } })();
+      let hinted = false;
+      await drive(h, { stop: ['all'], hooks: { ready: async s => { if (hint && s.round === 3 && !hinted) { hinted = true; await h.page.click('[data-act=hint]'); return true; } return false; } } });
+      stop = true; await sampler;
+      const recs = await h.page.evaluate(() => window.__recs); await h.context.close();
+      return recs;
+    };
+    const check = (recs, hint, what) => {
+      for (const r of [1, 2, 3]) assert.ok(recs.some(x => x.round === r), what + ': a rec screen was seen in round ' + r);
+      for (const x of recs) {
+        const all = [x.text, x.content, x.aria].join(' \n ');
+        if (x.round === 1) { assert.ok(units.some(u => x.text.includes(u)) && x.holes === 0, what + ' r1: today\'s screen, the full sentence'); assert.ok(x.text.includes('Đến lượt con! Nói giống sách nhé.'), what + ' r1 ask line'); }
+        if (x.round === 2) {
+          const u = units.find(t => vanish(t).filter(k => !k.hidden).every(k => has(x.text, bareWord(k.w))) && x.holes > 0);
+          assert.ok(u, what + ' r2: a sentence with holes is shown: ' + x.text.slice(0, 160));
+          for (const w of hiddenOf(u)) assert.ok(!has(all, w), `${what} r2: hidden word "${w}" must not be in the text, textContent or aria-labels: ${all.slice(0, 200)}`);
+          assert.ok(!all.includes(u), what + ' r2: the full sentence is nowhere'); assert.ok(x.text.includes('Con nói cả câu nhé, cả chữ bị mất nữa!'), what + ' r2 ask line');
+        }
+        if (x.round === 3) {
+          for (const u of units) { assert.ok(!all.includes(u), what + ' r3: no sentence: ' + u); for (const w of hiddenOf(u)) assert.ok(!has(all, w), `${what} r3: hidden word "${w}" leaks: ${all.slice(0, 200)}`); }
+          assert.equal(x.sen, false, what + ' r3: no story text box'); assert.equal(x.hint, hint, what + ' r3: the hint is there only if it was open before the tap');
+          if (hint) assert.ok(x.text.includes(hintText(buildPictures(MINI)[0].units)), what + ' r3: the open hint stays'); assert.ok(x.text.includes('Con nhìn tranh và kể nhé!'), what + ' r3 ask line');
+        }
+        assert.ok(x.ringTop >= 0 && x.ringBottom <= x.vh + 0.5, `${what} r${x.round}: the microphone ring is fully on screen (top ${Math.round(x.ringTop)}, bottom ${Math.round(x.ringBottom)}, screen ${x.vh})`);
+      }
+    };
+    check(await walk({ width: 390, height: 844 }, false, true), false, 'self 390x844, hint closed'); ok('B10: self mode, 390x844, hint closed: rounds 1/2/3 recording screens - r1 full sentence, r2 holes only (no hidden word in text, textContent or aria-labels), r3 no story text; ring fully on screen');
+    check(await walk({ width: 390, height: 844 }, true, false), true, 'self 390x844, hint open'); ok('B10: self mode, 390x844, hint opened before the tap: r3 shows only the hint, nothing else leaks; ring fully on screen');
+    check(await walk({ width: 360, height: 640 }, false, true), false, 'self 360x640, hint closed'); ok('B10: self mode, 360x640: same, ring fully on screen');
+    check(await walk({ width: 360, height: 640 }, true, false), true, 'self 360x640, hint open'); ok('B10: self mode, 360x640, hint open: ring fully on screen');
   }
   // ---- 13. every width: no sideways scroll, tap targets >= 44 px ----
   if (want('widths')) for (const w of [360, 390, 768, 1100, 1280]) {

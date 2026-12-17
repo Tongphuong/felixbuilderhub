@@ -431,6 +431,9 @@ async function doubletap(vb, base) {
   const before0 = say(h).length;
   await dbl('[data-act=mic]');
   await poll(h.page, () => window.__state().screen === 'rec', null, 20000);
+  // spec 9.8 keeps HOMEWORK exactly as it was: round 2 recording still prints the full sentence (no holes, round-1 ask line)
+  const hwRec = await h.page.evaluate(() => ({ holes: document.querySelectorAll('#wk .wk-hole').length, t: document.getElementById('wk').innerText }));
+  assert.equal(hwRec.holes, 0, 'homework rec screen: no holes'); assert.ok(hwRec.t.includes('Đến lượt con! Nói giống sách nhé.') && !hwRec.t.includes('Con nói cả câu nhé, cả chữ bị mất nữa!'), 'homework rec screen is unchanged: ' + hwRec.t.slice(0, 120));
   s = await st(h.page); assert.equal(s.micIssue, null, 'two taps on the mic: never a mic problem');
   assert.equal(await gum(h), 1);
   ok('B2 double tap on the mic: one take starts, no "busy" lock-out, micIssue stays null');

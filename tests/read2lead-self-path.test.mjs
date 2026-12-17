@@ -97,3 +97,13 @@ test('the unclaimed-listen note belongs to one child: value is the normalised co
   assert.match(hw, /const who = String\(code \|\| ''\)\.trim\(\)\.toUpperCase\(\);/);
   assert.match(hw, /heardHere = !!who && sessionStorage/);
 });
+
+test('spec 9.8: one named switch hides the words while recording; homework keeps its recording screen byte for byte', () => {
+  const w = read('src/scripts/osad-homework-wake.ts');
+  assert.match(w, /const hideWordsWhileRec = \(\) => !!X\.selfRead;/, 'self mode only; homework follows by changing this one function');
+  assert.match(w, /if \(rec && r >= 2 && hideWordsWhileRec\(\)\) \{/);
+  // the line homework still takes, unchanged
+  assert.ok(w.includes("set(`${top}<div class=\"wk-sen\" lang=\"en\">${esc(text)}</div><p class=\"wk-ask\">${rec ? 'Đến lượt con! Nói giống sách nhé.' : 'Nghe sách nhé…'}</p><div class=\"wk-grow\"></div>${micBlock({ recording: rec, label: rec ? 'Đang nghe con nói…' : 'Nghe sách…', act: 'stoptake' })}`);"));
+  for (const s of ['Con nói cả câu nhé, cả chữ bị mất nữa!', 'Con nhìn tranh và kể nhé!']) assert.ok(w.includes(s), s);
+  assert.match(w, /X\.selfRead \? \(W\.fit \|\| 0\) : 0/, 'the picture-strip fit is self mode only');
+});
