@@ -45,6 +45,7 @@ Pages forwards internally to this same Durable Object. Production is unchanged.
 | Binding | Purpose | Used by |
 |---|---|---|
 | `R2L_MEDIA` | Binary media bucket: teacher-recorded portfolio videos (`portfolio/<CODE>/vp_*.{mp4,webm,mov}`) and SpeakUp homework photos (`homework/<class_id>/hp_*.{jpg,png,webp}`). Metadata/references live in KV; only the bytes live here. Objects are never public — every read is streamed through a code- or admin-authorized Function. | admin/portfolio/upload, admin/portfolio/[id], parent/video, admin/classes/[id]/homework-photo, speakup-homework-photo |
+| `SPEAKING_MEDIA` | PRIVATE bucket for the speaking-homework link (SPK-HW): roster with the children's private link tokens, weekly plans, copied slides and the children's recordings. Never served by a public domain; every read goes through `/api/speaking/media` (signed, 6-hour URLs) or an admin route. Never `R2L_MEDIA`, never KV. Missing binding = every speaking route answers 503 `storage_unavailable`. Needs Production AND Preview. | speaking/state, speaking/submit, speaking/media, admin/speaking/* |
 
 (`R2L_MEDIA` was documented 2026-07-07 while adding homework photos, but had
 existed undocumented long before — and was configured on Preview only, which is
