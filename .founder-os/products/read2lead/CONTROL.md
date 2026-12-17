@@ -25,7 +25,7 @@
 ## Current task
 
 - Task ID: R2L-SHOP-PULL (the shop pulls again: goal card on the home page, class powers, dream gifts, one class goal)
-- Status: in progress
+- Status: active
 - Status notes:
   - 2026-12-17: Phương, after the pictures and the story release: "things look good / continue" = OK on the 8 shop pictures. Build starts.
   - 2026-12-16: plan approved (class powers + one class goal, equal share; a normal child has over 10,000 💎 and gets 1,000 to 3,000 a week; a dream gift costs him at most 1.500.000đ).
