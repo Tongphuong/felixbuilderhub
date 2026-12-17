@@ -470,9 +470,9 @@ async function main() {
       await page.getByRole('button', { name: 'Gửi cho Coach Felix' }).click(); await page.waitForFunction(() => /đã đóng/.test(document.getElementById('say')?.textContent || '')); assert.equal(await page.locator('video.vp').count(), 1, 'the recording stays on screen'); await shot(page, 'c-upload-week-closed-390'); await page.unroute('**/api/speaking/submit*');
       // refused (daily limit)
       await page.route('**/api/speaking/submit*', r => r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'too_many', message: 'Hôm nay con đã gửi nhiều lần rồi. Con nghỉ một chút, mai gửi tiếp nhé.' }) }));
-      await page.getByRole('button', { name: 'Gửi cho Coach Felix' }).click(); await page.waitForFunction(() => /nhiều lần/.test(document.getElementById('say')?.textContent || ''));
+      await page.locator('[data-act=send]').click(); await page.waitForFunction(() => /nhiều lần/.test(document.getElementById('say')?.textContent || ''));
       await shot(page, 'c-upload-refused-390'); await page.unroute('**/api/speaking/submit*');
-      await page.getByRole('button', { name: 'Gửi lại' }).click(); await page.waitForSelector('.sent');
+      await page.locator('[data-act=send]').click(); await page.waitForSelector('.sent');
       assert.equal(F.D.records.get('s_minh000001/w02').tries, 2, 'record again replaces and counts tries');
       await ctx.close();
     });

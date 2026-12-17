@@ -178,7 +178,7 @@ function renderWeek() {
     dock = [
       recBtn,
       h('small', {}, can ? C.recordNote : VI.noMicApi),
-      can ? h('button', { type: 'button', class: 'link', onclick: () => picker.click(), 'data-act': 'pick' }, C.pickFile) : null,
+      can && !notice ? h('button', { type: 'button', class: 'link', onclick: () => picker.click(), 'data-act': 'pick' }, C.pickFile) : null,
     ].filter(Boolean) as Node[];
   } else {
     body.push(sentBlock(wk));

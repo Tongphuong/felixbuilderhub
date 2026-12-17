@@ -76,7 +76,7 @@ export const VI = {
   copyLink: 'Chép link', copied: 'Đã chép link',
   noMicApi: 'Máy này chưa cho quay trực tiếp. Con chọn một file đã quay sẵn nhé.',
   permTitle: 'Máy chưa cho dùng micro hoặc camera',
-  permHelp: 'Con bấm vào biểu tượng ổ khóa cạnh địa chỉ trang, chọn cho phép micro và camera, rồi bấm Thử lại. Hoặc con chọn một file đã quay sẵn.',
+  permHelp: 'Con bấm vào biểu tượng ổ khóa cạnh địa chỉ trang, chọn cho phép micro và camera, rồi bấm ghi lại một lần nữa. Hoặc con chọn một file đã quay sẵn.',
   noDevice: 'Máy không thấy micro hoặc camera. Con cắm lại hoặc chọn một file đã quay sẵn nhé.',
   pickFile: 'Chọn file có sẵn',
   silent: 'Máy chưa nghe thấy tiếng. Con kiểm tra micro nhé.',

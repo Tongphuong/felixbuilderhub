@@ -129,6 +129,6 @@ const recorderSrc = r2lRecorderScriptSrc();
   .vw__nav { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; border-radius: 50%; border: 2px solid #fff5; background: #000a; color: #fff; font-size: 34px; line-height: 1; padding: 0 0 4px; z-index: 2; }
   .vw__nav--prev { left: 10px; } .vw__nav--next { right: 10px; } .vw__nav:disabled { opacity: .25; cursor: default; }
   .vw :focus-visible { outline-color: #fff; }
-  @media (max-height: 500px) { .vw__bar { min-height: 44px; padding-top: 4px; padding-bottom: 4px; } .vw__nav { width: 52px; height: 52px; } .clock { font-size: 48px; } .dock { padding: 8px 16px; } .btn { min-height: 48px; } .btn--o { min-height: 48px; margin-top: 6px; } .tab { min-height: 46px; } }
+  @media (max-height: 500px) { .dock { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; } .dock .btn { flex: 1 1 320px; width: auto; } .dock .btn--o { margin-top: 0; } .dock small { display: none; } .vw__bar { min-height: 44px; padding-top: 4px; padding-bottom: 4px; } .vw__nav { width: 52px; height: 52px; } .clock { font-size: 48px; } .dock { padding: 8px 16px; } .btn { min-height: 48px; } .btn--o { min-height: 48px; margin-top: 6px; } .tab { min-height: 46px; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 </style>
