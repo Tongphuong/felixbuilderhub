@@ -9,20 +9,19 @@ import {
 } from '../lib/osad-games/engine.mjs';
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
+import {
+  ROUND_INFO, MIDDLE, SPEAK, LEGACY_LINEUP, LEGACY_NO, roundText, isLegal, chooseLineup, swapSlot, readLast, writeLast, LAST_KEY, liveSoloAward,
+} from '../lib/osad-games/live-mix.mjs';
+import { createOrder } from './live-games/order';
+import { createBattle } from './live-games/battle';
+import { createGhost } from './live-games/ghost';
+import { createVoices } from './live-games/voices';
+import { createLie } from './live-games/lie';
 
 const API = '/api/admin/osad-games';
 const STORE_KEY = 'osad-live-v1';
 const TEAMS = [{ name: 'Sun', icon: '☀' }, { name: 'Sky', icon: '☁' }, { name: 'Leaf', icon: '❦' }, { name: 'Berry', icon: '❤' }];
-const ROUNDS = [
-  null,
-  { icon: '👂', title: 'Listen', vi: 'Nghe cả truyện, nhìn tranh' },
-  { icon: '🖼️', title: 'Which picture?', vi: 'Nghe câu, chỉ đúng bức tranh' },
-  { icon: '❓', title: 'Mystery tiles', vi: 'Mỗi đội chọn 1 ô, thảo luận rồi trả lời' },
-  { icon: '🛑', title: 'Stop! Fix it', vi: 'Nghe kỹ: thấy chữ sai thì hô “Stop!”' },
-  { icon: '🗣️', title: 'Echo', vi: 'Nghe xong, cả lớp nhắc lại thật to' },
-  { icon: '📖', title: 'Retell relay', vi: 'Nhìn tranh, kể lại bằng lời của con' },
-];
-const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+const MONTH_NO: Record<string, number> = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
 const MSG_PACK = 'Không tải được gói game của truyện này. Bấm Thử lại.';
 const MSG_LOAD = 'Không tải được tiếng của truyện. Bấm Thử lại.';
 
@@ -40,7 +39,7 @@ const storeClear = () => { mem = null; try { window.sessionStorage.removeItem(ST
 let G: any = null; // the running game (saved)
 const SU: any = { // setup screen
   stories: [], classes: [], classId: '', sel: '', teamsN: 4, names: TEAMS.map(t => t.name), kid: '', opts: { surprises: true, timer: false },
-  listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '',
+  listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '', lineup: null, lineupKey: '',
 };
 const T: any = { pack: null, picUrl: '', units: [], np: 5, timer: 0, clock: 0, lockAt: 0, bump: -1, resume: false, resumeErr: '' };
 
@@ -56,7 +55,19 @@ win.__state = () => ({
   stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.teamsN === 1 ? [soloName(SU.kid)] : SU.names.slice(0, SU.teamsN),
   turn: G ? G.turn : 0, tilesUsed: G ? [...G.tilesUsed] : [], found: foundNow(), listened: G ? G.listened : 0, ready: SU.load.state === 'ready',
   solo: G ? !!G.solo : SU.teamsN === 1, mood: G && G.solo && G.den ? G.den.m : 'calm',
+  lineup: G ? [...G.lineup] : SU.lineup ? [...SU.lineup] : [], rid: G && G.lineup ? G.lineup[G.round - 1] || '' : '',
+  sub: G && G.stage === 'game' ? roundSub() : null,
 });
+// A test hook (like __state): the e2e sets window.__lineup to pin the line-up; a real class never has it.
+// Where a new round keeps its own small state (module state G.ord / G.bat / G.gh / G.vo / G.li), this gives the e2e a read-only look at it.
+function roundSub() {
+  const id = G.lineup[G.round - 1];
+  const o: any = { order: G.ord, battle: G.bat, ghost: G.gh, voices: G.vo, lie: G.li }[id as string];
+  return o ? JSON.parse(JSON.stringify(o)) : null;
+}
+// ---------- the line-up: which round is in which slot (G.lineup, 6 round ids) ----------
+const rid = (): string => G.lineup[G.round - 1];
+const RN = (): number => (LEGACY_NO as any)[rid()] || 0; // the old round number (1-6) while an old round is open, else 0
 function foundNow() {
   const m = G && G.r4 && G.r4.models && G.r4.models[G.r4.set];
   return m ? m.found : 0;
@@ -64,15 +75,29 @@ function foundNow() {
 
 // ---------- html helpers ----------
 const teamChip = (i: number, extra = '') => `<span class="team t${i + 1}${extra}"><i>${TEAMS[i].icon}</i>${esc(G.names[i])}<span class="pts">${G.scores[i]}</span></span>`;
-function bar(r: number) {
-  if (G.solo) return soloBar(r);
-  const d = ROUNDS[r] as any;
-  const chips = G.names.map((_: string, i: number) => teamChip(i, ((G.round === 3 || G.round === 6) && G.turn === i ? ' turn' : '') + (T.bump === i ? ' bump' : ''))).join('');
-  return `<div class="bar"><div class="round"><span class="no">${d.icon}</span><div><b>Round ${r} · ${d.title}</b><small>${d.vi}</small></div></div><span class="grow"></span><div class="teams" id="teams">${chips}</div></div>`;
+// The round's name box ("Vòng N · name" + its Vietnamese help line) and what sits at the right of the top bar.
+function roundBox() {
+  const id = rid(), d = (ROUND_INFO as any)[id];
+  return `<div class="round"><span class="no">${d.icon}</span><div><b>Vòng ${G.round} · ${d.name}</b><small>${roundText(id, 'head', { solo: !!G.solo, np: T.np })}</small></div></div>`;
 }
-const teamBtn = (i: number, act: string, picked = false) => `<button class="btn tm t${i + 1}${picked ? ' pick' : ''}" data-act="${act}" data-t="${i}"><i>${TEAMS[i].icon}</i>${esc(G.names[i])} <span class="key">${i + 1}</span></button>`;
+const hdr = (right: string) => `<div class="bar">${roundBox()}<span class="grow"></span>${right}</div>`;
+// The score chips. `turn` = the team whose turn it is (-1 = nobody).
+function chips(turn: number) {
+  if (G.solo) return soloChips(['order', 'ghost', 'voices', 'lie', 'battle'].includes(rid()) ? 'Quái vật' : 'Monster');
+  return `<div class="teams" id="teams">${G.names.map((_: string, i: number) => teamChip(i, (turn === i ? ' turn' : '') + (T.bump === i ? ' bump' : ''))).join('')}</div>`;
+}
+function bar(_r?: number) {
+  if (G.solo) return hdr(soloChips(['order', 'ghost', 'voices', 'lie', 'battle'].includes(rid()) ? 'Quái vật' : 'Monster'));
+  const r = RN();
+  return hdr(chips(r === 3 || r === 6 ? G.turn : -1));
+}
+const teamBtn = (i: number, act: string, picked = false) => `<button class="btn tm t${i + 1}${picked ? ' chosen' : ''}" data-act="${act}" data-t="${i}"><i>${TEAMS[i].icon}</i>${esc(G.names[i])} <span class="key">${i + 1}</span></button>`;
 const teamBtns = (act: string, skip: number[] = [], picked = -1) => G.names.map((_: string, i: number) => (skip.includes(i) ? '' : teamBtn(i, act, picked === i))).join('');
-const nextBtn = () => `<button class="btn sun" data-act="next-round">${G.round === 6 ? 'Finish' : 'Next round'} ▶</button>`;
+// The new rounds' team button (as in the approved pictures: name + points, no key hint).
+const teamBtn2 = (i: number, act: string, o: { label?: string; disabled?: boolean; chosen?: boolean } = {}) =>
+  `<button class="btn tm t${i + 1}${o.chosen ? ' chosen' : ''}" data-act="${act}" data-t="${i}"${o.disabled ? ' disabled' : ''}><i>${TEAMS[i].icon}</i>${esc(G.names[i])}${o.label ? ' ' + o.label : ''}</button>`;
+// "Vòng tiếp ▶", or "Kết thúc ▶" on the last slot. `plain` = a quiet button (a way out in the middle of a round).
+const nextBtn = (plain = false) => `<button class="btn${plain ? '' : ' sun'}" data-act="next-round">${G.round >= 6 ? 'Kết thúc' : 'Vòng tiếp'} ▶</button>`;
 
 function picBox(p: number) {
   const np = T.np, w = `calc((100% - 16px)/${np})`;
@@ -86,6 +111,7 @@ const panelTile = (p: number, label: string | number, cls = '') => {
   const np = T.np;
   return `<div class="tile2 ${cls}" style="--par:${16 / np}/9;background-image:url('${T.picUrl}');background-size:${np * 100}% 100%;background-position:${panelPosition(p, np)}% 50%"><b>${label}</b></div>`;
 };
+const crop = () => `<img src="${T.picUrl}" alt="" draggable="false">`;
 const dots = (cur: number, n: number) => `<div class="prog">${Array.from({ length: n }, (_, i) => `<i class="${i < cur ? 'd' : i === cur ? 'c' : ''}"></i>`).join('')}</div>`;
 const chunksHtml = (s: any, cls: string) => {
   const chunks = Array.isArray(s.chunks) && s.chunks.length ? s.chunks : [{ text: s.text, s: s.s, e: s.e }];
@@ -101,21 +127,14 @@ const speedBtns = () => `<span class="speed"><button class="${G.fast ? '' : 'on'
 const timerBar = (sec: number, force = false) => (G.opts.timer || force ? `<div class="tbox" aria-hidden="true"><i style="--dur:${sec}s"></i></div>` : '');
 
 // ---------- solo: one kid against the Monster (side 0 = the kid, side 1 = the Monster) ----------
-// Round texts that change for one kid; everything else is the same as the team game.
-const SOLO_ROUND: Record<number, { title?: string; vi?: string }> = {
-  2: { vi: 'Nghe câu, chỉ đúng tranh' },
-  3: { vi: 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội' },
-  5: { vi: 'Nghe xong, con nhắc lại thật to' },
-  6: { title: 'Retell' },
-};
+// Two sides: the kid (side 0) and the Monster (side 1).
 const DEN_LINE: Record<string, string> = { wrong: 'Sai rồi, quái vật được điểm', slow: 'Hết giờ, quái vật được điểm', skip: 'Bỏ qua, quái vật được điểm', wrong2: 'Sai 2 lần, quái vật được điểm' };
 const CALM = () => ({ m: 'calm', p: 0, w: '' });
-function soloBar(r: number) {
-  const d = { ...(ROUNDS[r] as any), ...(SOLO_ROUND[r] || {}) };
+function soloChips(label: string) {
   const m = (G.den && G.den.m) || 'calm';
   const kid = `<span class="team t1 turn${T.bump === 0 ? ' bump' : ''}"><i>☀</i>${esc(G.names[0])}<span class="pts">${G.scores[0]}</span></span>`;
-  const mon = `<span class="team mn${T.bump === 1 ? ' bump' : ''}"><i>${monsterSvg(m, 'face')}</i>Monster<span class="pts">${G.scores[1]}</span></span>`;
-  return `<div class="bar"><div class="round"><span class="no">${d.icon}</span><div><b>Round ${r} · ${d.title}</b><small>${d.vi}</small></div></div><span class="grow"></span><div class="teams solo" id="teams">${kid}${mon}</div></div>`;
+  const mon = `<span class="team mn${T.bump === 1 ? ' bump' : ''}"><i>${monsterSvg(m, 'face')}</i>${label}<span class="pts">${G.scores[1]}</span></span>`;
+  return `<div class="teams solo" id="teams">${kid}${mon}</div>`;
 }
 // The Monster's corner: a speech bubble when somebody just got points, then the Monster in its mood.
 function denHtml() {
@@ -140,8 +159,7 @@ function settleReaction(round: number, result: string, den: boolean, b: number[]
 
 // ============================== SETUP ==============================
 
-const monthName = (m: string) => MONTHS[m] || m || '';
-const storyMeta = (s: any) => `Level ${s.level} · ${monthName(s.month)} · Story ${Number(s.num)}`;
+const storyMeta = (s: any) => `L${s.level} · Tháng ${MONTH_NO[s.month] || s.month || ''} · bài ${Number(s.num)}`;
 function weekKeys(): string[] {
   const k = SU.classes.find((c: any) => c.id === SU.classId);
   const set = new Set<string>();
@@ -149,44 +167,71 @@ function weekKeys(): string[] {
   return [...set];
 }
 
+// ---- the line-up on the setup screen ----
+const classKey = () => SU.classId || 'default';
+const lastRaw = (): string | null => { try { return window.localStorage.getItem(LAST_KEY); } catch (e) { return null; } };
+const newSeed = () => ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) % 900000 + 1;
+function pinned(): string[] | null { const p = win.__lineup; return Array.isArray(p) && isLegal(p) ? [...p] : null; }
+// A fresh line-up when the class changes (it must differ from THAT class's last one). The teacher's own swaps stay while the class stays.
+function ensureLineup() {
+  const key = classKey();
+  if (SU.lineup && SU.lineupKey === key) return;
+  SU.lineupKey = key;
+  SU.lineup = pinned() || chooseLineup({ seed: newSeed(), last: readLast(lastRaw(), key) });
+}
+function rollLineup() { SU.lineup = chooseLineup({ seed: newSeed(), last: readLast(lastRaw(), classKey()) }); }
+function saveLast(lineup: string[]) {
+  try { window.localStorage.setItem(LAST_KEY, writeLast(lastRaw(), classKey(), lineup)); } catch (e) { /* blocked: the next lesson just starts fresh */ }
+}
+function lineupHtml() {
+  const np = T.pack && SU.load.state === 'ready' ? T.np : 5;
+  return (SU.lineup as string[]).map((id, i) => {
+    const d = (ROUND_INFO as any)[id], first = i === 0, speak = i === 5;
+    const act = first ? '<span class="fixedtxt">🔒 Luôn mở đầu</span>' : `<button class="swap" data-act="swap" data-slot="${i + 1}" aria-label="Đổi vòng ${i + 1}">⇄ Đổi</button>`;
+    return `<div class="r${first ? ' fx' : ''}" data-id="${id}"><span class="n">${i + 1}</span><span class="ic">${d.icon}</span><div><b>${d.name}${speak ? '<span class="tag">🎤 Nói to</span>' : ''}</b><small>${roundText(id, 'help', { np })}</small></div>${act}</div>`;
+  }).join('');
+}
+
 function renderSetup() {
+  ensureLineup();
   const week = weekKeys();
   const weekStories = SU.stories.filter((s: any) => week.includes(s.key));
   const older = SU.stories.filter((s: any) => !week.includes(s.key));
   const cls = SU.classes.length
     ? `<label class="sel-class">Lớp: <select id="classSel" aria-label="Chọn lớp">${SU.classes.map((c: any) => `<option value="${esc(c.id)}"${c.id === SU.classId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : '';
   const loadedCount = T.pack && SU.load.state === 'ready' ? T.pack.sentences.length : 0;
-  const card = (s: any) => `<button class="story${s.key === SU.sel ? ' sel' : ''}" data-act="pick-story" data-key="${esc(s.key)}" aria-pressed="${s.key === SU.sel}"><img src="${API}/${esc(s.key)}/asset/pic.jpg" alt="" loading="lazy"><div><b>${esc(s.title)}</b><span>${storyMeta(s)}${s.key === SU.sel && loadedCount ? ` · ${loadedCount} sentences` : ''}</span></div><span class="chip">✓ Approved</span></button>`;
+  const card = (s: any) => `<button class="story${s.key === SU.sel ? ' sel' : ''}" data-act="pick-story" data-key="${esc(s.key)}" aria-pressed="${s.key === SU.sel}"><img src="${API}/${esc(s.key)}/asset/pic.jpg" alt="" loading="lazy"><div><b lang="en">${esc(s.title)}</b><span>${storyMeta(s)}${s.key === SU.sel && loadedCount ? ` · ${loadedCount} câu` : ''}</span></div><span class="chip">Tuần này</span></button>`;
   let left = '';
   if (SU.listState === 'loading') left = '<p class="vi">Đang tải danh sách truyện…</p>';
   else if (SU.listState === 'error') left = `<p class="msg">Không tải được danh sách truyện.</p><button class="btn sun" data-act="retry-list">Thử lại</button>`;
   else if (!SU.stories.length) left = '<p class="msg">Chưa có truyện nào được duyệt. Vào “Game truyện” để duyệt trước.</p><a class="btn" href="/admin/osad-games">Mở Game truyện</a>';
   else {
-    left = `<div class="label">This week for this class · Tuần này của lớp</div>${weekStories.length ? weekStories.map(card).join('') : '<p class="vi">Lớp này chưa có truyện tuần này. Chọn một truyện cũ bên dưới.</p>'}
-      <div class="label" style="margin-top:4px">Review an older story · Ôn truyện cũ</div>
-      <select id="oldSel" class="pick" aria-label="Ôn truyện cũ"><option value="">Chọn truyện…</option>${older.map((s: any) => `<option value="${esc(s.key)}"${s.key === SU.sel ? ' selected' : ''}>${esc(s.title)} · L${esc(s.level)} ${esc(s.month)} ${String(s.num).padStart(2, '0')}</option>`).join('')}</select>
-      <p class="vi">Only stories you approved in “Game truyện” show here. · Chỉ hiện truyện thầy đã duyệt.</p>`;
+    left = `${weekStories.length ? weekStories.map(card).join('') : '<p class="vi">Lớp này chưa có truyện tuần này. Chọn một truyện cũ bên dưới.</p>'}
+      <select id="oldSel" class="pick" aria-label="Ôn truyện cũ"><option value="">Ôn truyện cũ…</option>${older.map((s: any) => `<option value="${esc(s.key)}"${s.key === SU.sel ? ' selected' : ''}>${esc(s.title)} · L${esc(s.level)} ${esc(s.month)} ${String(s.num).padStart(2, '0')}</option>`).join('')}</select>`;
   }
   const L = SU.load;
   let ready = '<span class="ready wait">Chọn một truyện để bắt đầu</span>';
   if (L.state === 'loading') ready = `<span class="ready wait">Đang tải tiếng và tranh… ${L.step}/${L.total}<span class="prog-bar"><i style="width:${Math.round((100 * L.step) / L.total)}%"></i></span></span>`;
-  else if (L.state === 'ready') ready = '<span class="ready" id="ready">✓ Sounds and pictures loaded<br><span class="vi">Đã tải xong, mất mạng giữa giờ vẫn chơi được</span></span>';
+  else if (L.state === 'ready') ready = '<span class="ready" id="ready">✓ Đã tải xong tiếng và tranh<br><span class="vi">Mất mạng giữa giờ vẫn chơi được</span></span>';
   else if (L.state === 'error') ready = `<span class="ready err" role="alert">${esc(SU.error || MSG_LOAD)}</span><button class="btn" data-act="retry-load">Thử lại</button>`;
   const solo = SU.teamsN === 1;
   const teamRows = solo
-    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Player" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Monster</div><small>Con sai thì quái vật được điểm</small></div></div>`
-    : Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name">Team <input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('');
+    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Tên con" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
+    : `<div class="teams2x">${Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name"><input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('')}</div>`;
   app.innerHTML = `<div class="tv">
-    <div class="bar"><h1>Live class</h1><span class="tip" style="margin-left:6px">Lớp học trực tiếp · mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Admin</a>${cls}</div>
+    <div class="bar"><h1>Lớp học trực tiếp</h1><span class="tip" style="margin-left:6px">Mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Quay lại</a>${cls}</div>
     <div class="wrap">
-      <div class="card panel"><div class="h2">1 · Pick the story <span class="vi">· Chọn truyện</span></div>${left}</div>
-      <div class="card panel"><div class="h2">${solo ? '2 · Players <span class="vi">· Người chơi</span>' : '2 · Teams <span class="vi">· Chia đội</span>'}</div>
-        <div class="count"><span class="vi" style="margin-right:4px">How many</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
+      <div class="card panel"><div class="h2">1 · Chọn truyện</div>${left}
+        <div class="h2" style="margin-top:6px">${solo ? '2 · Người chơi' : '2 · Chia đội'}</div>
+        <div class="count"><span class="vi" style="margin-right:4px">Mấy đội</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
         ${teamRows}
-        <div class="h2" style="margin-top:4px">3 · Options <span class="vi">· Tuỳ chọn</span></div>
-        <div class="opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Surprise tiles · Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Timer · Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
-        <div class="rounds">${ROUNDS.slice(1).map((r: any, i) => `<span><b>✓</b> ${i + 1} ${solo && i === 5 ? 'Retell' : r.title}</span>`).join('')}</div>
-        <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' ? '' : ' disabled'}>Start ▶</button>${ready}</div>
+        <p class="vi">Chọn 1 đội: con chơi một mình với Quái vật.</p>
+        <div class="opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
+      </div>
+      <div class="card panel"><div class="h2">3 · Hôm nay chơi <span class="vi">· Mỗi buổi một kiểu chơi mới</span></div>
+        <div class="lu" id="lineup">${lineupHtml()}</div>
+        <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button><span class="vi">Chạm “Đổi” để thay từng vòng. Vòng cuối luôn là vòng nói.</span></div>
+        <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' ? '' : ' disabled'}>Bắt đầu ▶</button>${ready}</div>
       </div>
     </div></div>`;
   if (solo) fitKidInput();
@@ -294,19 +339,33 @@ async function startGame() {
   const n = solo ? 2 : SU.teamsN;
   G = {
     v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: solo ? [soloName(SU.kid), 'Monster'] : SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
-    opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
+    opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, lineup: [...SU.lineup], round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
     tilesUsed: [], tileRes: {}, rec: { quizWrong: {} },
     ...(solo ? { solo: true, den: CALM() } : {}),
   };
+  saveLast(G.lineup); // the class remembers today's line-up, so the next lesson is different
   enterRound(1);
 }
 
 // ============================== ROUNDS ==============================
 
-function enterRound(r: number) {
+// The helper object the 5 new rounds get (src/scripts/live-games/*.ts). They never touch the page or storage themselves.
+const ctx: any = {
+  G: () => G, T, audio, esc, hdr, chips, crop, nextBtn, teamBtn: teamBtn2, stopAll,
+  render: () => render(), monster: monsterSvg,
+  // pay a team (T.bump marks its chip) / pay one result of the 1-kid table
+  pay: (team: number, pts: number) => { G.scores = applyAward(G.scores, team, pts); T.bump = team; audio.ding(pts >= 10 ? 3 : 1); },
+  soloPay: (round: string, result: string) => { const b = G.scores; G.scores = liveSoloAward(b, round, result); settleReaction(0, result, true, b); },
+};
+const MODS: Record<string, any> = { order: createOrder(ctx), battle: createBattle(ctx), ghost: createGhost(ctx), voices: createVoices(ctx), lie: createLie(ctx) };
+const MOD_PREFIX: Record<string, string> = { ord: 'order', bat: 'battle', gh: 'ghost', vo: 'voices', li: 'lie' };
+
+function enterRound(slot: number) {
   stopAll();
-  G.round = r;
+  G.round = slot;
   if (G.solo) G.den = CALM(); // the Monster calms down when a new round opens
+  const id = rid(), r = RN();
+  if (MODS[id]) { MODS[id].enter(); return; }
   if (r === 1) { G.r1 = { si: 0, state: 'pause' }; render(); T.timer = setTimeout(() => r1Play(0), 400); }
   else if (r === 2) {
     G.r2 = { queue: shuffleSeeded(T.units.map((_: any, i: number) => i), mixSeed(G.seed, 'r2queue', 0)), k: 0, awarded: -1, revealed: false, ...(G.solo ? { res: '', pick: -1, timing: false } : {}) };
@@ -319,16 +378,20 @@ function enterRound(r: number) {
 
 function nextRound() {
   stopAll();
-  if (G.solo && G.round === 4) r4Close(); // the Monster is paid for the words nobody caught, once per set
+  if (G.solo && RN() === 4) r4Close(); // the Monster is paid for the words nobody caught, once per set
   if (G.round >= 6) { G.stage = 'end'; audio.tada(); render(); return; }
   enterRound(G.round + 1);
 }
 
 function renderRound() {
-  const r = G.round;
-  let html = bar(r);
-  if (r === 1) html += r1Html(); else if (r === 2) html += r2Html(); else if (r === 3) html += r3Html();
-  else if (r === 4) html += r4Html(); else if (r === 5) html += r5Html(); else html += r6Html();
+  const r = RN(), mod = MODS[rid()];
+  let html: string;
+  if (mod) html = mod.html();
+  else {
+    html = bar(r);
+    if (r === 1) html += r1Html(); else if (r === 2) html += r2Html(); else if (r === 3) html += r3Html();
+    else if (r === 4) html += r4Html(); else if (r === 5) html += r5Html(); else html += r6Html();
+  }
   app.innerHTML = `<div class="tv">${html}</div>`;
   T.bump = -1;
   if (G.solo && r === 3) fitQuestion();
@@ -399,10 +462,10 @@ function r2Play() {
   audio.playSeg(u.s, u.e, G.fast, null, null);
 }
 function r2StartClock() {
-  if (!G || G.stage !== 'game' || G.round !== 2 || G.r2.res) return;
+  if (!G || G.stage !== 'game' || RN() !== 2 || G.r2.res) return;
   G.r2.timing = true; render();
   clearTimeout(T.clock);
-  T.clock = setTimeout(() => { if (G && G.round === 2 && !G.r2.res) { r2Settle('slow', -1); render(); } }, 10000);
+  T.clock = setTimeout(() => { if (G && RN() === 2 && !G.r2.res) { r2Settle('slow', -1); render(); } }, 10000);
 }
 // One answer per sentence: the first result wins; a double tap, a tap after Skip or after the time ran out gives nothing.
 function r2Settle(res: string, pick: number) {
@@ -416,7 +479,7 @@ function r2Settle(res: string, pick: number) {
   settleReaction(2, res, true, before);
 }
 function r2Pick(p: number) {
-  if (!G.solo || G.round !== 2 || G.r2.res) return;
+  if (!G.solo || RN() !== 2 || G.r2.res) return;
   r2Settle(p === r2Unit().si ? 'right' : 'wrong', p);
   render();
 }
@@ -633,7 +696,7 @@ function r4Read(si: number) {
   const s = sent(si);
   audio.playSeg(s.s, s.e, G.fast, null, () => {
     if (G.solo) R.readDone[R.set] = Math.max(R.readDone[R.set], si + 1); // this sentence was read to its end
-    if (si + 1 < n) T.timer = setTimeout(() => { if (G.round === 4 && G.r4.reading) r4Read(si + 1); }, 350);
+    if (si + 1 < n) T.timer = setTimeout(() => { if (RN() === 4 && G.r4.reading) r4Read(si + 1); }, 350);
     else { R.reading = false; R.finished = true; r4Close(); render(); }
   });
 }
@@ -744,7 +807,7 @@ function r6Advance() {
 }
 // Solo: one result per picture. A double tap would otherwise pay two pictures, so taps closer than 0.35 s are one tap.
 function r6Solo(result: string) {
-  if (!G.solo || G.round !== 6 || G.r6.done) return;
+  if (!G.solo || RN() !== 6 || G.r6.done) return;
   const now = performance.now();
   if (now - T.lockAt < 350) return;
   T.lockAt = now;
@@ -822,7 +885,7 @@ function renderResume() {
   if (SU.load.state === 'error') {
     app.innerHTML = `<div class="tv"><div class="center"><div class="card"><b role="alert">${esc(SU.error || MSG_LOAD)}</b><div class="who"><button class="btn sun" data-act="resume-retry">Thử lại</button><button class="btn" data-act="resume-drop">Bỏ ván này</button></div></div></div></div>`;
   } else if (SU.load.state !== 'ready') renderLoadingScreen();
-  else app.innerHTML = `<div class="tv"><div class="center"><div class="card"><b>Tiếp tục ván đang chơi?</b><span class="vi">${esc(G.title)} · vòng ${G.round}${G.stage === 'end' ? ' · đã kết thúc' : ''}</span><div class="who"><button class="btn sun" data-act="resume">Continue ▶</button><button class="btn" data-act="resume-drop">Chơi ván mới</button></div></div></div></div>`;
+  else app.innerHTML = `<div class="tv"><div class="center"><div class="card"><b>Tiếp tục ván đang chơi?</b><span class="vi">${esc(G.title)} · vòng ${G.round}${G.stage === 'end' ? ' · đã kết thúc' : ''}</span><div class="who"><button class="btn sun" data-act="resume">Tiếp tục ▶</button><button class="btn" data-act="resume-drop">Chơi ván mới</button></div></div></div></div>`;
 }
 function afterResumeLoad() { if (T.resume) renderResume(); }
 
@@ -833,6 +896,7 @@ async function resumeGame() {
   if (G.r1) G.r1.state = G.r1.state === 'done' ? 'done' : 'pause';
   if (G.r4) Object.assign(G.r4, { reading: false });
   if (G.r5) G.r5.phase = 'idle';
+  if (MODS[rid()] && MODS[rid()].resume) MODS[rid()].resume();
   if (G.solo && G.r2) G.r2.timing = false; // no running clock until the sentence is played again
   render();
 }
@@ -845,7 +909,10 @@ function dropGame() {
 
 function onTeam(t: number) {
   if (!G || G.stage !== 'game' || t >= G.n) return;
-  const r = G.round;
+  const r = RN(), id = rid();
+  if (id === 'order' || id === 'ghost') { if (!G.solo || t === 0) MODS[id].team(t); return; }
+  if (id === 'voices') { MODS.voices.teamKey(t); return; }
+  if (!r) return; // battle and lie have no team keys
   if (G.solo) { if (r === 5 && t === 0) { soloStep(5, 'echo', false); render(); } return; } // solo has no team to choose
   if (r === 2) {
     const R = G.r2;
@@ -856,7 +923,8 @@ function onTeam(t: number) {
 }
 
 function pauseToggle() {
-  const r = G.round;
+  const r = RN();
+  if (!r) { const m = MODS[rid()]; if (m && m.key) m.key(' '); return; }
   if (r === 1) { const R = G.r1; if (R.state === 'play') { stopAll(); R.state = 'pause'; render(); } else r1Play(R.state === 'done' ? 0 : R.si); }
   else if (r === 4) { if (G.r4.stopped) r4Keep(); else r4Stop(); }
   else if (r === 5) { const R = G.r5; if (R.phase === 'play' || R.phase === 'gap') { stopAll(); R.phase = 'paused'; render(); } else r5Go(R.si); }
@@ -869,7 +937,7 @@ function r4Keep() {
   else { R.stopped = false; R.finished = true; r4Close(); render(); }
 }
 function stepSentence(d: number) {
-  const r = G.round;
+  const r = RN();
   if (r === 1) r1Play(G.r1.si + d);
   else if (r === 5) r5Go(G.r5.si + d);
 }
@@ -894,17 +962,20 @@ function act(name: string, el: HTMLElement) {
     // shared
     case 'next-round': nextRound(); break;
     case 'team': onTeam(+(d.t as string)); break;
+    // setup: the line-up
+    case 'swap': SU.lineup = swapSlot(SU.lineup, +(d.slot as string), newSeed()); render(); break;
+    case 'reroll': rollLineup(); render(); break;
     case 'prev': stepSentence(-1); break;
     case 'next': stepSentence(1); break;
     case 'pause': pauseToggle(); break;
-    case 'speed': G.fast = d.v === 'fast'; if (G.round === 1 && G.r1.state === 'play') r1Play(G.r1.si); else render(); break;
+    case 'speed': G.fast = d.v === 'fast'; if (RN() === 1 && G.r1.state === 'play') r1Play(G.r1.si); else render(); break;
     case 'hide': G.hide = !G.hide; render(); break;
     // round 2
     case 'r2-replay': r2Play(); break;
     case 'r2-reveal': if (!G.solo) { G.r2.revealed = true; render(); } break;
     case 'r2-next': { if (G.solo) { r2Continue(); break; } const R = G.r2; if (R.k < R.queue.length - 1) { R.k++; R.awarded = -1; R.revealed = false; render(); r2Play(); } break; }
     case 'r2-pick': r2Pick(+(d.p as string)); break;
-    case 'r2-skip': if (G.solo && G.round === 2 && !G.r2.res) { r2Settle('skip', -1); render(); } break;
+    case 'r2-skip': if (G.solo && RN() === 2 && !G.r2.res) { r2Settle('skip', -1); render(); } break;
     // round 3
     case 'tile': r3Open(+(d.no as string)); break;
     case 'r3-right': r3Right(); break;
@@ -927,6 +998,7 @@ function act(name: string, el: HTMLElement) {
     case 'r6-hint': r6Hint(); break;
     case 'r6-award': if (G.solo) r6Solo(+(d.p as string) === 5 ? 'hint' : 'right'); else if (!G.r6.done) { G.scores = applyAward(G.scores, G.turn, +(d.p as string)); T.bump = G.turn; audio.ding(3); r6Advance(); } break;
     case 'r6-skip': if (G.solo) r6Solo('skip'); else if (!G.r6.done) r6Advance(); break;
+    default: { const m = MODS[MOD_PREFIX[name.split('-')[0]]]; if (m && G && G.stage === 'game' && MODS[rid()] === m) m.act(name, el); }
   }
 }
 
@@ -953,7 +1025,7 @@ app.addEventListener('change', e => {
 
 // Solo keys. Returns true when the key was used here. A focused button turns Enter into its own click, so Enter is left to it.
 function soloKey(k: string, onButton: boolean): boolean {
-  const r = G.round, key = k.length === 1 ? k.toLowerCase() : k;
+  const r = RN(), key = k.length === 1 ? k.toLowerCase() : k;
   if (r === 2) {
     if (/^[1-9]$/.test(key)) { const panels = r2Panels(); if (+key <= panels.length) r2Pick(panels[+key - 1]); return true; }
     if (key === 'ArrowRight' || (key === 'Enter' && !onButton)) { r2Continue(); return true; }
@@ -971,13 +1043,15 @@ document.addEventListener('keydown', e => {
   const tag = ((e.target as HTMLElement) || ({} as any)).tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   const k = e.key;
+  const mod = MODS[rid()];
+  if (mod && mod.key && mod.key(k)) { e.preventDefault(); return; }
   if (G.solo && soloKey(k, tag === 'BUTTON')) { e.preventDefault(); return; }
   if (k === ' ') { e.preventDefault(); if (!e.repeat) pauseToggle(); }
   else if (k === 'ArrowLeft') { e.preventDefault(); stepSentence(-1); }
   else if (k === 'ArrowRight') { e.preventDefault(); stepSentence(1); }
   else if (k >= '1' && k <= '4') onTeam(+k - 1);
-  else if (k === 'r' || k === 'R') { if (G.round === 3) r3Right(); else if (G.round === 6 && !G.r6.done) { G.scores = applyAward(G.scores, G.turn, 10); T.bump = G.turn; audio.ding(3); r6Advance(); } }
-  else if (k === 'w' || k === 'W') { if (G.round === 3) r3Wrong(); }
+  else if (k === 'r' || k === 'R') { if (RN() === 3) r3Right(); else if (RN() === 6 && !G.r6.done) { G.scores = applyAward(G.scores, G.turn, 10); T.bump = G.turn; audio.ding(3); r6Advance(); } }
+  else if (k === 'w' || k === 'W') { if (RN() === 3) r3Wrong(); }
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && G && G.stage === 'game' && (e.target as HTMLElement).tagName !== 'INPUT') e.preventDefault(); });
 
@@ -987,6 +1061,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ' && G && G.stage === 
   try { const raw = storeGet(); saved = raw ? JSON.parse(raw) : null; } catch (e) { saved = null; }
   if (saved && saved.v === 1 && (saved.stage === 'game' || saved.stage === 'end') && saved.key && Array.isArray(saved.scores)) {
     G = saved; T.resume = true;
+    if (!isLegal(G.lineup)) G.lineup = [...LEGACY_LINEUP]; // an old saved game (no line-up) goes on in today's fixed order
     loadStory(G.key);
     loadList().catch(() => {});
   } else loadList();
