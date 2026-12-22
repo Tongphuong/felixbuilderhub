@@ -4,7 +4,7 @@
 // Never a dead end: "Micro không chạy? Bấm để đi tiếp" is visible whenever recognition is unsupported, denied or erroring,
 // and after any try; it skips the sentence (score 0, tap += 1). Stars: average >= 80 -> 3, >= 50 -> 2, else 1.
 import { createLighter, speechSupport } from '../lib/shadowing-speech.mjs';
-import { scoreTranscript, lightWords, tokenize } from '../lib/shadowing-score.mjs';
+import { scoreTranscript, lightShownWords, properWordsOf, tokenize } from '../lib/shadowing-score.mjs';
 import * as S from '../lib/osad-games/solo.mjs';
 import { $, esc, X, L, audio, prepare, flash, showWin, setExtraState } from './osad-homework-games';
 
@@ -65,6 +65,9 @@ function wire() {
 // ---------- one sentence ----------
 
 const sent = () => L.sents[R.i];
+let namesFor: any = null, namesSet: Set<string> = new Set();
+// The story's names (capital in the middle of a sentence), for a fairer match of spelled-by-ear names. Rebuilt when the story changes.
+function storyNames() { if (namesFor !== L.sents) { namesFor = L.sents; namesSet = properWordsOf(L.sents); } return namesSet; }
 function show() {
   const s = R.s, text = sent().text;
   $('hp-say-step').textContent = `Trạm 4 · Câu ${R.i + 1}/${R.n}`;
@@ -77,7 +80,7 @@ function show() {
   $('hp-say-next').textContent = last ? 'Xong rồi →' : 'Câu tiếp →';
 }
 function paintWords(text: string, transcript: string) {
-  const status = transcript ? lightWords(text, transcript) : tokenize(text).map((raw: string) => ({ raw, status: 'pending' }));
+  const status = transcript ? lightShownWords(text, transcript, { names: storyNames() }) : tokenize(text).map((raw: string) => ({ raw, status: 'pending' }));
   $('hp-say-words').innerHTML = status.map((w: any) => `<span class="hp-w ${w.status === 'exact' ? 'exact' : w.status === 'close' ? 'close' : ''}">${esc(w.raw)}</span>`).join('');
 }
 function paintFeedback() {
@@ -135,7 +138,7 @@ function endTry() {
   const text = sent().text, spoken = String(s.transcript || '').trim();
   s.tries += 1; s.empty = !spoken;
   if (s.empty) s.last = S.sayFeedback(null, true);
-  else { const r = scoreTranscript(text, spoken); s.best = Math.max(s.best, r.score_percent); s.last = S.sayFeedback(r); }
+  else { const r = scoreTranscript(text, spoken, { names: storyNames() }); s.best = Math.max(s.best, r.score_percent); s.last = S.sayFeedback(r); }
   paintWords(text, spoken); paintFeedback(); paintControls();
   $('hp-say-tries').innerHTML = Array.from({ length: S.SAY_TRIES }, (_, k) => `<i class="${k < s.tries ? 'u' : ''}"></i>`).join(' ');
 }

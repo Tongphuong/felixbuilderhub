@@ -73,10 +73,11 @@ test('S3 digits both ways: "three" vs "3", "twenty-five" vs "25"; the shown word
   assert.deepEqual([a.correct, a.total], [3, 3]);
   const b = scoreSay({ round: 1, units: U('I saw 3 cats'), unit: 0, transcript: 'I saw three cats' });
   assert.deepEqual([b.correct, b.total, b.words[2].t, b.words[2].s], [4, 4, '3', 'ok']);
+  // R2L-SPEAK-FAIR: "twenty-five" is now two words for matching (twenty + five), so 4 counted words, not 3; the shown word stays one.
   const c = scoreSay({ round: 1, units: U('There are 25 cats'), unit: 0, transcript: 'there are twenty-five cats' });
-  assert.deepEqual([c.correct, c.total], [3, 3]);
+  assert.deepEqual([c.correct, c.total], [4, 4]);
   const d = scoreSay({ round: 1, units: U('There are twenty-five cats'), unit: 0, transcript: 'there are 25 cats' });
-  assert.deepEqual([d.correct, d.total], [3, 3]);
+  assert.deepEqual([d.correct, d.total, d.words.length, d.words[2].s], [4, 4, 4, 'ok']);
 });
 
 test('S2 a token without letters copies the word before it (the first one, the word after it)', () => {
@@ -639,4 +640,75 @@ test('S6 the real unified account app: a multipart POST reaches the route whole 
   const clash = await app(multipart(origin, { 'X-Read2Lead-Code': OTHER }));
   assert.equal(clash.status, 400, 'a different code in the header and in the form is refused before anything is scored');
   assert.equal(ai.calls, 1);
+});
+
+// ---------- R2L-SPEAK-FAIR -----------------------------------------------------------------------------------------------
+test('F6 listenHint: names as the book writes them, first occurrence, max 12, ending with a full stop; never sentence text', async () => {
+  const { listenHint } = await import('../functions/api/read2lead-homework-say.js');
+  assert.equal(listenHint([{ text: 'Today we meet Lily and Tan.' }, { text: 'Then Bo runs to Tan.' }]), 'Lily, Tan, Bo.');
+  assert.equal(listenHint([{ text: 'the cat sat on the mat.' }]), '', 'no names -> empty (the caller sends no prompt)');
+  assert.equal(listenHint([{ text: 'Then ' + Array.from({ length: 15 }, (_x, i) => 'Name' + String.fromCharCode(97 + i)).join(' and ') + '.' }]).split(', ').length, 12);
+  assert.equal(listenHint([{ text: "I saw Tom's dog." }]), 'Tom.', 'a possessive shows the name only');
+});
+
+test('F6 the route: initial_prompt is the names only; a story without names sends no initial_prompt', async (t) => {
+  const { listenHint } = await import('../functions/api/read2lead-homework-say.js');
+  assert.equal(listenHint(PACK.sentences), '', 'the synthetic pack has no names');
+  const inputs = [];
+  const { env } = world();
+  const recorder = { async run(_m, input) { inputs.push(input); return { text: UNITS[0].text }; } };
+  const { res } = await call(env, fields(), { ai: recorder });
+  assert.equal(res.status, 200);
+  assert.equal('initial_prompt' in inputs[0], false);
+  const named = clone(PACK);
+  named.sentences[1].text = 'Every morning, he bakes bread and jam tarts for Lily and Tan.';
+  const w2 = world({ pack: named });
+  await call(w2.env, fields(), { ai: recorder });
+  assert.equal(inputs[1].initial_prompt, 'Lily, Tan.');
+  void t;
+});
+
+test('F2 numbers, contractions, hyphens: all score 100 both ways', () => {
+  const cases = [
+    ['I have 3 cats.', 'I have three cats'], ['I have three cats.', 'I have 3 cats'],
+    ["I don't like it.", 'I do not like it'], ['I do not like it.', "I don't like it"],
+    ["It's my ice-cream.", 'it is my ice cream'], ['Twenty-five birds.', '25 birds'], ['Twenty-five birds.', 'twenty five birds'],
+  ];
+  for (const [book, heard] of cases) {
+    const r = scoreSay({ round: 1, units: U(book), unit: 0, transcript: heard });
+    assert.deepEqual([r.pass, r.stars, r.correct === r.total], [true, 3, true], `${book} / ${heard}`);
+  }
+});
+
+test('F2 one light per SHOWN word: "ice-cream" is one light (written first)', () => {
+  const r = scoreSay({ round: 1, units: U("It's my ice-cream."), unit: 0, transcript: 'it is my ice cream' });
+  assert.deepEqual(r.words.map((w) => [w.t, w.s]), [["It's", 'ok'], ['my', 'ok'], ['ice-cream.', 'ok']]);
+  const half = scoreSay({ round: 1, units: U('I like ice-cream.'), unit: 0, transcript: 'i like ice' });
+  assert.equal(half.words[2].s, 'near', 'one part heard -> near');
+  const none = scoreSay({ round: 1, units: U('I like ice-cream.'), unit: 0, transcript: 'i like pizza' });
+  assert.equal(none.words[2].s, 'none');
+});
+
+test('F3 names: "Lilly runs to Tam" for "Lily runs to Tan"; a name matches from 0.5', () => {
+  const units = U('Lily runs to Tan.');
+  const r = scoreSay({ round: 1, units, unit: 0, transcript: 'Lilly runs to Tam', properWords: new Set(['lily', 'tan']) });
+  assert.deepEqual([r.pass, r.stars], [true, 3]);
+  const book = U('Today Sophia runs.');
+  const sofia = scoreSay({ round: 1, units: book, unit: 0, transcript: 'today sofia runs', properWords: new Set(['sophia']) });
+  assert.equal(sofia.stars, 3, 'sophia/sofia = 0.67: matched only because it is a name');
+  const noNames = scoreSay({ round: 1, units: book, unit: 0, transcript: 'today sofia runs' });
+  assert.equal(noNames.stars, 2, 'without names it stays a close word');
+});
+
+test('F4/F5 short words and still strict', () => {
+  const cat = scoreSay({ round: 1, units: U('The cat sat.'), unit: 0, transcript: 'the cat set' });
+  assert.deepEqual([cat.stars, cat.correct, cat.total], [3, 2, 2]);
+  const two = scoreSay({ round: 1, units: U('He is up.'), unit: 0, transcript: 'he is op' });
+  assert.equal(two.stars < 3, true, '2-letter words are unchanged');
+  for (const heard of ['I like pizza', '', 'the the the']) {
+    const r = scoreSay({ round: 1, units: U('The dog ran to the park.'), unit: 0, transcript: heard });
+    assert.equal(r.pass, false, `"${heard}" stays below the pass mark`);
+  }
+  const wrong = scoreSay({ round: 3, units: U('The red fox runs home.', 'It sees a big hen.'), transcript: 'a blue whale swims in the sea with a shark' });
+  assert.equal(wrong.pass, false, 'a retell of a different picture stays under 0.4');
 });

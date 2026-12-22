@@ -114,13 +114,27 @@ export async function prepareHomeworkSay(context, form) {
   }
 }
 
+export const LISTEN_HINT_MAX_NAMES = 12;
+
+/**
+ * The listener hint: the story's NAMES as the book writes them (first occurrence), at most 12, "Lily, Tan, Bo.". '' when the story
+ * has no names. NEVER sentence text: the engine would "hear" the book when a child mumbles.
+ */
+export function listenHint(sentences) {
+  const shownBy = new Map();
+  const names = properWordsOf(sentences, shownBy);
+  const shown = [...names].map(norm => String(shownBy.get(norm) || '').replace(/['’-].*$/, '')).filter(Boolean);
+  const unique = [...new Set(shown)].slice(0, LISTEN_HINT_MAX_NAMES);
+  return unique.length ? `${unique.join(', ')}.` : '';
+}
+
 /** The speech engine with a hard cap. A late answer is dropped; a throw or a missing engine is an error. */
-export async function listen(env, blob) {
+export async function listen(env, blob, prompt = '') {
   if (!env.AI) throw Error('no_engine');
   let timer;
   // An engine answer without a text string is OUR failure (503), never an empty take; a real "" text stays a low take.
   const checked = { run: async (...args) => { const answer = await env.AI.run(...args); if (!answer || typeof answer.text !== 'string') throw Error('engine_bad_answer'); return answer; } };
-  const work = Promise.resolve().then(() => transcribeAudio(blob, { ai: checked }));
+  const work = Promise.resolve().then(() => transcribeAudio(blob, { ai: checked, prompt }));
   work.catch(() => {});
   const cap = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Error('engine_timeout')), SAY_ENGINE_CAP_MS); });
   try { return await Promise.race([work, cap]); } finally { clearTimeout(timer); }
@@ -155,7 +169,7 @@ export async function scorePackTake(env, pack, prepared) {
     return fail(400, 'panel_invalid', 'Bức tranh không hợp lệ.');
   }
   let transcript;
-  try { transcript = await listen(env, prepared.blob); } catch { return unavailable(); }
+  try { transcript = await listen(env, prepared.blob, listenHint(pack.sentences)); } catch { return unavailable(); }
   try {
     const result = scoreSay({
       round: prepared.round,

@@ -79,12 +79,98 @@ export function tokenize(text) {
     .filter(Boolean);
 }
 
-export function scoreTranscript(expectedText, transcript) {
-  const expectedWords = tokenize(expectedText)
+// ---------------------------------------------------------------------------
+// R2L-SPEAK-FAIR: one fair preparation for BOTH the book text and the transcript.
+// ---------------------------------------------------------------------------
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
+  'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const numberWord = (n) => (n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : ''));
+
+/**
+ * Whole numbers 0-99 written in digits are spelled ("3" -> "three", "25" -> "twenty-five"). Other numbers ("100", "3.5", "10:30",
+ * "1,000", "3rd") stay. Never adds or removes a whitespace token.
+ */
+export function spellNumbers(text) {
+  return String(text ?? '').replace(/(?<![\w.,:/])(\d{1,2})(?!\w|[.,:/]\d)/g, (_all, digits) => numberWord(Number(digits)));
+}
+
+const NOT_CONTRACTIONS = {
+  dont: 'do not', doesnt: 'does not', didnt: 'did not', isnt: 'is not', arent: 'are not', wasnt: 'was not', werent: 'were not',
+  hasnt: 'has not', havent: 'have not', hadnt: 'had not', couldnt: 'could not', wouldnt: 'would not', shouldnt: 'should not',
+  cant: 'can not', wont: 'will not',
+};
+const IS_AFTER = new Set(['it', 'that', 'there', 'here', 'he', 'she', 'what', 'where', 'who', 'how']);
+const SUFFIX_WORDS = { m: 'am', re: 'are', ve: 'have', ll: 'will', d: 'would' };
+
+function openContractions(text) {
+  return text.replace(/([A-Za-z]+)['’]([A-Za-z]+)/g, (all, base, tail) => {
+    const b = base.toLowerCase();
+    const t = tail.toLowerCase();
+    if (t === 't') return NOT_CONTRACTIONS[`${b}t`] ? NOT_CONTRACTIONS[`${b}t`] : all;
+    if (t === 's') {
+      if (b === 'let') return 'let us';
+      return IS_AFTER.has(b) ? `${base} is` : all;
+    }
+    return SUFFIX_WORDS[t] ? `${base} ${SUFFIX_WORDS[t]}` : all;
+  });
+}
+
+/**
+ * Both sides of a comparison go through this first: numbers 0-99 spelled, a hyphen between letters becomes a space, and the common
+ * contractions are opened ("don't" -> "do not", "it's" -> "it is"; a possessive "Tom's" stays). Pure and idempotent.
+ */
+export function prepareForMatch(text) {
+  const split = spellNumbers(text).replace(/(?<=[A-Za-z])-+(?=[A-Za-z])/g, ' ');
+  return openContractions(split);
+}
+
+const NAME_WORD = /[A-Za-z0-9À-ɏ]+(?:['’-][A-Za-z0-9À-ɏ]+)*/;
+
+/**
+ * Words written with a capital in the MIDDLE of a sentence somewhere in the pack (names): lower-case letters only, as a Set.
+ * A word after a full stop or inside an opening quote is a sentence start, not a name; "I" and "I'm" are never names.
+ * `sentences` = [{ text }]. Pass a Map as `shownBy` to also get each name as the book writes it (first occurrence).
+ */
+export function properWordsOf(sentences, shownBy = null) {
+  const names = new Set();
+  for (const sentence of Array.isArray(sentences) ? sentences : []) {
+    const tokens = String(sentence?.text ?? '').split(/\s+/).filter(Boolean);
+    tokens.forEach((token, i) => {
+      if (i === 0) return;
+      const match = NAME_WORD.exec(token);
+      if (!match || !/^[A-ZÀ-Þ]/.test(match[0])) return;
+      if (/["“‘'(\[]/.test(token.slice(0, match.index))) return;
+      if (/[.!?…][)"”’'\]]*$/.test(tokens[i - 1])) return;
+      const lower = match[0].toLowerCase();
+      if (lower === 'i' || /^i['’]/.test(lower)) return;
+      const norm = normalizeWord(match[0]);
+      if (!norm) return;
+      names.add(norm);
+      if (shownBy && !shownBy.has(norm)) shownBy.set(norm, match[0]);
+    });
+  }
+  return names;
+}
+
+/**
+ * The similarity used to MATCH a book word with a spoken word: wordSimilarity, except that a 3-letter book word with exactly one
+ * letter different counts as matched, and a name (in `names`) matches from 0.5. Both lift the value to SIMILARITY_THRESHOLD.
+ */
+export function fairSimilarity(expectedNorm, spokenNorm, names = null) {
+  const similarity = wordSimilarity(expectedNorm, spokenNorm);
+  if (similarity >= SIMILARITY_THRESHOLD) return similarity;
+  if (names && names.has(expectedNorm) && similarity >= CLOSE_THRESHOLD) return SIMILARITY_THRESHOLD;
+  if (expectedNorm.length === 3 && spokenNorm.length === 3 && levenshteinDistance(expectedNorm, spokenNorm) === 1) return SIMILARITY_THRESHOLD;
+  return similarity;
+}
+
+export function scoreTranscript(expectedText, transcript, { names = null } = {}) {
+  const expectedWords = tokenize(prepareForMatch(expectedText))
     .map((word) => ({ raw: word, norm: normalizeWord(word) }))
     .filter((word) => word.norm && !SKIP_WORDS.has(word.norm));
 
-  const transcriptWords = tokenize(transcript)
+  const transcriptWords = tokenize(prepareForMatch(transcript))
     .map((word) => ({ raw: word, norm: normalizeWord(word) }))
     .filter((word) => word.norm);
 
@@ -102,7 +188,7 @@ export function scoreTranscript(expectedText, transcript) {
 
     for (let index = 0; index < transcriptWords.length; index += 1) {
       if (used.has(index)) continue;
-      const similarity = wordSimilarity(expectedWord.norm, transcriptWords[index].norm);
+      const similarity = fairSimilarity(expectedWord.norm, transcriptWords[index].norm, names);
       if (similarity > bestSimilarity) {
         bestSimilarity = similarity;
         bestIndex = index;
@@ -201,9 +287,27 @@ function wordFeedbackEntry(expectedWord, spokenWord, status, similarity) {
 // word next to it. Otherwise 'pending'. This never feeds back into or
 // consumes slots from the content-word alignment above, so it cannot change
 // what scoreTranscript would compute.
-export function lightWords(expectedText, interimTranscript) {
-  const expectedWords = tokenize(expectedText).map((word) => ({ raw: word, norm: normalizeWord(word) }));
-  const transcriptWords = tokenize(interimTranscript)
+/**
+ * lightWords, but ONE entry per word as SHOWN (whitespace tokens of `expectedText`), so the page never shows the opened form
+ * ("ice-cream" is one entry, not "ice" + "cream"). A shown token that becomes several words is 'exact' only if all its lettered parts
+ * are, 'close' if any part is exact/close, else 'pending'; a token without letters is 'pending'.
+ */
+export function lightShownWords(expectedText, interimTranscript, options = {}) {
+  const lit = lightWords(expectedText, interimTranscript, options);
+  let at = 0;
+  return tokenize(expectedText).map((raw) => {
+    const parts = tokenize(prepareForMatch(raw));
+    const lettered = parts.map((part, k) => ({ part, status: lit[at + k]?.status })).filter(({ part }) => normalizeWord(part));
+    at += parts.length;
+    if (!lettered.length) return { raw, status: 'pending' };
+    if (lettered.every(({ status }) => status === 'exact')) return { raw, status: 'exact' };
+    return { raw, status: lettered.some(({ status }) => status === 'exact' || status === 'close') ? 'close' : 'pending' };
+  });
+}
+
+export function lightWords(expectedText, interimTranscript, { names = null } = {}) {
+  const expectedWords = tokenize(prepareForMatch(expectedText)).map((word) => ({ raw: word, norm: normalizeWord(word) }));
+  const transcriptWords = tokenize(prepareForMatch(interimTranscript))
     .map((word) => normalizeWord(word))
     .filter(Boolean);
 
@@ -216,7 +320,7 @@ export function lightWords(expectedText, interimTranscript) {
     let bestSimilarity = 0;
     for (let i = 0; i < transcriptWords.length; i += 1) {
       if (used.has(i)) continue;
-      const similarity = wordSimilarity(word.norm, transcriptWords[i]);
+      const similarity = fairSimilarity(word.norm, transcriptWords[i], names);
       if (similarity > bestSimilarity) {
         bestSimilarity = similarity;
         bestIndex = i;

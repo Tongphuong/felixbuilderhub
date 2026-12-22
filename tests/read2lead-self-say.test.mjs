@@ -303,3 +303,22 @@ test('B3 account service: refused calls (bad id, 413, engine down) write no coun
     assert.equal(keysOf(db).length, n0 + 2, 'an accepted call counts even when the engine fails, like the twin');
   } finally { db.close(); }
 });
+
+// R2L-SPEAK-FAIR F6: the self-reading route goes through the same complete step, so the listener gets the story's NAMES (never text).
+test('F6 self-say: the speech engine gets initial_prompt = the names only; a story without names sends no initial_prompt', async () => {
+  const named = packOf(KEY);
+  named.sentences[1].text = 'Every morning, he bakes bread and jam tarts for Lily and Tan.';
+  const inputs = [];
+  const recorder = { async run(_model, input) { inputs.push(input); return { text: 'x' }; } };
+  const run = async (pack) => {
+    const env = { READ2LEAD_CODES: memoryKv(SEED()), R2L_MEDIA: fakeR2({ [gamePackKey(KEY, 'data.json')]: JSON.stringify(pack) }), AI: recorder };
+    return selfSay({ request: formRequest(fields()), env, now: WED });
+  };
+  const res = await run(named);
+  assert.equal(res.status, 200);
+  assert.equal(inputs[0].initial_prompt, 'Lily, Tan.');
+  assert.equal(inputs[0].initial_prompt.includes('Every morning'), false, 'never sentence text');
+  await run(packOf(KEY));
+  assert.equal(inputs.length, 2);
+  assert.equal('initial_prompt' in inputs[1], false, 'no names -> no initial_prompt field at all');
+});

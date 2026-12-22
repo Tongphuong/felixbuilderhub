@@ -197,3 +197,42 @@ test('a recognizer whose constructor throws still calls onEnd, never throws out'
   assert.doesNotThrow(() => lighter.start({ onEnd: () => { ended = true; } }));
   assert.equal(ended, true);
 });
+
+// ---------------------------------------------------------------------------
+// R2L-SPEAK-FAIR F1: onInterim always gets the WHOLE take so far
+// ---------------------------------------------------------------------------
+test('F1 pause bug: the take keeps the words of the session before the auto-restart', () => {
+  resetInstances();
+  const lighter = createLighter({ SpeechRecognition: FakeSpeechRecognition });
+  const seen = [];
+  lighter.start({ onInterim: (t) => seen.push(t) });
+  const first = FakeSpeechRecognition.instances[0];
+  first.onresult({ resultIndex: 0, results: [[{ transcript: 'The cat' }]] });
+  first.onend();
+  const second = FakeSpeechRecognition.instances[1];
+  assert.ok(second, 'one auto-restart');
+  second.onresult({ resultIndex: 0, results: [[{ transcript: 'sat on the mat' }]] });
+  assert.deepEqual(seen, ['The cat', 'The cat sat on the mat']);
+});
+
+test('F1 within one session ALL results 0..n are joined, even when resultIndex is later', () => {
+  resetInstances();
+  const lighter = createLighter({ SpeechRecognition: FakeSpeechRecognition });
+  const seen = [];
+  lighter.start({ onInterim: (t) => seen.push(t) });
+  FakeSpeechRecognition.instances[0].onresult({ resultIndex: 1, results: [[{ transcript: 'the cat' }], [{ transcript: ' sat down' }]] });
+  assert.deepEqual(seen, ['the cat sat down']);
+});
+
+test('F1 a new take (a new start) begins empty', () => {
+  resetInstances();
+  const lighter = createLighter({ SpeechRecognition: FakeSpeechRecognition });
+  const seen = [];
+  lighter.start({ onInterim: (t) => seen.push(t) });
+  const a = FakeSpeechRecognition.instances[0];
+  a.onresult({ resultIndex: 0, results: [[{ transcript: 'old words' }]] });
+  a.onend(); FakeSpeechRecognition.instances[1].onend();
+  lighter.start({ onInterim: (t) => seen.push(t) });
+  FakeSpeechRecognition.instances[2].onresult({ resultIndex: 0, results: [[{ transcript: 'new' }]] });
+  assert.equal(seen.at(-1), 'new');
+});

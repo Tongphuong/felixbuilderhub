@@ -3,7 +3,9 @@
 //
 // Rounds 1-2: every word of the book's sentence, as `scoreTranscript` counts it (a, an, the, is, are, was, were, to, of, in, on, at
 // are shown but not counted). Round 3: the different content words of the whole picture, any of them counts.
-import { lightWords, normalizeWord, scoreTranscript, wordSimilarity } from '../../../src/lib/shadowing-score.mjs';
+import {
+  fairSimilarity, lightWords, normalizeWord, prepareForMatch, properWordsOf, scoreTranscript, spellNumbers,
+} from '../../../src/lib/shadowing-score.mjs';
 
 // ---- The numbers to change later (spec 7: if kids give up, PASS_PERCENT 50 -> 40) -------------------------------------------
 export const PASS_PERCENT = 50; // rounds 1-2: score_percent at or above this passes
@@ -18,22 +20,8 @@ export const STOP = new Set(('a an the and or but to of in on at is are was were
 
 const WORD = /[A-Za-z0-9À-ɏ]+(?:['’-][A-Za-z0-9À-ɏ]+)*/;
 
-// ---- numbers: the engine writes "3" for "three" -----------------------------------------------------------------------------
-const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
-  'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
-const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
-const numberWord = n => (n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : ''));
-
-/**
- * Whole numbers 0-99 written in digits become ONE token ("3" -> "three", "25" -> "twenty-five"; the hyphen is dropped when words are
- * compared, so "twenty-five" in the book matches "25" from the engine). Other numbers ("100", "3.5", "10:30", "1,000", "3rd") stay.
- * Never adds or removes a whitespace token, so word positions of the book text are kept.
- * KNOWN LIMIT: "twenty five" written as two separate words is two tokens and does NOT match "25" (merging them would change the
- * number of words of the book text). "twenty-five" with the hyphen does.
- */
-export function spellNumbers(text) {
-  return String(text ?? '').replace(/(?<![\w.,:/])(\d{1,2})(?!\w|[.,:/]\d)/g, (_all, digits) => numberWord(Number(digits)));
-}
+// spellNumbers and properWordsOf now live in src/lib/shadowing-score.mjs (R2L-SPEAK-FAIR); re-exported so old imports keep working.
+export { spellNumbers, properWordsOf };
 
 const tokensOf = text => String(text ?? '').split(/\s+/).filter(Boolean);
 const hasLetters = token => normalizeWord(token) !== '';
@@ -52,61 +40,59 @@ function cleanWeak(token) {
 // ---- rounds 1 and 2 ---------------------------------------------------------------------------------------------------------
 const LIGHT_TO_SHOWN = { exact: 'ok', close: 'near' };
 
-function scoreSentence(text, transcript) {
+/**
+ * One light per SHOWN token. A shown token can become several words for matching ("ice-cream" -> "ice cream", "don't" -> "do not"):
+ * it is `ok` only if all its parts with letters are, `near` if any part is ok/near, else `none`; no letters at all -> null.
+ */
+function shownStatuses(shown, lit) {
+  let at = 0;
+  return shown.map(token => {
+    const parts = tokensOf(prepareForMatch(token));
+    const states = parts.map((part, k) => ({ letters: hasLetters(part), light: lit[at + k]?.status }));
+    at += parts.length;
+    const lettered = states.filter(s => s.letters);
+    if (!lettered.length) return null;
+    if (lettered.every(s => LIGHT_TO_SHOWN[s.light] === 'ok')) return 'ok';
+    return lettered.some(s => LIGHT_TO_SHOWN[s.light]) ? 'near' : 'none';
+  });
+}
+
+function scoreSentence(text, transcript, properWords) {
   const shown = tokensOf(text);
-  const book = spellNumbers(text);
-  const heard = spellNumbers(transcript);
-  const lit = lightWords(book, heard);
-  const spelled = tokensOf(book);
+  const book = text;
+  const heard = transcript;
+  const lit = lightWords(book, heard, { names: properWords });
   // A token without letters (a dash, an ampersand) copies the word before it; the first ones copy the word after them.
-  const status = shown.map((_t, i) => (hasLetters(spelled[i]) ? LIGHT_TO_SHOWN[lit[i]?.status] || 'none' : null));
+  const status = shownStatuses(shown, lit);
   const firstKnown = status.find(s => s !== null) ?? 'none';
   let before = firstKnown;
   for (let i = 0; i < status.length; i += 1) {
     if (status[i] === null) status[i] = before;
     else before = status[i];
   }
-  const scored = scoreTranscript(book, heard);
+  const scored = scoreTranscript(book, heard, { names: properWords });
   const total = scored.total_count;
   const correct = scored.exact_count;
   const heardAnything = String(transcript ?? '').trim() !== '';
   const pass = total > 0 ? scored.score_percent >= PASS_PERCENT : heardAnything;
   const stars = total > 0 && correct === total ? 3 : pass ? 2 : 1;
-  const weakToken = [...scored.words_missed, ...scored.words_close].map(cleanWeak).find(Boolean) || '';
+  // A missed word may be one PART of a shown token ("mother" of "mother-in-law", "not" of "don't"): the tip shows the shown token,
+  // except a token with a digit, which shows the spelled part ("three" for "3").
+  const owner = new Map();
+  shown.forEach(token => tokensOf(prepareForMatch(token)).forEach(part => { if (!owner.has(part)) owner.set(part, token); }));
+  const tipOf = part => (owner.has(part) && !/\d/.test(owner.get(part)) ? owner.get(part) : part);
+  const weakToken = [...scored.words_missed, ...scored.words_close].map(part => cleanWeak(tipOf(part))).find(Boolean) || '';
   return { pass, stars, correct, total, weak: weakToken, words: shown.map((t, i) => ({ t, s: status[i] })) };
 }
 
 // ---- round 3 ----------------------------------------------------------------------------------------------------------------
 const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
 
-/**
- * Words written with a capital in the MIDDLE of a sentence somewhere in the pack (names): lower-case letters only, as a Set.
- * A word after a full stop or inside an opening quote is a sentence start, not a name; "I" and "I'm" are never names.
- */
-export function properWordsOf(sentences) {
-  const names = new Set();
-  for (const sentence of Array.isArray(sentences) ? sentences : []) {
-    const tokens = tokensOf(sentence?.text);
-    tokens.forEach((token, i) => {
-      if (i === 0) return;
-      const match = WORD.exec(token);
-      if (!match || !/^[A-ZÀ-Þ]/.test(match[0])) return;
-      if (/["“‘'(\[]/.test(token.slice(0, match.index))) return;
-      if (/[.!?…][)"”’'\]]*$/.test(tokens[i - 1])) return;
-      const lower = match[0].toLowerCase();
-      if (lower === 'i' || /^i['’]/.test(lower)) return;
-      const norm = normalizeWord(match[0]);
-      if (norm) names.add(norm);
-    });
-  }
-  return names;
-}
-
 /** The different content words of a picture, in story order: [{ norm, shown }]. */
 function contentWords(units, properWords) {
   const seen = new Set();
   const out = [];
-  for (const token of tokensOf(spellNumbers(units.map(u => u?.text ?? '').join(' ')))) {
+  for (const token of tokensOf(prepareForMatch(units.map(u => u?.text ?? '').join(' ')))) {
     const match = WORD.exec(token);
     if (!match) continue;
     const norm = normalizeWord(match[0]);
@@ -121,14 +107,14 @@ function contentWords(units, properWords) {
 function scorePicture(units, transcript, properWords) {
   const content = contentWords(units, properWords);
   // The transcript's stop words go first, so "the" can never be taken for a content word.
-  const spoken = tokensOf(spellNumbers(transcript)).map(normalizeWord).filter(w => w && !STOP.has(w));
+  const spoken = tokensOf(prepareForMatch(transcript)).map(normalizeWord).filter(w => w && !STOP.has(w));
   const used = new Set();
   const matched = content.map(({ norm }) => {
     let best = -1;
     let bestSimilarity = 0;
     spoken.forEach((word, i) => {
       if (used.has(i)) return;
-      const similarity = wordSimilarity(norm, word);
+      const similarity = fairSimilarity(norm, word, properWords);
       if (similarity > bestSimilarity) { bestSimilarity = similarity; best = i; }
     });
     if (best < 0 || bestSimilarity < MATCH_AT) return false;
@@ -159,5 +145,5 @@ function scorePicture(units, transcript, properWords) {
 export function scoreSay({ round, units, unit = 0, transcript = '', properWords = new Set() } = {}) {
   const list = Array.isArray(units) ? units : [];
   if (round === 3) return scorePicture(list, transcript, properWords instanceof Set ? properWords : new Set(properWords || []));
-  return scoreSentence(list[unit]?.text ?? '', transcript);
+  return scoreSentence(list[unit]?.text ?? '', transcript, properWords instanceof Set ? properWords : new Set(properWords || []));
 }

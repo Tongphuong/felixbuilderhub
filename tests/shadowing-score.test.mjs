@@ -43,18 +43,21 @@ const FIXTURES = [
   ['missing_words_in_transcript', 'The dog ran fast today', 'The dog ran'],
   ['one_word_exact', 'Dog', 'Dog'],
   ['one_word_mismatch', 'Dog', 'Cat'],
-  ['one_word_close', 'cat', 'cot'],
+  // R2L-SPEAK-FAIR: was 'cat' / 'cot'; a 3-letter word one letter off now counts as matched in the client (the server module is unchanged).
+  ['one_word_close', 'plant', 'plain'],
   ['vietnamese_accent_footbal_football', 'I love football', 'I love footbal'],
   ['vietnamese_accent_becase_because', 'This happened becase of rain', 'This happened because of rain'],
   ['long_sentence_mixed', 'The quick brown fox jumps over the lazy dog while the children watch and laugh',
     'The quick brown fox jumped over a lazy dog while the children watched and laughed'],
   ['all_words_missed', 'The dog ran fast', 'xyz qwe rst uvw'],
-  ['digits_in_expected_stripped', 'I have 3 dogs', 'I have three dogs'],
+  // R2L-SPEAK-FAIR: the 'digits_in_expected_stripped' fixture ('I have 3 dogs' / 'I have three dogs') was removed: the client now spells
+  // numbers 0-99 on both sides (an intended divergence from the unchanged server module; see the F2 tests below).
   ['repeated_word_transcript', 'the cat and the cat', 'the cat and the cat'],
   ['mixed_case_transcript_only', 'APPLE BANANA', 'apple banana'],
   ['extra_whitespace', '  cat   dog  ', '  cat   dog '],
   ['only_skip_words_expected', 'the a an', 'the a an'],
-  ['contractions_and_punctuation', "It's a big dog", "It's a big, dog!"],
+  // R2L-SPEAK-FAIR: was "It's a big dog" (the client now opens "it's" -> "it is"; the server module does not). A possessive stays one word.
+  ['contractions_and_punctuation', "Tom's a big dog", "Tom's a big, dog!"],
   ['numbers_and_symbols_transcript', 'call me now', 'call me now #1!!'],
   ['transcript_longer_than_expected', 'good morning', 'good morning everyone how are you today'],
   ['expected_longer_than_transcript', 'good morning everyone how are you today', 'good morning'],
@@ -120,11 +123,11 @@ function statuses(expectedText, interim) {
 }
 
 test('lightWords: single content word progresses pending -> close -> exact', () => {
-  // "cat" vs "cot": distance 1 / maxLen 3 -> similarity 0.667, in [0.5, 0.75)
-  // -> 'close'. Once "cat" itself appears in the interim transcript, the
-  // exact-tier match wins.
-  const seq = ['', 'cot', 'cot cat'];
-  const results = seq.map((interim) => statuses('cat', interim));
+  // "plant" vs "plain": distance 2 / maxLen 5 -> similarity 0.6, in [0.5, 0.75)
+  // -> 'close'. Once "plant" itself appears in the interim transcript, the
+  // exact-tier match wins. (R2L-SPEAK-FAIR: was cat/cot; a 3-letter word one letter off is now matched.)
+  const seq = ['', 'plain', 'plain plant'];
+  const results = seq.map((interim) => statuses('plant', interim));
   assert.deepEqual(results, [['pending'], ['close'], ['exact']]);
 });
 
@@ -163,4 +166,51 @@ test('lightWords: content word match does not consume the same transcript word t
   // available -- the second one must stay pending, not double-count.
   const result = lightWords('dog cat', 'dog');
   assert.deepEqual(result.map((w) => w.status), ['exact', 'pending']);
+});
+
+// ---------------------------------------------------------------------------
+// R2L-SPEAK-FAIR
+// ---------------------------------------------------------------------------
+import { prepareForMatch, properWordsOf, lightShownWords, fairSimilarity } from '../src/lib/shadowing-score.mjs';
+
+test('F1 station 4: "The cat" + "sat on the mat" (the whole take) scores 100', () => {
+  assert.equal(clientScoreTranscript('The cat sat on the mat.', 'The cat sat on the mat').score_percent, 100);
+});
+
+test('F2 prepareForMatch: numbers, hyphens, contractions; possessives stay; idempotent', () => {
+  assert.equal(prepareForMatch('I have 3 cats'), 'I have three cats');
+  assert.equal(prepareForMatch('Twenty-five 25'), 'Twenty five twenty five');
+  assert.equal(prepareForMatch("don't Can't WON'T it’s let's I'm we're I've she'll he'd"), 'do not can not will not It is let us I am we are I have she will he would'.replace('It is', 'it is'));
+  assert.equal(prepareForMatch("Tom's dog, mother's"), "Tom's dog, mother's");
+  assert.equal(prepareForMatch(prepareForMatch("It's a 3-day ice-cream")), prepareForMatch("It's a 3-day ice-cream"));
+});
+
+test('F2 scoreTranscript both ways scores 100', () => {
+  const pairs = [['I have 3 cats.', 'I have three cats'], ['I have three cats.', 'I have 3 cats'], ["I don't like it.", 'I do not like it'],
+    ['I do not like it.', "I don't like it"], ["It's my ice-cream.", 'it is my ice cream'], ['Twenty-five birds.', '25 birds'], ['Twenty-five birds.', 'twenty five birds']];
+  for (const [book, heard] of pairs) assert.equal(clientScoreTranscript(book, heard).score_percent, 100, `${book} / ${heard}`);
+});
+
+test('F2 lightShownWords: one entry per shown word', () => {
+  const lit = lightShownWords("It's my ice-cream.", 'it is my ice cream');
+  assert.deepEqual(lit.map((w) => [w.raw, w.status]), [["It's", 'exact'], ['my', 'exact'], ['ice-cream.', 'exact']]);
+});
+
+test('F3 names: optional third argument', () => {
+  const names = properWordsOf([{ text: 'Today Lily runs to Tan.' }]);
+  assert.deepEqual([...names].sort(), ['lily', 'tan']);
+  assert.equal(clientScoreTranscript('Lily runs to Tan.', 'Lilly runs to Tam', { names }).score_percent, 100);
+  assert.equal(clientScoreTranscript('Sophia runs.', 'sofia runs', { names: new Set(['sophia']) }).score_percent, 100);
+  assert.equal(clientScoreTranscript('Sophia runs.', 'sofia runs').score_percent, 75, 'no names: close = half credit');
+  assert.ok(fairSimilarity('sophia', 'sofia', new Set(['sophia'])) >= 0.75);
+});
+
+test('F4 short words: 3 letters one off = exact credit; 2 letters unchanged', () => {
+  assert.equal(clientScoreTranscript('The cat sat.', 'the cat set').score_percent, 100);
+  assert.equal(clientScoreTranscript('Go up.', 'go op').score_percent < 100, true);
+  assert.equal(clientScoreTranscript('cat', 'dog').score_percent, 0);
+});
+
+test('F5 still strict', () => {
+  for (const heard of ['I like pizza', '', 'the the the']) assert.ok(clientScoreTranscript('The dog ran to the park.', heard).score_percent < PASS_PERCENT, heard);
 });

@@ -38,7 +38,7 @@ export function createLighter(win) {
         return;
       }
 
-      const session = { recognizer: null, manuallyStopped: false, autoRestarted: false, finished: false, onEnd };
+      const session = { recognizer: null, manuallyStopped: false, autoRestarted: false, finished: false, onEnd, kept: '', current: '' };
       active = session;
 
       function attempt() {
@@ -58,11 +58,11 @@ export function createLighter(win) {
 
           recognizer.onresult = (event) => {
             try {
-              let interim = '';
-              for (let i = event.resultIndex || 0; i < event.results.length; i += 1) {
-                interim += event.results[i]?.[0]?.transcript || '';
-              }
-              onInterim?.(interim);
+              // The WHOLE take so far: the text of earlier sessions of this take, then ALL results (0..n) of this session.
+              const parts = [];
+              for (let i = 0; i < event.results.length; i += 1) parts.push(event.results[i]?.[0]?.transcript || '');
+              session.current = parts.join(' ').replace(/\s+/g, ' ').trim();
+              onInterim?.(`${session.kept} ${session.current}`.trim());
             } catch {
               // A bug in the page's onInterim callback (or a malformed
               // event) must never throw back into the recognizer / SR
@@ -81,6 +81,8 @@ export function createLighter(win) {
             if (session.finished) return;
             if (!session.manuallyStopped && !session.autoRestarted) {
               session.autoRestarted = true;
+              session.kept = `${session.kept} ${session.current}`.trim();
+              session.current = '';
               attempt();
               return;
             }

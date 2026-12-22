@@ -48,7 +48,7 @@ test('AC8 station 4 with the precondition DENIED: the skip button exists, is not
 
 test('station 4 uses createLighter and scoreTranscript UNCHANGED, uploads nothing, caps the tries', () => {
   assert.match(say, /import \{ createLighter, speechSupport \} from '\.\.\/lib\/shadowing-speech\.mjs'/);
-  assert.match(say, /import \{ scoreTranscript, lightWords, tokenize \} from '\.\.\/lib\/shadowing-score\.mjs'/);
+  assert.match(say, /import \{ scoreTranscript, lightShownWords, properWordsOf, tokenize \} from '\.\.\/lib\/shadowing-score\.mjs'/);
   assert.doesNotMatch(say, /fetch\(|FormData|MediaRecorder|getUserMedia|XMLHttpRequest|sendBeacon/);
   assert.match(say, /S\.SAY_TRIES/); assert.match(say, /S\.sayStars\(R\.scores\)/); assert.match(say, /tap: R\.tap/);
   for (const f of ['src/lib/shadowing-speech.mjs', 'src/lib/shadowing-score.mjs']) assert.doesNotMatch(read(f), /osad|homework/i, f + ' stays untouched');
