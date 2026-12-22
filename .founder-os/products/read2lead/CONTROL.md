@@ -24,8 +24,17 @@
 
 ## Current task
 
-- Task ID: R2L-SPEAK-FAIR (fair speaking scores: pause bug, numbers, contractions, hyphens, names, short words, names hint for the server listener; then Wake the Story switched on for every class. Part 1 of the 2026-12-22 plan)
+- Task: R2L-LIVE-MIX — a different live lesson every time: 5 new rounds (Xếp tranh, Đấu quái vật, Từ bóng ma, Giọng ngộ nghĩnh, Ai nói dối?), a new line-up every lesson, Listen first + speaking last. Spec `_ops/specs/SPEC_R2L_LIVE_MIX.md`; pictures `_ops/outbox/osad-live-mix/shots/`.
+- Phương's OK: 2026-12-22 — plan approved (Part 3); then "the approved 5", "every lesson", "Listen first, speaking last"; on the pictures: "ok, keep Vietnamese names, go ahead and build".
+- Files: spec §5 — Steve, lane `steve-livemix` (osad-live.ts, src/scripts/live-games/*, live-mix.mjs, engine.mjs additions, osad-live.css, live.astro, tests/osad-live-mix.test.mjs, scripts/osad/live-e2e.mjs).
+- Done when: M1–M7 (spec §6), then Buffet review, then a release on Phương's "deploy to production" (Pages + Worker; live screen only, no data change).
+- Token budget: Steve ~300k, Buffet ~80k (Max plan, not metered; no runtime cost).
 - Status: active
+
+## Previous task — R2L-SPEAK-FAIR (released 2026-12-22; his phone re-try still open)
+
+- Task ID: R2L-SPEAK-FAIR (fair speaking scores: pause bug, numbers, contractions, hyphens, names, short words, names hint for the server listener; then Wake the Story switched on for every class. Part 1 of the 2026-12-22 plan)
+- Status: released 2026-12-22 (his phone re-try open; wake_tries look ~2026-12-30)
 - Status notes:
   - 2026-12-22 RELEASED on Phương's "deploy to production": Pages main 5d021e8e (code 30e3ccf0, SPK-HW code rides along) → Worker da890029 @100% (candidate ~/work/r2l-candidates/speak-fair-rc1 = NEW BASE) → R2 osad/config/wake.json = {"classes":"all", 180 stories}. Live probes: /api/speaking/state fake token 401, new homework scripts 200. Logged-in live check not done (no test-child link on file): his phone check covers it. Rollback: Worker 563626c3, Pages 14a865b1, old wake.json in RELEASE.md.
   - 2026-12-22: Phương: "kids still cannot retell the story", "the grading for the Listen and repeat … not really accurate" (he tried it: "it got low scores when I said it right"), "Live lesson: too boring, same games every day". Plan approved (3 parts) `~/.claude/plans/memoized-doodling-cake-of-03f8aef0-aea9-41bd-9596-0783b0a28c54.md`. Then he chose "switch Wake the Story on for all" and "pause the link, start Mark now" (SPK-HW moved to Paused below; its session agreed).
