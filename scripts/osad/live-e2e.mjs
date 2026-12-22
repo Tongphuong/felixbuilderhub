@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applySurprise, buildUnits, shuffleSeeded, mixSeed, answerOrder, tileBoard } from '../../src/lib/osad-games/engine.mjs';
+import { battleOptions, middleDiff, isLegal, ROUND_INFO } from '../../src/lib/osad-games/live-mix.mjs';
 
 // Also: --dist <dir> (serve another build, e.g. the base build, for the old-vs-new HTML comparison),
 //       --dump <dir> (play the same fixed team journeys and save the HTML of every screen, seed and clock fixed),
@@ -24,6 +25,7 @@ const DIST = argv('--dist') ? path.resolve(argv('--dist')) : path.join(ROOT, 'di
 const shotsDir = argv('--shots');
 const dumpDir = argv('--dump');
 const soloShotsDir = argv('--solo-shots');
+const mixShotsDir = argv('--mix-shots'); // R2L-LIVE-MIX: the pictures of the setup and the 5 new rounds
 const onlySolo = argv('--only') === 'solo';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'osad-e2e-'));
 
@@ -134,9 +136,12 @@ async function stubApi(context, assets, { holdAssets = null, approveReply = null
 const launch = () => chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--no-sandbox'] });
 const st = page => page.evaluate(() => window.__state());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function newPage(browser, assets, base, { size = { width: 1280, height: 720 }, init = null, stub = {} } = {}) {
+// The old fixed order. The setup screen picks a random line-up; the tests pin this one through the window.__lineup hook (or pass their own).
+const OLD_ORDER = ['listen', 'pic', 'tiles', 'fix', 'echo', 'retell'];
+async function newPage(browser, assets, base, { size = { width: 1280, height: 720 }, init = null, stub = {}, lineup = OLD_ORDER } = {}) {
   const context = await browser.newContext({ viewport: size });
   await context.addInitScript(() => { window.MUTE = true; });
+  if (lineup) await context.addInitScript(l => { window.__lineup = l; }, lineup);
   if (init) await context.addInitScript(init);
   await stubApi(context, assets, stub);
   const page = await context.newPage();
@@ -169,7 +174,7 @@ async function ac6(browser, assets, base) {
   release();
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
   assert.equal((await st(page)).ready, true);
-  assert.match(await page.locator('#ready').innerText(), /Sounds and pictures loaded/);
+  assert.match(await page.locator('#ready').innerText(), /Đã tải xong tiếng và tranh/);
   ok('Start is enabled after all 3 assets loaded and decoded');
   assert.ok(await page.locator('.story.sel').count(), 'this-week story selected from the class homework');
   await click(page, 'start');
@@ -635,7 +640,7 @@ async function soloMain(browser, assets, base, ok) {
 
   // ---- round 6
   await page.waitForFunction(() => window.__state().round === 6);
-  assert.match(await page.locator('.round b').innerText(), /Round 6 · Retell$/);
+  assert.match(await page.locator('.round b').innerText(), /Vòng 6 · Kể tiếp sức$/);
   assert.match(await page.locator('.turn-say').innerText(), /Minh, your turn!/);
   assert.equal((await st(page)).turn, 0);
   await click(page, 'r6-award', '[data-p="10"]'); sc = [75, 35]; await expectScores(page, sc, 'retell +10');
@@ -857,15 +862,15 @@ async function soloSetup(browser, assets, base, ok) {
   await page.goto(base + '/admin/live');
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
   assert.deepEqual(await page.locator('.count .n').allInnerTexts(), ['1', '2', '3', '4']);
-  assert.match(await page.locator('.panel >> nth=1').innerText(), /2 · Teams/);
+  assert.match(await page.locator('.panel >> nth=0').innerText(), /2 · Chia đội/);
   await click(page, 'teams-n', '[data-n="3"]');
   await page.locator('input[data-team="0"]').fill('Alpha'); await page.locator('input[data-team="2"]').fill('Gamma');
   await click(page, 'teams-n', '[data-n="1"]');
-  const t = await page.locator('.panel >> nth=1').innerText();
-  assert.match(t, /2 · Players\s*· Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Monster/);
+  const t = await page.locator('.panel >> nth=0').innerText();
+  assert.match(t, /2 · Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Quái vật/);
   assert.equal(await page.locator('input[data-kid]').getAttribute('maxlength'), '12');
   assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Player');
-  assert.equal(await page.locator('.rounds span').last().innerText(), '✓ 6 Retell');
+  assert.match(await page.locator('#lineup .r').last().innerText(), /^6\s+\S+\s+Kể tiếp sức/, 'the line-up shows 6 rounds, the last one the pinned Kể tiếp sức');
   assert.deepEqual((await st(page)).teams, ['Player']);
   await page.locator('input[data-kid]').fill('Minh');
   await click(page, 'teams-n', '[data-n="3"]');
@@ -1122,6 +1127,320 @@ async function dumpJourney(browser, assets, base, dir, name, n, { surprises, tim
   return k;
 }
 
+
+// ---------- R2L-LIVE-MIX: the line-up, the setup, and the 5 new rounds (teams of 4 and one kid) ----------
+const NEW_LINEUP = ['listen', 'order', 'battle', 'ghost', 'lie', 'voices']; // legal: every new round in one lesson
+const cleanText = async (page, sel) => (await page.locator(sel).innerText()).replace(/\s+/g, ' ').trim();
+async function mixSetup(browser, assets, base, ok, dir) {
+  // no pin: the real random line-up
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null });
+  await page.goto(base + '/admin/live');
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  const lu = async () => (await st(page)).lineup;
+  const rows = async () => page.locator('#lineup .r').count();
+  assert.equal(await rows(), 6, 'six cards');
+  let l0 = await lu();
+  assert.ok(isLegal(l0), 'the first line-up is legal: ' + l0);
+  assert.equal(await page.locator('#lineup .r').first().locator('button').count(), 0, 'slot 1 has no swap button');
+  assert.match(await page.locator('#lineup .r').first().innerText(), /🔒 Luôn mở đầu/);
+  assert.match(await page.locator('#lineup .r').last().innerText(), /🎤 Nói to/);
+  assert.equal(await page.locator('#lineup .r button.swap').count(), 5, 'slots 2-6 have a swap button');
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /3 · Hôm nay chơi\s*· Mỗi buổi một kiểu chơi mới/);
+  assert.equal(await page.locator('.rounds').count(), 0, 'the old 6-name chips are gone');
+  assert.match(await page.locator('#start').innerText(), /Bắt đầu ▶/);
+  assert.ok(!/Chỉ hiện truyện thầy/.test(await page.locator('#app').innerText()));
+  // Đổi swaps exactly one slot and keeps the line-up legal
+  for (let slot = 2; slot <= 6; slot++) {
+    const before = await lu();
+    await page.locator(`#lineup button.swap[data-slot="${slot}"]`).click();
+    const after = await lu();
+    assert.ok(isLegal(after), `legal after swap ${slot}: ${after}`);
+    after.forEach((id, i) => { if (i !== slot - 1) assert.equal(id, before[i], 'only the swapped slot changes'); });
+    assert.notEqual(after[slot - 1], before[slot - 1], `slot ${slot} changed`);
+    assert.equal((await page.locator('#lineup .r').nth(slot - 1).locator('b').innerText()).replace(/\s*🎤.*/, '').trim(), ROUND_INFO[after[slot - 1]].name, 'the card shows the new round name');
+  }
+  // Xếp lại gives another legal line-up
+  const seen = new Set();
+  for (let i = 0; i < 6; i++) { await click(page, 'reroll'); const l = await lu(); assert.ok(isLegal(l)); seen.add(l.join()); }
+  assert.ok(seen.size > 1, 'reshuffle changes the line-up');
+  // the line-up is saved per class at Start, and the next lesson is different
+  const chosen = await lu();
+  if (dir) { for (const [w, h] of [[1280, 720], [1366, 768], [1024, 768], [820, 1180], [390, 844]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); await page.screenshot({ path: path.join(dir, `L0-setup-${w}x${h}.png`) }); } await page.setViewportSize({ width: 1280, height: 720 }); }
+  await page.setViewportSize({ width: 1366, height: 768 }); await sleep(120); await layoutCheck(page, 'setup 1366x768');
+  await page.setViewportSize({ width: 1280, height: 720 }); await sleep(120); await layoutCheck(page, 'setup 1280x720');
+  await click(page, 'start');
+  await page.waitForFunction(() => window.__state().round === 1);
+  assert.deepEqual((await st(page)).lineup, chosen, 'the game plays the line-up that was shown');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('osad-live-last')));
+  assert.deepEqual(saved.c1, chosen, 'saved per class (c1) at Start');
+  assert.equal(await page.locator('.round b').innerText(), `Vòng 1 · Nghe truyện`);
+  await click(page, 'next-round');
+  assert.equal(await page.locator('.round b').innerText(), `Vòng 2 · ${ROUND_INFO[chosen[1]].name}`, 'the header follows the line-up');
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  const next = await lu();
+  assert.ok(isLegal(next)); assert.notDeepEqual(next, chosen, 'the next lesson is not the same line-up');
+  assert.ok(middleDiff(next, chosen) >= 2, 'and at least 2 middle rounds differ from the last lesson');
+  assert.deepEqual(errors, [], 'no page errors on the setup');
+  ok('Setup: 6 cards (🔒 first, 🎤 last), Đổi swaps one slot and stays legal, Xếp lại reshuffles, saved per class at Start, next lesson differs by 2+ rounds, 1280x720 and 1366x768 laid out');
+  await context.close();
+
+  // storage blocked: the setup and Start still work (nothing remembered)
+  const b = await newPage(browser, assets, base, { lineup: null, init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); } });
+  await b.page.goto(base + '/admin/live');
+  await b.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  await click(b.page, 'start');
+  await b.page.waitForFunction(() => window.__state().round === 1);
+  assert.deepEqual(b.errors, [], 'no errors with localStorage throwing');
+  ok('With localStorage throwing the line-up still works (nothing is remembered)');
+  await b.context.close();
+
+  // an old saved game (no line-up) resumes in today's fixed order
+  const o = await newPage(browser, assets, base);
+  await startedPage(o.page, base);
+  await click(o.page, 'next-round'); await click(o.page, 'next-round');
+  await o.page.evaluate(() => { const g = JSON.parse(sessionStorage.getItem('osad-live-v1')); delete g.lineup; sessionStorage.setItem('osad-live-v1', JSON.stringify(g)); });
+  await o.page.reload();
+  await o.page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+  await click(o.page, 'resume');
+  await o.page.waitForSelector('.board');
+  const so = await st(o.page);
+  assert.deepEqual(so.lineup, ['listen', 'pic', 'tiles', 'fix', 'echo', 'retell']); assert.equal(so.round, 3);
+  assert.equal(await o.page.locator('.round b').innerText(), 'Vòng 3 · Ô bí ẩn');
+  assert.deepEqual(o.errors, []);
+  ok('M4: an old saved game (no line-up) resumes in today\'s fixed order');
+  await o.context.close();
+}
+
+// Is this option text one of the pack's real sentences, or the real sentence of this turn with the word swapped?
+const realSentence = txt => sentences.some(s => s.text === txt);
+const tap = async (page, sel) => { await page.locator(sel).first().click(); await sleep(40); };
+
+async function mixTeams(browser, assets, base, ok, dir) {
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: NEW_LINEUP, init: fixNow });
+  await startedPage(page, base);
+  await context.setOffline(true); // nothing is fetched after Start
+  const shot = async name => { await layoutCheck(page, 'teams ' + name); if (dir) { await sleep(120); await page.screenshot({ path: path.join(dir, name + '.png') }); } };
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'order');
+
+  // ---- Xếp tranh
+  let s = await st(page);
+  assert.equal(s.sub.shown.length, nPanels()); assert.equal(await page.locator('.pc .lt').count(), nPanels());
+  assert.equal(await page.locator('.round b').innerText(), 'Vòng 2 · Xếp tranh');
+  await shot('L1-order-start');
+  await click(page, 'ord-team', '[data-t="0"]');
+  s = await st(page); assert.deepEqual(s.scores, [10, 0, 0, 0]); assert.equal(s.sub.k, 1); assert.equal(s.sub.nums[0], 1);
+  await page.keyboard.press('w'); // wrong: the next team (Sky, then Leaf) may try
+  s = await st(page); assert.deepEqual(s.sub.tried, [1]); assert.equal(s.sub.turn, 2); assert.deepEqual(s.scores, [10, 0, 0, 0], 'a wrong try gives no points');
+  assert.equal(await page.locator('[data-act="ord-team"][data-t="1"]').isDisabled(), true, 'a team that tried cannot be paid for this picture');
+  await click(page, 'ord-team', '[data-t="2"]');
+  s = await st(page); assert.deepEqual(s.scores, [10, 0, 5, 0], 'the next team that is right gets +5'); assert.equal(s.sub.k, 2);
+  await page.keyboard.press('4'); s = await st(page); assert.deepEqual(s.scores, [10, 0, 5, 10]); assert.equal(s.sub.k, 3);
+  assert.ok((await page.locator('.pc.right').count()) === 3, 'three pictures have their number');
+  await shot('L1-order-mid');
+  await click(page, 'ord-reveal');
+  assert.equal(await page.locator('.pc .nm').count(), nPanels(), 'Hiện số shows every number');
+  assert.equal(await page.locator('[data-act="ord-team"]').first().isDisabled(), true);
+  assert.match(await cleanText(page, '.ordline'), /Thứ tự đúng/);
+  await shot('L1-order-end');
+  ok('Xếp tranh (4 teams): +10, wrong then next team +5, tried team blocked, key 4, Hiện số, Thứ tự đúng');
+  const afterOrder = (await st(page)).scores;
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'battle');
+
+  // ---- Đấu quái vật
+  s = await st(page);
+  const seed = (await gameNow(page)).seed, quiz = pack.extra.quiz;
+  const opts = () => st(page).then(x => { const qi = x.sub.queue[x.sub.k]; return battleOptions(quiz[qi].a, seed, qi); });
+  const sel = async kind => { const o = await opts(); return o.findIndex(a => (kind === 'right') === a.correct); };
+  assert.equal(s.sub.hp, 7); assert.equal(s.sub.hearts, 5); assert.equal(await page.locator('.a').count(), 3, '3 options');
+  assert.match(await page.locator('.hearts').innerText(), /❤️❤️❤️❤️❤️/);
+  assert.ok(await page.locator('.den svg.mon').count(), 'the real Monster is drawn'); assert.ok((await page.locator('.den svg.mon path').count()) >= 3, 'monsterSvg paths');
+  await tap(page, `.a[data-i="${await sel('wrong')}"]`);
+  s = await st(page); assert.equal(s.sub.hearts, 4); assert.equal(s.sub.hp, 7);
+  let txt = await cleanText(page, '#app');
+  assert.match(txt, /Gần rồi!/); assert.match(txt, /Không sao! Đáp án là “/); assert.doesNotMatch(txt, /Ouch|sai rồi|thua|fail|Ngu/i, 'no harsh line');
+  await shot('L2-battle-wrong');
+  await click(page, 'bat-next');
+  await tap(page, `.a[data-i="${await sel('right')}"]`);
+  s = await st(page); assert.equal(s.sub.hp, 6);
+  txt = await cleanText(page, '#app'); assert.match(txt, /Ui da!/); assert.doesNotMatch(txt, /Ouch/); assert.match(txt, /Cả lớp giỏi quá, quái vật còn 6 máu/);
+  await shot('L2-battle-right');
+  assert.equal(await page.locator('.a').first().isDisabled(), true, 'one answer per question');
+  for (let i = 0; i < 6; i++) { await click(page, 'bat-next'); await page.keyboard.press(String((await sel('right')) + 1)); } // keys 1-3 choose
+  s = await st(page); assert.equal(s.sub.over, 'win'); assert.equal(s.sub.hp, 0);
+  assert.deepEqual(s.scores, afterOrder.map(x => x + 10), 'a win pays every team +10');
+  assert.match(await cleanText(page, '.q'), /Quái vật gục rồi! Cả lớp giỏi quá!/);
+  await shot('L2-battle-win');
+  assert.equal(await page.locator('[data-act="next-round"]').count(), 1);
+  ok('Đấu quái vật (4 teams): 7 health / 5 hearts / 3 options, "Gần rồi!" + gentle answer, "Ui da!", keys 1-3, win pays every team +10');
+  const afterBattle = (await st(page)).scores;
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'ghost');
+
+  // ---- Từ bóng ma
+  await page.waitForFunction(() => window.__state().sub.phase === 'wait', null, { timeout: 15000 });
+  s = await st(page);
+  assert.ok(s.sub.plan.length >= 4 && s.sub.plan.length <= 6);
+  const it = s.sub.plan[0], sen = sentences[it.si];
+  assert.ok(it.stop > sen.s && it.stop < sen.words[it.wi][1], 'the book stops before the last content word starts');
+  assert.match(await cleanText(page, '.heard'), /👻 \?\?\?\?\?/);
+  assert.ok(!(await cleanText(page, '.heard')).includes(it.word.replace(/[^A-Za-z']/g, '')), 'the word is not on screen yet');
+  await shot('L3-ghost-wait');
+  await page.keyboard.press('2');
+  s = await st(page); assert.deepEqual(s.scores, afterBattle.map((x, i) => x + (i === 1 ? 10 : 0))); assert.equal(s.sub.phase, 'shown');
+  assert.equal(await cleanText(page, '.gword'), it.word.replace(/[^A-Za-z']/g, ''));
+  await shot('L3-ghost-shown');
+  await click(page, 'gh-next');
+  await page.waitForFunction(() => window.__state().sub.phase === 'wait', null, { timeout: 15000 });
+  const before = (await st(page)).scores;
+  await click(page, 'gh-show'); assert.deepEqual((await st(page)).scores, before, '"Hiện từ" gives no points');
+  assert.equal(await page.locator('[data-act="gh-team"]').first().isDisabled(), true);
+  for (let i = s.sub.k + 2; i < s.sub.plan.length; i++) await click(page, 'gh-next');
+  await click(page, 'gh-again'); // replay is always allowed
+  assert.equal(await page.locator('[data-act="gh-next"]').count(), 0, 'the last word shows the round button');
+  ok('Từ bóng ma (4 teams): stops before the last content word, word hidden then shown, +10 to the team, Hiện từ = no points, Nghe lại');
+  const afterGhost = (await st(page)).scores;
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'lie');
+
+  // ---- Ai nói dối?
+  s = await st(page);
+  assert.ok(s.sub.plan.length >= 3, 'at least 3 turns'); assert.equal(s.sub.plan.length, 4, '4 teams: 4 turns');
+  const lieOpts = async () => (await page.locator('.lie span[lang]').allInnerTexts()).map(t => t.replace(/\n.*/s, '').trim());
+  let li = s.sub.plan[0];
+  let texts = await lieOpts(); assert.equal(texts.length, 3);
+  texts.forEach((t, i) => { if (li.win[i] === li.s) return; assert.ok(realSentence(t), 'a neighbour is a real sentence: ' + t); });
+  assert.ok(li.win.includes(li.s) && li.win.every(i => sentences[i]), 'the window is made of real sentences');
+  assert.ok(!(await page.locator('.lie .fake').count()), 'the fake word is not red before it is found');
+  assert.notEqual(texts[li.win.indexOf(li.s)], sentences[li.s].text, 'the shown sentence has the swapped word');
+  await shot('L5-lie-step1');
+  const wrongI = li.win.findIndex(i => i !== li.s);
+  await tap(page, `.lie[data-i="${wrongI}"]`);
+  s = await st(page); assert.equal(s.turn, 1, 'a wrong pick lets the next team try'); assert.deepEqual(s.scores, afterGhost, 'no points for a wrong pick');
+  await tap(page, `.lie[data-i="${li.win.indexOf(li.s)}"]`);
+  assert.equal(await page.locator('.lie .fake').count(), 1, 'the fake word turns red'); assert.equal(await page.locator('.lie .fake').innerText(), (sentences[li.s].text.match(new RegExp(li.word, 'i'))[0][0] === li.word[0].toUpperCase() ? li.fake[0].toUpperCase() + li.fake.slice(1) : li.fake));
+  assert.match(await cleanText(page, '.box'), /Bước 2: nói lại câu đúng/);
+  await shot('L5-lie-step2');
+  await click(page, 'li-help'); // helped: +5 instead of +10
+  await click(page, 'li-say');
+  s = await st(page); assert.deepEqual(s.scores, afterGhost.map((x, i) => x + (i === 1 ? 5 : 0)), 'after hearing the book, Nói đúng gives +5');
+  assert.match(await cleanText(page, '.say2'), new RegExp(li.word));
+  await shot('L5-lie-done');
+  for (let t = 1; t < 4; t++) { await click(page, 'li-next'); li = (await st(page)).sub.plan[t]; await tap(page, `.lie[data-i="${li.win.indexOf(li.s)}"]`); await click(page, 'li-say'); }
+  s = await st(page); assert.deepEqual(s.scores, afterGhost.map((x, i) => x + (i === 1 ? 5 : 0) + (i === 1 ? 0 : 0) + (i === 2 || i === 3 || i === 0 ? 10 : 0)).map((x, i) => x), 'every team had a turn; +10 each when said without help');
+  ok('Ai nói dối? (4 teams): 3 real sentences, fake word red when found, wrong pick passes the turn, +10 / +5 after hearing the book, one turn per team');
+  const afterLie = (await st(page)).scores;
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'voices');
+
+  // ---- Giọng ngộ nghĩnh
+  s = await st(page);
+  assert.equal(s.sub.plan.length, 8, '2 sentences per team');
+  assert.equal(await page.locator('.round .tag, #app .tag').count(), 0);
+  const v0 = s.sub.voice; await click(page, 'vo-spin'); s = await st(page); assert.notEqual(s.sub.voice, v0, 'a respin gives another voice');
+  assert.match(await cleanText(page, '.vcard'), /Giọng hôm nay/); assert.equal(await page.locator('.vchips span').count(), 5);
+  await shot('L4-voices');
+  await click(page, 'vo-listen');
+  assert.match(await cleanText(page, '[data-act="vo-team"]'), /\+5/, 'after the book helped it is +5');
+  await click(page, 'vo-team');
+  s = await st(page); assert.deepEqual(s.scores, afterLie.map((x, i) => x + (i === 0 ? 5 : 0)));
+  await click(page, 'vo-team'); assert.deepEqual((await st(page)).scores, s.scores, 'paid once per turn');
+  await click(page, 'vo-next');
+  await page.keyboard.press('2'); s = await st(page); assert.equal(s.scores[1], afterLie[1] + 10, 'team 2 key pays the team whose turn it is');
+  await page.keyboard.press('1'); assert.equal((await st(page)).scores[0], afterLie[0] + 5, 'another team\'s key pays nothing');
+  for (let i = 0; i < 6; i++) await click(page, 'vo-next');
+  assert.equal(await page.locator('[data-act="vo-next"]').count(), 0); assert.match(await page.locator('[data-act="next-round"]').innerText(), /Kết thúc ▶/);
+  ok('Giọng ngộ nghĩnh (4 teams): 8 turns, voice spin, Nghe sách then +5, +10 by key, the last slot says Kết thúc');
+  await click(page, 'next-round');
+  await page.waitForSelector('.stage.end');
+  assert.deepEqual(errors, [], 'no page errors in the 4-team journey');
+  await context.close();
+}
+
+async function mixSolo(browser, assets, base, ok, dir) {
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: NEW_LINEUP, init: fixNow });
+  await startSolo(page, base, { name: 'Minh' });
+  await context.setOffline(true);
+  const shot = async name => { await layoutCheck(page, 'solo ' + name); await noTeamWords(page, name); if (dir) { await sleep(120); await page.screenshot({ path: path.join(dir, name + '.png') }); } };
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'order');
+  // order
+  await click(page, 'ord-team', '[data-t="0"]'); let s = await st(page); assert.deepEqual(s.scores, [10, 0]);
+  await page.keyboard.press('w'); s = await st(page); assert.deepEqual(s.scores, [10, 5], 'a wrong naming gives the Monster +5');
+  await click(page, 'ord-team', '[data-t="0"]'); s = await st(page); assert.deepEqual(s.scores, [15, 5], 'a second try that is right gives +5');
+  await shot('L1-order-solo');
+  await click(page, 'ord-reveal');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'battle');
+  // battle: lose with 3 hearts (warm, no points)
+  const seed = (await gameNow(page)).seed, quiz = pack.extra.quiz;
+  const pickKind = async kind => { const x = await st(page); const qi = x.sub.queue[x.sub.k], o = battleOptions(quiz[qi].a, seed, qi); return o.findIndex(a => (kind === 'right') === a.correct); };
+  assert.equal((await st(page)).sub.hearts, 3);
+  assert.match(await page.locator('.hearts').innerText(), /❤️❤️❤️/);
+  const sc = (await st(page)).scores;
+  await tap(page, `.a[data-i="${await pickKind('wrong')}"]`);
+  assert.match(await cleanText(page, '.msgline'), /Không sao con! Đáp án là “/);
+  await shot('L2-battle-solo');
+  await click(page, 'bat-next'); await tap(page, `.a[data-i="${await pickKind('wrong')}"]`); await click(page, 'bat-next'); await tap(page, `.a[data-i="${await pickKind('wrong')}"]`);
+  s = await st(page); assert.equal(s.sub.over, 'lose'); assert.deepEqual(s.scores, sc, 'losing gives no points and takes none');
+  const lt = await cleanText(page, '#app'); assert.match(lt, /Quái vật thắng lần này, lần sau mình thắng nhé!/); assert.doesNotMatch(lt, /Minh.*thua|you lost|failed/i);
+  await shot('L2-battle-lose');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'ghost');
+  // ghost: shout then "Hiện từ" gives the Monster the word
+  await page.waitForFunction(() => window.__state().sub.phase === 'wait', null, { timeout: 15000 });
+  await page.keyboard.press('1'); s = await st(page); assert.deepEqual(s.scores, [sc[0] + 10, sc[1]]);
+  await click(page, 'gh-next');
+  await page.waitForFunction(() => window.__state().sub.phase === 'wait', null, { timeout: 15000 });
+  await click(page, 'gh-show'); s = await st(page); assert.deepEqual(s.scores, [sc[0] + 10, sc[1] + 5], 'the Monster gets the word nobody shouted');
+  await shot('L3-ghost-solo');
+  await click(page, 'next-round'); // leave through the quiet button is not needed: the next-round button exists on the last word only
+  await page.waitForFunction(() => window.__state().rid === 'lie', null, { timeout: 3000 }).catch(async () => { for (let i = 0; i < 6; i++) { if (await page.locator('[data-act="gh-next"]').count()) await click(page, 'gh-next'); } await click(page, 'next-round'); await page.waitForFunction(() => window.__state().rid === 'lie'); });
+  // lie
+  s = await st(page); assert.equal(s.sub.plan.length, 4, 'solo: 4 turns');
+  const li = s.sub.plan[0], wrongI = li.win.findIndex(i => i !== li.s), b0 = s.scores;
+  await tap(page, `.lie[data-i="${wrongI}"]`); s = await st(page); assert.deepEqual(s.scores, [b0[0], b0[1] + 5], 'a wrong pick: the Monster +5');
+  await tap(page, `.lie[data-i="${li.win.indexOf(li.s)}"]`); await shot('L5-lie-solo');
+  await click(page, 'li-say'); s = await st(page); assert.deepEqual(s.scores, [b0[0] + 10, b0[1] + 5]);
+  for (let t = 1; t < 4; t++) await click(page, 'li-next');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'voices');
+  s = await st(page); assert.equal(s.sub.plan.length, 6, 'solo: 6 turns');
+  await shot('L4-voices-solo');
+  await click(page, 'vo-team'); assert.equal((await st(page)).scores[0], s.scores[0] + 10);
+  for (let i = 0; i < 5; i++) await click(page, 'vo-next');
+  await click(page, 'next-round');
+  await page.waitForSelector('.stage.end.soloend');
+  assert.deepEqual(errors, [], 'no page errors in the 1-kid journey');
+  ok('1 kid: Xếp tranh, Đấu quái vật (3 hearts, warm loss), Từ bóng ma, Ai nói dối? (4 turns), Giọng ngộ nghĩnh (6 turns) all play to the end screen');
+  await context.close();
+}
+
+async function mixTargets(browser, assets, base, ok) {
+  // every button on every new round is at least 52 px (the layoutCheck inside the journeys) and no round has a dead end with the mic / network gone
+  const { context, page } = await newPage(browser, assets, base, { lineup: NEW_LINEUP, size: { width: 1024, height: 768 } });
+  await startedPage(page, base);
+  for (const id of ['order', 'battle', 'ghost', 'lie', 'voices']) {
+    await click(page, 'next-round');
+    await page.waitForFunction(i => window.__state().rid === i, id);
+    await sleep(400);
+    await layoutCheck(page, id + ' 1024x768');
+    assert.ok(await page.locator('[data-act="next-round"]').count(), id + ': the way forward is always on screen');
+  }
+  ok('Every new round at 1024x768: nothing cut or outside the picture, targets >= 52 px, the way on is always visible');
+  await context.close();
+}
+async function mix(browser, assets, base, ok, dir = null) {
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+  await mixSetup(browser, assets, base, ok, dir);
+  await mixTeams(browser, assets, base, ok, dir);
+  await mixSolo(browser, assets, base, ok, dir);
+  await mixTargets(browser, assets, base, ok);
+}
+
 // ---------- main ----------
 if (!fs.existsSync(path.join(DIST, 'admin/live/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const assets = makeAssets();
@@ -1132,7 +1451,10 @@ try {
     let total = 0;
     for (const [name, n, o] of [['t2', 2, { surprises: true, timer: false }], ['t3', 3, { surprises: false, timer: true }], ['t4', 4, { surprises: true, timer: true }]]) { total += await dumpJourney(browser, assets, base, dumpDir, name, n, o); console.log(`dumped ${name}`); }
     console.log(`Dumped ${total} screens into ${dumpDir}`);
-  } else if (soloShotsDir) {
+  } else if (mixShotsDir) {
+    await mix(browser, assets, base, m => console.log('PASS ' + m), mixShotsDir);
+  } else if (argv('--only') === 'mix') { await mix(browser, assets, base, m => console.log('PASS ' + m)); }
+  else if (soloShotsDir) {
     fs.mkdirSync(soloShotsDir, { recursive: true });
     await soloSurprises(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
     await soloWide(browser, assets, base, m => console.log('PASS ' + m), soloShotsDir);
@@ -1144,6 +1466,7 @@ try {
   else {
     const r = await ac6(browser, assets, base); await variants(browser, assets, base);
     await teamPress(browser, assets, base, m => { r.push(m); console.log('PASS ' + m); });
+    await mix(browser, assets, base, m => { r.push(m); console.log('PASS ' + m); });
     const s = await solo(browser, assets, base);
     for (const size of [[1280, 720], [1920, 1080], [1024, 768]]) { await soloTour(browser, assets, base, null, size); console.log(`PASS solo layout ${size.join('x')}: nothing cut or outside the picture, targets >= 52 px`); }
     console.log(`\nLive e2e: ${r.length + 2} team checks + ${s.length + 3} solo checks passed`);

@@ -10,7 +10,7 @@ import {
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
 import {
-  ROUND_INFO, MIDDLE, SPEAK, LEGACY_LINEUP, LEGACY_NO, roundText, isLegal, chooseLineup, swapSlot, readLast, writeLast, LAST_KEY, liveSoloAward,
+  ROUND_INFO, LEGACY_LINEUP, LEGACY_NO, roundText, isLegal, isPlayable, chooseLineup, swapSlot, readLast, writeLast, LAST_KEY, liveSoloAward,
 } from '../lib/osad-games/live-mix.mjs';
 import { createOrder } from './live-games/order';
 import { createBattle } from './live-games/battle';
@@ -171,7 +171,7 @@ function weekKeys(): string[] {
 const classKey = () => SU.classId || 'default';
 const lastRaw = (): string | null => { try { return window.localStorage.getItem(LAST_KEY); } catch (e) { return null; } };
 const newSeed = () => ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) % 900000 + 1;
-function pinned(): string[] | null { const p = win.__lineup; return Array.isArray(p) && isLegal(p) ? [...p] : null; }
+function pinned(): string[] | null { const p = win.__lineup; return isPlayable(p) ? [...p] : null; }
 // A fresh line-up when the class changes (it must differ from THAT class's last one). The teacher's own swaps stay while the class stays.
 function ensureLineup() {
   const key = classKey();
@@ -216,7 +216,7 @@ function renderSetup() {
   else if (L.state === 'error') ready = `<span class="ready err" role="alert">${esc(SU.error || MSG_LOAD)}</span><button class="btn" data-act="retry-load">Thử lại</button>`;
   const solo = SU.teamsN === 1;
   const teamRows = solo
-    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Tên con" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
+    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Player" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
     : `<div class="teams2x">${Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name"><input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('')}</div>`;
   app.innerHTML = `<div class="tv">
     <div class="bar"><h1>Lớp học trực tiếp</h1><span class="tip" style="margin-left:6px">Mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Quay lại</a>${cls}</div>
@@ -1061,7 +1061,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ' && G && G.stage === 
   try { const raw = storeGet(); saved = raw ? JSON.parse(raw) : null; } catch (e) { saved = null; }
   if (saved && saved.v === 1 && (saved.stage === 'game' || saved.stage === 'end') && saved.key && Array.isArray(saved.scores)) {
     G = saved; T.resume = true;
-    if (!isLegal(G.lineup)) G.lineup = [...LEGACY_LINEUP]; // an old saved game (no line-up) goes on in today's fixed order
+    if (!isPlayable(G.lineup)) G.lineup = [...LEGACY_LINEUP]; // an old saved game (no line-up) goes on in today's fixed order
     loadStory(G.key);
     loadList().catch(() => {});
   } else loadList();

@@ -46,6 +46,10 @@ export function isLegal(lineup) {
   return !EXCLUDE.some(([x, y]) => lineup.includes(x) && lineup.includes(y));
 }
 
+// Six known round ids, none twice. The old fixed order (LEGACY_LINEUP) is playable but NOT legal (Echo sits in slot 5): it is only for
+// an old saved game, and for the e2e test hook that pins today's order.
+export const isPlayable = l => Array.isArray(l) && l.length === 6 && new Set(l).size === 6 && l.every(id => Object.prototype.hasOwnProperty.call(ROUND_INFO, id));
+
 // How many of the 4 middle slots hold a different round than in `last`.
 export const middleDiff = (a, b) => (Array.isArray(a) && Array.isArray(b) ? [1, 2, 3, 4].filter(i => a[i] !== b[i]).length : 4);
 
