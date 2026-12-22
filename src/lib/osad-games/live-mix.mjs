@@ -6,10 +6,10 @@ import { rngFrom, mixSeed, shuffleSeeded, applyAward, nextTurn } from './engine.
 // `help` = the one line on the setup card; `head` / `headSolo` = the line under "Vòng N · name" at the top of the round.
 export const ROUND_INFO = {
   listen: { icon: '👂', name: 'Nghe truyện', help: 'Nghe cả truyện, nhìn tranh', head: 'Nghe cả truyện, nhìn tranh' },
-  pic: { icon: '🖼️', name: 'Chọn tranh', help: 'Nghe câu, chỉ đúng bức tranh', head: 'Nghe câu, chỉ đúng bức tranh', headSolo: 'Nghe câu, chỉ đúng tranh' },
-  tiles: { icon: '❓', name: 'Ô bí ẩn', help: 'Mỗi đội chọn 1 ô, thảo luận rồi trả lời', head: 'Mỗi đội chọn 1 ô, thảo luận rồi trả lời', headSolo: 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội' },
+  pic: { icon: '🖼️', name: 'Chọn tranh', help: 'Nghe câu, chỉ đúng bức tranh', head: 'Nghe câu, chỉ đúng bức tranh' },
+  tiles: { icon: '❓', name: 'Ô bí ẩn', help: 'Mỗi đội chọn 1 ô, thảo luận rồi trả lời', head: 'Mỗi đội chọn 1 ô, thảo luận rồi trả lời' },
   fix: { icon: '🛑', name: 'Dừng lại! Sửa câu', help: 'Nghe kỹ: thấy chữ sai thì hô “Stop!”', head: 'Nghe kỹ: thấy chữ sai thì hô “Stop!”' },
-  echo: { icon: '🗣️', name: 'Nhắc lại', help: 'Nghe xong, cả lớp nhắc lại thật to', head: 'Nghe xong, cả lớp nhắc lại thật to', headSolo: 'Nghe xong, con nhắc lại thật to' },
+  echo: { icon: '🗣️', name: 'Nhắc lại', help: 'Nghe xong, cả lớp nhắc lại thật to', head: 'Nghe xong, cả lớp nhắc lại thật to' },
   retell: { icon: '📖', name: 'Kể tiếp sức', help: 'Nhìn tranh, kể lại bằng lời của con', head: 'Nhìn tranh, kể lại bằng lời của con' },
   order: { icon: '🧩', name: 'Xếp tranh', help: 'Xếp {np} bức tranh theo đúng thứ tự', head: 'Cả lớp gọi thứ tự đúng của {np} bức tranh', headSolo: 'Con gọi thứ tự đúng của {np} bức tranh' },
   battle: { icon: '⚔️', name: 'Đấu quái vật', help: 'Cả lớp cùng đấu với quái vật', head: 'Cả lớp cùng đấu một quái vật: đúng thì quái vật mất máu', headSolo: 'Con đấu với quái vật: trả lời đúng để quái vật mất máu' },

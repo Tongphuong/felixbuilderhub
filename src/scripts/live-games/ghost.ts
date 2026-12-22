@@ -43,7 +43,7 @@ export function createGhost(c: any) {
         <div class="stage two"><div class="card gtxt"><div class="label">${label}</div><div class="heard" lang="en">${text}</div><div class="sndbar">${bar}</div></div>
         <div class="side"><div class="sidepic" style="--np:${c.T.np}"><div class="pc" style="--p:${s.si}">${c.crop()}</div></div></div></div>
         <div class="ctl"><button class="btn" data-act="gh-again">🔊 Nghe lại</button><button class="btn" data-act="gh-show"${shown ? ' disabled' : ''}>👁 Hiện từ</button>${btns}
-        <span class="tip">Câu ${R.k + 1}/${R.plan.length}</span><span class="grow"></span>${last ? c.nextBtn() : '<button class="btn sun" data-act="gh-next">Câu tiếp ▶</button>'}</div>`;
+        <span class="tip ink">Câu ${R.k + 1}/${R.plan.length}</span><span class="grow"></span>${last ? c.nextBtn() : '<button class="btn sun" data-act="gh-next">Câu tiếp ▶</button>'}</div>`;
     },
     team(t: number) {
       const G = c.G(), R = S();

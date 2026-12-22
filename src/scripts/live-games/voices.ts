@@ -25,7 +25,7 @@ export function createVoices(c: any) {
         <div class="vgrid" style="grid-template-columns:1fr 24rem"><div class="card vsent"><div class="label">${who}</div><div lang="en">${c.esc(u.text)}</div><small>Đọc to, rõ, đúng giọng nhé!</small></div>
         <div class="vcard"><span class="label">Giọng hôm nay</span><span class="big">${v.icon}</span><b>${v.name}</b><span>${v.hint}</span><div class="vchips">${chips}</div></div></div>
         <div class="ctl"><button class="btn" data-act="vo-spin">🎰 Quay giọng khác</button><button class="btn" data-act="vo-listen">🔊 Nghe sách <span class="vi">(giúp thì +5)</span></button>
-        <span class="tip">Lượt ${R.k + 1}/${R.plan.length}</span><span class="grow"></span>${btn}${last ? c.nextBtn() : '<button class="btn sun" data-act="vo-next">Câu tiếp ▶</button>'}</div>`;
+        <span class="tip ink">Lượt ${R.k + 1}/${R.plan.length}</span><span class="grow"></span>${btn}${last ? c.nextBtn() : '<button class="btn sun" data-act="vo-next">Câu tiếp ▶</button>'}</div>`;
     },
     spin() { const G = c.G(), R = S(); if (!R.plan.length) return; R.spin++; R.voice = spinVoice(G.seed, R.spin, R.voice); c.audio.ding(2); c.render(); },
     listen() { const R = S(); if (!R.plan.length) return; const u = unit(); R.helped = true; c.audio.playSeg(u.s, u.e, c.G().fast, null, null); c.render(); },

@@ -14,16 +14,15 @@ export function createOrder(c: any) {
         return `<div class="pc${placed ? ' right' : ''}${R.revealAll && !placed ? ' faded' : ''}" style="--p:${p}">${c.crop()}<span class="lt">${ORDER_LETTERS[i]}</span>${num ? `<span class="nm">${num}</span>` : ''}</div>`;
       }).join('');
       const seq = orderSequence(R.shown);
-      const line = seq.map((l: string, p: number) => `<i${p < R.k || R.revealAll ? '' : ' class="q"'}>${p < R.k || R.revealAll ? l : '?'}</i>`).join('→');
+      const line = seq.map((l: string, p: number) => `<i${p < R.k || R.revealAll ? '' : ' class="ph"'}>${p < R.k || R.revealAll ? l : '?'}</i>`).join('→');
       const pts = R.tried.length ? 5 : 10;
       const btns = solo
         ? `<button class="btn tm t1" data-act="ord-team" data-t="0"${fin ? ' disabled' : ''}><i>☀</i>${c.esc(G.names[0])} +${pts}</button>`
         : G.names.map((_: string, i: number) => c.teamBtn(i, 'ord-team', { label: `+${pts}`, disabled: fin || R.tried.includes(i), chosen: !fin && R.turn === i })).join('');
-      const tip = fin ? 'Xong rồi! Xếp tranh giỏi quá 🎉' : `Gọi bức tranh số ${R.k + 1} của truyện`;
       return `${c.hdr(c.chips(solo ? -1 : (fin ? -1 : R.turn)))}
         <div class="stage"><div class="pics po" style="--np:${np}">${tiles}</div><div class="ordline"><span>Thứ tự đúng</span>${line}</div></div>
         <div class="ctl"><button class="btn" data-act="ord-reveal"${R.revealAll ? ' disabled' : ''}>👁 Hiện số</button>${btns}
-        <button class="btn" data-act="ord-wrong"${fin ? ' disabled' : ''}>Chưa đúng <span class="key">W</span></button><span class="tip">${tip}</span><span class="grow"></span>${c.nextBtn()}</div>`;
+        <button class="btn" data-act="ord-wrong"${fin ? ' disabled' : ''}>Chưa đúng <span class="key">W</span></button><span class="grow"></span>${c.nextBtn()}</div>`;
     },
     // a team (t) named the next picture and was right
     team(t: number) {

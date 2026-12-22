@@ -219,7 +219,8 @@ test('Live script: every sessionStorage access is inside try/catch, every error 
   assert.match(s, /window\.__state|win\.__state/);
   for (const k of ["' '", "'ArrowLeft'", "'ArrowRight'", "'r'", "'w'"]) assert.ok(s.includes(k), `key ${k} handled`);
   assert.match(s, /pointerdown/);
-  assert.doesNotMatch(s, /localStorage/, 'nothing about a child is stored beyond this tab');
+  // R2L-LIVE-MIX: the ONLY thing kept beyond this tab is the class's last line-up (round ids, osad-live-last); nothing about any child.
+  assert.doesNotMatch(s.replace(/window\.localStorage\.(get|set)Item\(LAST_KEY[^)]*\)/g, ''), /localStorage/, 'nothing about a child is stored beyond this tab');
   assert.doesNotMatch(s, /diamond|\/reward|method: 'POST'/i, 'Live mode pays no gems and writes nothing to the server');
 });
 
@@ -271,7 +272,7 @@ test('solo: every Vietnamese and English line of the spec is on the screen, spel
     'Sai rồi, quái vật được điểm', 'Hết giờ, quái vật được điểm', 'Bỏ qua, quái vật được điểm', 'Sai 2 lần, quái vật được điểm',
     'Nghe câu, chỉ đúng tranh', 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội', 'Nghe xong, con nhắc lại thật to',
     'Còn một cơ hội! +5', 'Skip · Bỏ qua', 'Next sentence ▶', 'Back to the tiles ▶', '🔊 Play again', '🔊 Play the sentence',
-    'Còn ${p.n} chữ sai chưa bắt được', 'Bắt hết chữ sai rồi!', 'Yum! +', 'Ouch!', 'Tên của con', 'Con sai thì quái vật được điểm', '2 · Players', 'Người chơi',
+    'Còn ${p.n} chữ sai chưa bắt được', 'Bắt hết chữ sai rồi!', 'Yum! +', 'Ouch!', 'Tên của con', 'Con sai thì quái vật được điểm', '2 · Người chơi',
     'Đến lượt con!', '${kid}, your turn!', '${kid} kể rất hay · Great retelling!', '⚔ Rematch · Đấu lại', 'Giảng lại',
   ]) assert.ok(s.includes(line), `missing: ${line}`);
   const e = src('src/lib/osad-games/engine.mjs');
@@ -294,7 +295,7 @@ test('solo: the rules that must not pay twice are taken from the engine, not cop
   assert.match(s, /soloAnswer2\(before, R\.res, res\)/, 'round 2: one answer per sentence');
   assert.match(s, /soloCloseSet\(G\.scores, R\.paid, R\.set, m, R\.readDone\[R\.set\]\)/, 'round 4: once per set');
   assert.match(s, /R\.paid = c\.paid/, 'and the lock is kept in the saved game');
-  assert.match(s, /if \(G\.solo && G\.round === 4\) r4Close\(\)/, 'leaving round 4 pays the open set');
+  assert.match(s, /if \(G\.solo && RN\(\) === 4\) r4Close\(\)/, 'leaving round 4 pays the open set');
   assert.match(s, /r4SetSwitch[\s\S]{0,80}r4Close\(\)/, 'switching sets pays the set being left');
   assert.match(s, /function r3Pick[\s\S]*?R\.phase !== 'ask'\) return/, 'round 3: nothing after the tile is decided');
   assert.match(s, /function r3Right\(\) \{\s*const R = G\.r3;\s*if \(!R\.open \|\| G\.solo\) return;/, 'the team buttons pay nothing in solo');

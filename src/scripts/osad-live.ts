@@ -67,6 +67,12 @@ function roundSub() {
 }
 // ---------- the line-up: which round is in which slot (G.lineup, 6 round ids) ----------
 const rid = (): string => G.lineup[G.round - 1];
+// The line under the round name that changes when ONE kid plays an old round (the other rounds' lines are in live-mix.mjs).
+const SOLO_ROUND: Record<number, { vi?: string }> = {
+  2: { vi: 'Nghe câu, chỉ đúng tranh' },
+  3: { vi: 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội' },
+  5: { vi: 'Nghe xong, con nhắc lại thật to' },
+};
 const RN = (): number => (LEGACY_NO as any)[rid()] || 0; // the old round number (1-6) while an old round is open, else 0
 function foundNow() {
   const m = G && G.r4 && G.r4.models && G.r4.models[G.r4.set];
@@ -78,7 +84,7 @@ const teamChip = (i: number, extra = '') => `<span class="team t${i + 1}${extra}
 // The round's name box ("Vòng N · name" + its Vietnamese help line) and what sits at the right of the top bar.
 function roundBox() {
   const id = rid(), d = (ROUND_INFO as any)[id];
-  return `<div class="round"><span class="no">${d.icon}</span><div><b>Vòng ${G.round} · ${d.name}</b><small>${roundText(id, 'head', { solo: !!G.solo, np: T.np })}</small></div></div>`;
+  return `<div class="round"><span class="no">${d.icon}</span><div><b>Vòng ${G.round} · ${d.name}</b><small>${(G.solo && (SOLO_ROUND[RN()] || {}).vi) || roundText(id, 'head', { solo: !!G.solo, np: T.np })}</small></div></div>`;
 }
 const hdr = (right: string) => `<div class="bar">${roundBox()}<span class="grow"></span>${right}</div>`;
 // The score chips. `turn` = the team whose turn it is (-1 = nobody).

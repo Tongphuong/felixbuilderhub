@@ -21,7 +21,7 @@ export function createLie(c: any) {
   return {
     enter() {
       const G = c.G(), turns = lieTurns(G.solo ? 1 : G.n, !!G.solo);
-      G.li = { plan: liePlan(sents(), c.T.pack.extra.fix, turns, G.seed), k: 0, step: 1, wrong: [], tried: [], base: G.turn, helped: false, paid: false, note: '', pen: false };
+      G.li = { plan: liePlan(sents(), c.T.pack.extra.fix, turns, G.seed), k: 0, step: 1, wrong: [], tried: [], helped: false, paid: false, note: '', pen: false };
       c.render();
     },
     html() {
@@ -48,7 +48,7 @@ export function createLie(c: any) {
         <div class="stage two" style="grid-template-columns:1fr 24rem"><div class="lies">${rows}</div>
         <div class="side"><div class="card box"><div class="step2"><i class="${s1 ? 'd' : ''}">${s1 ? '✓' : '1'}</i>${s1 ? 'Bước 1: tìm câu sai' : '<b>Bước 1: tìm câu sai</b>'}</div><div class="step2"><i class="${R.step === 3 ? 'd' : ''}">${R.step === 3 ? '✓' : '2'}</i>${s1 && R.step < 3 ? '<b>Bước 2: nói lại câu đúng</b>' : 'Bước 2: nói lại câu đúng'}</div>${say}</div>
         <div class="sidepic" style="min-height:9rem;--np:${c.T.np}"><div class="pc" style="--p:${sents()[it.s].si}">${c.crop()}</div></div>${actions}</div></div>
-        <div class="ctl"><span class="tip" style="color:var(--ink);text-shadow:none">Chưa đúng cũng không sao: nghe sách rồi thử lại.</span><span class="grow"></span>${next}</div>`;
+        <div class="ctl"><span class="tip ink">Chưa đúng cũng không sao: nghe sách rồi thử lại.</span><span class="grow"></span>${next}</div>`;
     },
     pick(i: number) {
       const G = c.G(), R = S();
@@ -76,8 +76,8 @@ export function createLie(c: any) {
       const G = c.G(), R = S();
       if (R.k + 1 >= R.plan.length) return;
       c.stopAll();
-      if (!G.solo) G.turn = (R.base + 1) % G.n;
-      Object.assign(R, { k: R.k + 1, step: 1, wrong: [], tried: [], base: G.turn, helped: false, note: '', pen: false });
+      if (!G.solo) G.turn = (G.turn + 1) % G.n; // the turn goes on from the team that played this sentence
+      Object.assign(R, { k: R.k + 1, step: 1, wrong: [], tried: [], helped: false, note: '', pen: false });
       c.render();
     },
     act(name: string, el: HTMLElement) {

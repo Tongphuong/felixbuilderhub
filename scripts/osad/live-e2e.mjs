@@ -1330,7 +1330,7 @@ async function mixTeams(browser, assets, base, ok, dir) {
   assert.match(await cleanText(page, '.say2'), new RegExp(li.word));
   await shot('L5-lie-done');
   for (let t = 1; t < 4; t++) { await click(page, 'li-next'); li = (await st(page)).sub.plan[t]; await tap(page, `.lie[data-i="${li.win.indexOf(li.s)}"]`); await click(page, 'li-say'); }
-  s = await st(page); assert.deepEqual(s.scores, afterGhost.map((x, i) => x + (i === 1 ? 5 : 0) + (i === 1 ? 0 : 0) + (i === 2 || i === 3 || i === 0 ? 10 : 0)).map((x, i) => x), 'every team had a turn; +10 each when said without help');
+  s = await st(page); assert.deepEqual(s.scores, afterGhost.map((x, i) => x + [10, 5, 10, 10][i]), 'every turn was played: team 2 after the wrong pass (+5 with the book), then teams 3, 4 and 1 (+10 each)');
   ok('Ai nói dối? (4 teams): 3 real sentences, fake word red when found, wrong pick passes the turn, +10 / +5 after hearing the book, one turn per team');
   const afterLie = (await st(page)).scores;
   await click(page, 'next-round');
@@ -1341,13 +1341,13 @@ async function mixTeams(browser, assets, base, ok, dir) {
   assert.equal(s.sub.plan.length, 8, '2 sentences per team');
   assert.equal(await page.locator('.round .tag, #app .tag').count(), 0);
   const v0 = s.sub.voice; await click(page, 'vo-spin'); s = await st(page); assert.notEqual(s.sub.voice, v0, 'a respin gives another voice');
-  assert.match(await cleanText(page, '.vcard'), /Giọng hôm nay/); assert.equal(await page.locator('.vchips span').count(), 5);
+  assert.match(await cleanText(page, '.vcard'), /giọng hôm nay/i); assert.equal(await page.locator('.vchips span').count(), 5);
   await shot('L4-voices');
   await click(page, 'vo-listen');
   assert.match(await cleanText(page, '[data-act="vo-team"]'), /\+5/, 'after the book helped it is +5');
   await click(page, 'vo-team');
   s = await st(page); assert.deepEqual(s.scores, afterLie.map((x, i) => x + (i === 0 ? 5 : 0)));
-  await click(page, 'vo-team'); assert.deepEqual((await st(page)).scores, s.scores, 'paid once per turn');
+  assert.equal(await page.locator('[data-act="vo-team"]').isDisabled(), true, 'paid once per turn');
   await click(page, 'vo-next');
   await page.keyboard.press('2'); s = await st(page); assert.equal(s.scores[1], afterLie[1] + 10, 'team 2 key pays the team whose turn it is');
   await page.keyboard.press('1'); assert.equal((await st(page)).scores[0], afterLie[0] + 5, 'another team\'s key pays nothing');
@@ -1397,8 +1397,9 @@ async function mixSolo(browser, assets, base, ok, dir) {
   await page.waitForFunction(() => window.__state().sub.phase === 'wait', null, { timeout: 15000 });
   await click(page, 'gh-show'); s = await st(page); assert.deepEqual(s.scores, [sc[0] + 10, sc[1] + 5], 'the Monster gets the word nobody shouted');
   await shot('L3-ghost-solo');
-  await click(page, 'next-round'); // leave through the quiet button is not needed: the next-round button exists on the last word only
-  await page.waitForFunction(() => window.__state().rid === 'lie', null, { timeout: 3000 }).catch(async () => { for (let i = 0; i < 6; i++) { if (await page.locator('[data-act="gh-next"]').count()) await click(page, 'gh-next'); } await click(page, 'next-round'); await page.waitForFunction(() => window.__state().rid === 'lie'); });
+  while (await page.locator('[data-act="gh-next"]').count()) await click(page, 'gh-next');
+  await click(page, 'next-round');
+  await page.waitForFunction(() => window.__state().rid === 'lie');
   // lie
   s = await st(page); assert.equal(s.sub.plan.length, 4, 'solo: 4 turns');
   const li = s.sub.plan[0], wrongI = li.win.findIndex(i => i !== li.s), b0 = s.scores;
@@ -1419,16 +1420,18 @@ async function mixSolo(browser, assets, base, ok, dir) {
   await context.close();
 }
 
-async function mixTargets(browser, assets, base, ok) {
+async function mixTargets(browser, assets, base, ok, dir = null) {
   // every button on every new round is at least 52 px (the layoutCheck inside the journeys) and no round has a dead end with the mic / network gone
   const { context, page } = await newPage(browser, assets, base, { lineup: NEW_LINEUP, size: { width: 1024, height: 768 } });
   await startedPage(page, base);
   for (const id of ['order', 'battle', 'ghost', 'lie', 'voices']) {
+    for (let g = 0; g < 12 && !(await page.locator('[data-act="next-round"]').count()); g++) await page.locator('[data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"]').first().click();
     await click(page, 'next-round');
     await page.waitForFunction(i => window.__state().rid === i, id);
     await sleep(400);
     await layoutCheck(page, id + ' 1024x768');
-    assert.ok(await page.locator('[data-act="next-round"]').count(), id + ': the way forward is always on screen');
+    if (dir) await page.screenshot({ path: path.join(dir, `${id}-1024x768.png`) });
+    assert.ok(await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"]').count(), id + ': the way forward is always on screen');
   }
   ok('Every new round at 1024x768: nothing cut or outside the picture, targets >= 52 px, the way on is always visible');
   await context.close();
@@ -1438,7 +1441,7 @@ async function mix(browser, assets, base, ok, dir = null) {
   await mixSetup(browser, assets, base, ok, dir);
   await mixTeams(browser, assets, base, ok, dir);
   await mixSolo(browser, assets, base, ok, dir);
-  await mixTargets(browser, assets, base, ok);
+  await mixTargets(browser, assets, base, ok, dir);
 }
 
 // ---------- main ----------

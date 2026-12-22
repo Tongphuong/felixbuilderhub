@@ -41,7 +41,7 @@ export function createBattle(c: any) {
         else if (R.res === 'wrong') say = `<div class="say up" role="status">Gần rồi!<small>Thử câu khác nhé</small></div>`;
       }
       const foot = R.over ? `<span class="grow"></span>${c.nextBtn()}`
-        : `<span class="tip" style="color:var(--ink);text-shadow:none">Chạm đáp án ${who} chọn</span><span class="grow"></span>${R.res ? '<button class="btn sun" data-act="bat-next">Câu tiếp ▶</button>' : c.nextBtn(true)}`;
+        : `<span class="tip ink">Chạm đáp án ${who} chọn</span><span class="grow"></span>${R.res ? '<button class="btn sun" data-act="bat-next">Câu tiếp ▶</button>' : c.nextBtn(true)}`;
       return `${this.bar()}<div class="stage solo2"><div class="main">${card}</div>
         <div class="den"><div class="hp"><div class="l"><b>Máu quái vật</b><span>${R.hp}/${BATTLE_HP}</span></div><div class="seg">${seg}</div></div>${say}${c.monster(mood, 'mon ' + mood)}</div></div>
         <div class="ctl">${foot}</div>`;
