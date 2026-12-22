@@ -6,7 +6,7 @@ export function createOrder(c: any) {
   const S = () => c.G().ord;
   const done = () => S().k >= S().np || S().revealAll;
   // taps closer than 0.35 s are one tap (a held key or a double tap must not pay every remaining picture)
-  const quick = () => { const now = performance.now(); if (now - (c.T.ordAt || 0) < 350) return true; c.T.ordAt = now; return false; };
+  const quick = () => { const now = performance.now(); if (c.T.ordAt !== undefined && now - c.T.ordAt < 350) return true; c.T.ordAt = now; return false; };
   return {
     enter() { const G = c.G(); G.ord = orderInit(c.T.np, G.seed, G.solo ? 2 : G.n); c.render(); },
     html() {
