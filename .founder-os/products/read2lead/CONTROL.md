@@ -25,11 +25,11 @@
 ## Current task
 
 - Task: R2L-RETELL-LADDER — help on the film screen (station 5) so kids can retell: per picture 2–3 key words + a "First… / Then… / In the end…" starter while filming, and a "🔊 Nghe mẫu" example retell (one easy sentence per picture, written by Elon by hand, computer voice) before filming. Part 2 of the 2026-12-22 plan (Wake for every class already done in R2L-SPEAK-FAIR).
-- Phương's OK: 2026-12-22 — plan approved (Part 2: pictures first; key words visible while filming; computer voice for the example); "OK it works go ahead" after the live-mix release.
-- Files: step 1 drawings only — `_ops/outbox/osad-retell/` (Steve, no product code). Build files listed after he approves the drawings.
-- Done when: step 1 = drawings sent and approved by Phương; then spec, build, Buffet review, release on his "deploy to production".
-- Token budget: Steve drawings ~120k (Max plan, not metered); example retells: Elon by hand, no AI cost.
-- Status: drawings in progress
+- Phương's OK: 2026-12-22 — plan approved (Part 2: pictures first; key words visible while filming; computer voice for the example); "OK it works go ahead" after the live-mix release; on drawings R1–R6: "ok, go ahead and build".
+- Files: spec `_ops/specs/SPEC_R2L_RETELL_LADDER.md` §4 (Mark, lane `mark-retell`: src/lib/osad-games/retell.mjs, functions/lib/read2lead/osad-games.mjs GAME_ASSETS, scripts/osad/prep-retell.mjs, tests/osad-retell.test.mjs) then §5 (Steve, lane `steve-retell` after M merges: read2lead-homework.ts, osad-homework-wake.ts if needed, osad-wake.css, UI tests, homework-e2e.mjs).
+- Done when: D1–D6 (spec §6): tests, drawings matched at 390/360, no-retell = today, e2e film path, Buffet approves each lane, release on his "deploy to production".
+- Token budget: Mark ~150k, Steve ~250k, Buffet ~120k (Max plan, not metered). Runtime: one-time voice ~USD 1.5 for 180 stories (Workers AI Aura-2), made at release with his deploy word.
+- Status: active (lane M building; drawings approved 2026-12-22)
 
 ## Previous task — R2L-LIVE-MIX (released 2026-12-22; Phương: "OK it works go ahead")
 
