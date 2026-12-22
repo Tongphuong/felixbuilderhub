@@ -24,16 +24,25 @@
 
 ## Current task
 
+- Task: R2L-RETELL-LADDER — help on the film screen (station 5) so kids can retell: per picture 2–3 key words + a "First… / Then… / In the end…" starter while filming, and a "🔊 Nghe mẫu" example retell (one easy sentence per picture, written by Elon by hand, computer voice) before filming. Part 2 of the 2026-12-22 plan (Wake for every class already done in R2L-SPEAK-FAIR).
+- Phương's OK: 2026-12-22 — plan approved (Part 2: pictures first; key words visible while filming; computer voice for the example); "OK it works go ahead" after the live-mix release.
+- Files: step 1 drawings only — `_ops/outbox/osad-retell/` (Steve, no product code). Build files listed after he approves the drawings.
+- Done when: step 1 = drawings sent and approved by Phương; then spec, build, Buffet review, release on his "deploy to production".
+- Token budget: Steve drawings ~120k (Max plan, not metered); example retells: Elon by hand, no AI cost.
+- Status: drawings in progress
+
+## Previous task — R2L-LIVE-MIX (released 2026-12-22; Phương: "OK it works go ahead")
+
 - Task: R2L-LIVE-MIX — a different live lesson every time: 5 new rounds (Xếp tranh, Đấu quái vật, Từ bóng ma, Giọng ngộ nghĩnh, Ai nói dối?), a new line-up every lesson, Listen first + speaking last. Spec `_ops/specs/SPEC_R2L_LIVE_MIX.md`; pictures `_ops/outbox/osad-live-mix/shots/`.
 - Phương's OK: 2026-12-22 — plan approved (Part 3); then "the approved 5", "every lesson", "Listen first, speaking last"; on the pictures: "ok, keep Vietnamese names, go ahead and build".
 - Files: spec §5 — Steve, lane `steve-livemix` (osad-live.ts, src/scripts/live-games/*, live-mix.mjs, engine.mjs additions, osad-live.css, live.astro, tests/osad-live-mix.test.mjs, scripts/osad/live-e2e.mjs).
 - Done when: M1–M7 (spec §6), then Buffet review, then a release on Phương's "deploy to production" (Pages + Worker; live screen only, no data change).
 - Token budget: Steve ~300k, Buffet ~80k (Max plan, not metered; no runtime cost).
-- Status: released 2026-12-22 (open: one real class; he says if it still feels the same)
+- Status: released 2026-12-22 — Phương 2026-12-22: "OK it works go ahead" (asked about his class check)
 - Status notes:
   - 2026-12-22 RELEASED on Phương's "deploy to production": Pages main 4925622f (code dd885372) → Worker 87d1eff3-c8e6-48e9-b177-6354f1f32d96 @100% (candidate ~/work/r2l-candidates/live-mix-rc1 = NEW BASE). Probes: new live script served 200 with the new round names; /admin/live 401 unauth; /api/speaking/state fake 401. Rollback: Worker da890029-cc5f-4945-a5b3-f93948d639f9 + Pages main 5d021e8e.
 
-## Previous task — R2L-SPEAK-FAIR (released 2026-12-22; his phone re-try still open)
+## Previous task — R2L-SPEAK-FAIR (released 2026-12-22; Phương 2026-12-22 after his phone re-try: "OK it works go ahead"; wake_tries look ~2026-12-30 still open)
 
 - Task ID: R2L-SPEAK-FAIR (fair speaking scores: pause bug, numbers, contractions, hyphens, names, short words, names hint for the server listener; then Wake the Story switched on for every class. Part 1 of the 2026-12-22 plan)
 - Status: released 2026-12-22 (his phone re-try open; wake_tries look ~2026-12-30)
