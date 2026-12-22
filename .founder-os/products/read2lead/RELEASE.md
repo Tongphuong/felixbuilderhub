@@ -1,6 +1,14 @@
 # Release — Read2Lead
 
-## Current release — R2L-SPEAK-FAIR (2026-12-22)
+## Current release — R2L-LIVE-MIX (2026-12-22)
+
+- Task: R2L-LIVE-MIX
+- Buffet approved: dd885372 — round 2 (ledger tip-dd885372…), full suite 4991 / 4987 pass / 0 fail / 4 skipped; targeted 159/159
+- Phương said deploy: 2026-12-22, "deploy to production"
+- Rollback: Worker read2lead-story-private-preview back to da890029-cc5f-4945-a5b3-f93948d639f9 (`npx wrangler@4.129.0 versions deploy da890029-cc5f-4945-a5b3-f93948d639f9@100% --config ~/work/r2l-candidates/speak-fair-rc1/wrangler.release.json -y`); Pages back to the deployment of main 5d021e8e in the Cloudflare dashboard. No data or config change.
+- Candidate: ~/work/r2l-candidates/live-mix-rc1 (code dd885372; base speak-fair-rc1; only the live screen's css/js assets change, sourceChanged []). Rehearsal PASS (outbound 0). live-e2e 25 team + 20 solo PASS.
+
+## Previous release — R2L-SPEAK-FAIR (2026-12-22)
 
 - Task: R2L-SPEAK-FAIR
 - Buffet approved: 30e3ccf0 — round 2 report /tmp/claude-1000/s/344891575763/scratchpad/buffet-fair-r2.md (ledger tip-30e3ccf0cb3f…), full suite 4976 / 4972 pass / 0 fail / 4 skipped
