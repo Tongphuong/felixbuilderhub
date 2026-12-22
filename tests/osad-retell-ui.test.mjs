@@ -39,7 +39,12 @@ test('the voice never stalls and "Bắt đầu quay" stops it first', () => {
   assert.match(area, /window\.setTimeout\(end, 4000\)/);
   assert.match(area, /window\.setTimeout\(end, 25000\)/);
   assert.match(area, /rtAudio \|\| \(rtAudio = new Audio\(\)\)/);
-  assert.match(ts, /async function startRecording\(\) \{\s*retellStop\(\);/);
+  assert.match(ts, /async function startRecording\(\) \{\s*\/\/[^\n]*\n\s*retellStop\(\);/);
+  assert.match(ts, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.hidden\) retellIdle\(\); \}\);/);
+  assert.match(ts, /addEventListener\('pagehide', \(\) => \{ retellIdle\(\);/);
+  assert.match(ts, /function pick\(file: File \| undefined, statusId: string\) \{\s*retellIdle\(\);/);
+  assert.match(ts, /function toReview\([^)]*\) \{\s*retellIdle\(\);/);
+  assert.match(ts, /function show\(next: State\) \{\s*if \(next !== 'watch'\) retellIdle\(\);/);
   assert.match(area, /await rtSleep\(600\)/);
   assert.match(area, /rt\.mode = 'done'; filmIdx = 0/);
 });
