@@ -211,6 +211,22 @@ test('F4 short words: 3 letters one off = exact credit; 2 letters unchanged', ()
   assert.equal(clientScoreTranscript('cat', 'dog').score_percent, 0);
 });
 
+// Buffet follow-ups (R2L-SPEAK-FAIR)
+test('F4 3-letter rule needs the same first letter: set/sat yes, cut/cat yes, hat/cat no', () => {
+  assert.equal(fairSimilarity('sat', 'set') >= 0.75, true);
+  assert.equal(fairSimilarity('cat', 'cut') >= 0.75, true);
+  assert.equal(fairSimilarity('cat', 'hat') >= 0.75, false);
+  assert.equal(clientScoreTranscript('cat', 'hat').score_percent < 100, true);
+  assert.equal(clientScoreTranscript('cat', 'cut').score_percent, 100);
+});
+
+test('lightShownWords keeps one light per SHOWN token when hyphens, contractions and numbers come before later words', () => {
+  const shown = 'Don\'t — it\'s 25 ice-cream cones," said Mr. Tan.';
+  const lit = lightShownWords(shown, 'do not it is twenty five ice cream said mr tan');
+  assert.deepEqual(lit.map((w) => w.raw), ["Don't", '—', "it's", '25', 'ice-cream', 'cones,"', 'said', 'Mr.', 'Tan.']);
+  assert.deepEqual(lit.map((w) => w.status), ['exact', 'pending', 'exact', 'exact', 'exact', 'pending', 'exact', 'exact', 'exact']);
+});
+
 test('F5 still strict', () => {
   for (const heard of ['I like pizza', '', 'the the the']) assert.ok(clientScoreTranscript('The dog ran to the park.', heard).score_percent < PASS_PERCENT, heard);
 });

@@ -161,7 +161,8 @@ export function fairSimilarity(expectedNorm, spokenNorm, names = null) {
   const similarity = wordSimilarity(expectedNorm, spokenNorm);
   if (similarity >= SIMILARITY_THRESHOLD) return similarity;
   if (names && names.has(expectedNorm) && similarity >= CLOSE_THRESHOLD) return SIMILARITY_THRESHOLD;
-  if (expectedNorm.length === 3 && spokenNorm.length === 3 && levenshteinDistance(expectedNorm, spokenNorm) === 1) return SIMILARITY_THRESHOLD;
+  // Same first letter too: "set" for "sat" yes, "hat" for "cat" no (a rhyme is not the word).
+  if (expectedNorm.length === 3 && spokenNorm.length === 3 && expectedNorm[0] === spokenNorm[0] && levenshteinDistance(expectedNorm, spokenNorm) === 1) return SIMILARITY_THRESHOLD;
   return similarity;
 }
 
