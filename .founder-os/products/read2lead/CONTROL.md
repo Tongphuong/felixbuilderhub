@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/speak-fair-rc1** (2026-12-22 R2L-SPEAK-FAIR, code 30e3ccf0, live Worker da890029; before it: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/live-mix-rc1** (2026-12-22 R2L-LIVE-MIX, code dd885372, live Worker 87d1eff3; before it: ~/work/r2l-candidates/speak-fair-rc1, R2L-SPEAK-FAIR, code 30e3ccf0, Worker da890029; before that: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -29,7 +29,9 @@
 - Files: spec §5 — Steve, lane `steve-livemix` (osad-live.ts, src/scripts/live-games/*, live-mix.mjs, engine.mjs additions, osad-live.css, live.astro, tests/osad-live-mix.test.mjs, scripts/osad/live-e2e.mjs).
 - Done when: M1–M7 (spec §6), then Buffet review, then a release on Phương's "deploy to production" (Pages + Worker; live screen only, no data change).
 - Token budget: Steve ~300k, Buffet ~80k (Max plan, not metered; no runtime cost).
-- Status: active
+- Status: released 2026-12-22 (open: one real class; he says if it still feels the same)
+- Status notes:
+  - 2026-12-22 RELEASED on Phương's "deploy to production": Pages main 4925622f (code dd885372) → Worker 87d1eff3-c8e6-48e9-b177-6354f1f32d96 @100% (candidate ~/work/r2l-candidates/live-mix-rc1 = NEW BASE). Probes: new live script served 200 with the new round names; /admin/live 401 unauth; /api/speaking/state fake 401. Rollback: Worker da890029-cc5f-4945-a5b3-f93948d639f9 + Pages main 5d021e8e.
 
 ## Previous task — R2L-SPEAK-FAIR (released 2026-12-22; his phone re-try still open)
 
