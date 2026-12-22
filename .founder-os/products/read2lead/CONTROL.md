@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/self-path-rc2** (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/speak-fair-rc1** (2026-12-22 R2L-SPEAK-FAIR, code 30e3ccf0, live Worker da890029; before it: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -27,6 +27,7 @@
 - Task ID: R2L-SPEAK-FAIR (fair speaking scores: pause bug, numbers, contractions, hyphens, names, short words, names hint for the server listener; then Wake the Story switched on for every class. Part 1 of the 2026-12-22 plan)
 - Status: active
 - Status notes:
+  - 2026-12-22 RELEASED on Phương's "deploy to production": Pages main 5d021e8e (code 30e3ccf0, SPK-HW code rides along) → Worker da890029 @100% (candidate ~/work/r2l-candidates/speak-fair-rc1 = NEW BASE) → R2 osad/config/wake.json = {"classes":"all", 180 stories}. Live probes: /api/speaking/state fake token 401, new homework scripts 200. Logged-in live check not done (no test-child link on file): his phone check covers it. Rollback: Worker 563626c3, Pages 14a865b1, old wake.json in RELEASE.md.
   - 2026-12-22: Phương: "kids still cannot retell the story", "the grading for the Listen and repeat … not really accurate" (he tried it: "it got low scores when I said it right"), "Live lesson: too boring, same games every day". Plan approved (3 parts) `~/.claude/plans/memoized-doodling-cake-of-03f8aef0-aea9-41bd-9596-0783b0a28c54.md`. Then he chose "switch Wake the Story on for all" and "pause the link, start Mark now" (SPK-HW moved to Paused below; its session agreed).
 - Owner: Elon (spec, review, integration, release). Builder: Mark. Reviewer: Buffet (deep tier).
 - Source: `_ops/specs/SPEC_R2L_SPEAK_FAIR.md`.
