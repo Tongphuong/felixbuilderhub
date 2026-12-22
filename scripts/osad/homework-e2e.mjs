@@ -52,6 +52,22 @@ if (hasReal) {
 PACKS['T-FOX'] = { story_key: 'L1_Feb_04', title: 'Pip the Fox', pack: fox, assets: synth };
 const BIRDS = PACKS['T-BIRDS'] ? 'T-BIRDS' : 'T-FOX';   // the "first story" of the week
 const VIDEO = videoFile();
+// R2L-RETELL-LADDER: the example retell for the film screen (one line per picture, starters as in src/lib/osad-games/retell.mjs).
+const RT_NP = PACKS['T-BIRDS'] ? 5 : 4;
+const RT_LINES = (RT_NP === 5 ? [
+  ['First, Grandpa shows me birds in the garden.', ['Grandpa', 'birds']],
+  ['Then, a robin pulls a worm from the ground.', ['worm']],
+  ['After that, Grandpa gives the birds seeds and nuts.', ['seeds', 'nuts']],
+  ['Next, we laugh at the happy birds.', ['laugh']],
+  ['In the end, I wonder how birds chew their food.', ['chew', 'food']],
+] : [
+  ['First, Pip the fox finds a red ball.', ['fox', 'ball']],
+  ['Then, Pip runs to the river.', ['river']],
+  ['After that, Pip drops the ball in the water.', ['ball', 'water']],
+  ['In the end, a duck brings it back.', ['duck']],
+]).map(([say, keys]) => ({ say, keys }));
+const RT_JSON = { v: 1, key: 'L1_Test', lines: RT_LINES };
+const RT_CLIP = (() => { const f = path.join(tmp, 'rt.mp3'); ff('-f', 'lavfi', '-i', 'sine=frequency=520:duration=1', '-ac', '1', '-ar', '44100', '-b:a', '48k', f); return fs.readFileSync(f); })();
 const NSTORIES = PACKS['T-BIRDS'] ? 2 : 1;
 
 // ---------- a tiny model of the server (spec 4.2 / 4.5), only to make the stubbed screens move ----------
@@ -82,7 +98,7 @@ function storyView(sv, t) {
     video: t.video, done: passed + (t.video.status !== 'todo' ? 1 : 0),
   };
 }
-const withPack = (sv, t) => ({ ...storyView(sv, t), pack: { ready: t.ready, audio: t.audio } });
+const withPack = (sv, t) => ({ ...storyView(sv, t), pack: { ready: t.ready, audio: t.audio }, ...(sv.retell ? { wake: { enabled: true, np: RT_NP } } : {}) });
 const weekBody = (sv, pack) => {
   const cur = Object.values(sv.tasks).filter(t => !t.past), past = Object.values(sv.tasks).filter(t => t.past);
   const f = t => (pack ? withPack(sv, t) : storyView(sv, t));
@@ -138,6 +154,19 @@ async function stubApi(context, sv) {
     if (p === '/api/read2lead-homework-asset') {
       const t = sv.tasks[q.get('task')], name = q.get('name');
       if (!t || !PACKS[t.task_id]) return json(route, { ok: false, error: 'asset_not_found' }, 404);
+      if (name === 'retell.json') {
+        sv.assetHits = (sv.assetHits || []).concat(name);
+        const m = sv.retell && sv.retell.json;
+        if (!m || m === '404') return json(route, { ok: false, error: 'asset_not_found' }, 404);
+        if (m === 'bad') return route.fulfill({ status: 200, contentType: 'application/json', body: '{nope' });
+        if (m === 'wrong') return json(route, { ...RT_JSON, lines: RT_JSON.lines.slice(1) });
+        return json(route, RT_JSON);
+      }
+      if (/^r\d+\.mp3$/.test(name)) {
+        sv.assetHits = (sv.assetHits || []).concat(name);
+        if (sv.retell && (sv.retell.missing || []).includes(name)) return json(route, { ok: false, error: 'asset_not_found' }, 404);
+        return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: RT_CLIP });
+      }
       if (name === 'a100.mp3' && sv.holdA100) await sv.holdA100;
       if (name === 'a100.mp3' && sv.failAsset > 0) { sv.failAsset--; return json(route, { ok: false, error: 'boom' }, 500); }
       const k = PACKS[t.task_id].assets, body = name === 'a100.mp3' ? k.a100 : name === 'a85.mp3' ? k.a85 : k.pic;
@@ -592,16 +621,127 @@ async function xmasPath(browser, base, dir) {
   ok('Christmas look: the "Đường truyện" line and the note are light at 360, 390, 768 and 1280');
 }
 
+
+// ---------- R2L-RETELL-LADDER: the film screen helps (drawings R1-R6) ----------
+const launchCam = () => chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+async function filmPage(browser, base, retell, size = { width: 390, height: 844 }) {
+  const h = await newPage(browser, base, makeSv({ retell }), { size });
+  await h.page.goto(url(base, BIRDS, '&film=1'));
+  await h.page.waitForSelector('#hw-watch:not([hidden])', { timeout: 20000 });
+  await h.page.waitForSelector('#wk-film .wk-pn', { timeout: 20000 });
+  await sleep(400);
+  return h;
+}
+const rtMode = page => page.evaluate(() => document.getElementById('rt-host') ? document.getElementById('rt-host').dataset.mode : null);
+const rtWait = (page, mode, timeout = 30000) => poll(page, m => document.getElementById('rt-host') && document.getElementById('rt-host').dataset.mode === m, mode, timeout);
+async function filmRetell(browser, base, dir) {
+  const shot = async (h, name) => { if (dir) { fs.mkdirSync(dir, { recursive: true }); if (/^R[123]$/.test(name)) { await h.page.screenshot({ path: path.join(dir, name + '-page.png'), fullPage: true }); await h.page.locator('#hw-record').screenshot({ path: path.join(dir, name + '.png') }); } else await h.page.screenshot({ path: path.join(dir, name + '.png'), fullPage: true }); } };
+  const noScroll = async h => assert.ok(await h.page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), 'the page does not scroll');
+  const br = await launchCam();
+  try {
+  // 1. no retell.json (404, bad JSON, wrong count): the film screen is today's, nothing added, no audio asked
+  for (const json of ['404', 'bad', 'wrong']) {
+    const h = await filmPage(br, base, { json });
+    await sleep(500);
+    assert.equal(await h.page.locator('#rt-host').count(), 0, json + ': no helps');
+    assert.equal(await h.page.evaluate(() => document.getElementById('main').dataset.retell || ''), '', json + ': page not in retell mode');
+    assert.equal(await h.page.locator('.wk-pn .wk-ok').count(), RT_NP - 1, json + ': today\'s strip, ticks on every other picture');
+    assert.equal(await h.page.locator('.wk-pn').count(), RT_NP);
+    assert.ok(!(h.sv.assetHits || []).some(n => /^r\d+\.mp3$/.test(n)), json + ': no clips asked');
+    await h.page.click('#hw-rec'); await poll(h.page, () => document.getElementById('hw-rec').dataset.recording === 'true', null, 10000);
+    assert.equal(await h.page.locator('#rt-help').count(), 0, json + ': no chips while filming');
+    assert.equal(await h.page.locator('#wk-next').isVisible(), true, json + ': Tranh tiếp as today');
+    await h.page.click('#hw-rec'); await h.context.close();
+  }
+  ok('film screen: no retell.json (404 / bad JSON / wrong count) behaves exactly as today');
+    // 2. R1: ready; listen to the end -> R3; Nghe lại; then film with the helps
+    { const h = await filmPage(br, base, { json: 'ok' });
+      await rtWait(h.page, 'idle');
+      assert.equal(await h.page.locator('#rt-listen').textContent(), '🔊 Nghe kể mẫu');
+      assert.equal(await h.page.locator('.rt-hint').innerText(), 'Nghe kể mẫu trước, rồi tới lượt con nhé!');
+      assert.equal(await h.page.locator('.wk-pn .wk-ok').count(), 0, 'R1: no ticks');
+      assert.ok((await h.page.locator('#rt-listen').boundingBox()).height >= 44);
+      await shot(h, 'R1');
+      await h.page.click('#rt-listen'); await rtWait(h.page, 'playing');
+      const seen = [];
+      for (let i = 0; i < RT_NP; i++) {
+        await poll(h.page, n => { const sp = document.querySelector('.rt-dots span'); return sp && sp.textContent.startsWith((n + 1) + '/'); }, i, 15000);
+        const info = await h.page.evaluate(() => ({ sent: document.getElementById('rt-sent').textContent, keys: [...document.querySelectorAll('#rt-sent b')].map(b => b.textContent), lang: document.getElementById('rt-sent').lang, big: [...document.querySelectorAll('#wk-film .wk-pn')].findIndex(n => n.getBoundingClientRect().width > 120), ticks: document.querySelectorAll('.wk-pn .wk-ok').length }));
+        assert.equal(info.sent, RT_LINES[i].say); assert.deepEqual(info.keys, RT_LINES[i].keys.map(k => info.keys.find(x => x.toLowerCase() === k.toLowerCase()) || k)); assert.equal(info.lang, 'en'); assert.equal(info.big, i); assert.equal(info.ticks, 0);
+        if (i === 2) await shot(h, 'R2');
+        seen.push(i);
+        if (i < RT_NP - 1) await poll(h.page, n => document.querySelector('.rt-dots span').textContent.startsWith((n + 2) + '/') || !document.getElementById('rt-sent'), i, 15000);
+      }
+      await rtWait(h.page, 'done');
+      assert.deepEqual(seen, [...Array(RT_NP).keys()]);
+      assert.equal(await h.page.locator('#rt-again').textContent(), '🔁 Nghe lại'); assert.equal(await h.page.locator('.rt-hint').count(), 0);
+      const bx = await h.page.locator('#rt-again').boundingBox(), cam = await h.page.locator('.hw__camera').boundingBox(); assert.ok(bx.width > 300, 'Nghe lại is full width'); assert.ok(bx.height >= 44);
+      await shot(h, 'R3');
+      assert.deepEqual([...new Set((h.sv.assetHits || []).filter(n => /^r\d/.test(n)))], Array.from({ length: RT_NP }, (_, i) => `r${i + 1}.mp3`), 'every clip played');
+      await h.page.click('#rt-again'); await rtWait(h.page, 'playing');
+      ok('retell: R1 -> listen to the end (strip follows, key words marked, lang=en, no ticks) -> R3 "Nghe lại" -> plays again');
+      // 3. stop mid-way
+      await h.page.click('#rt-pause'); await rtWait(h.page, 'idle');
+      assert.equal(await h.page.locator('#rt-sent').count(), 0); assert.notEqual(await h.page.evaluate(() => document.getElementById('hw-rec').dataset.recording), 'true');
+      await sleep(1500); assert.equal(await rtMode(h.page), 'idle', 'stays stopped');
+      ok('retell: "⏸ Dừng" stops and returns to R1');
+      // 4. start filming while the example plays
+      await h.page.click('#rt-listen'); await rtWait(h.page, 'playing');
+      await h.page.click('#hw-rec'); await poll(h.page, () => document.getElementById('hw-rec').dataset.recording === 'true', null, 15000);
+      await rtWait(h.page, 'rec');
+      assert.equal(await h.page.locator('#rt-sent').count(), 0); assert.equal(await h.page.locator('#rt-listen').count(), 0);
+      assert.equal(await h.page.evaluate(() => document.querySelector('.hw__liveel') && !document.querySelector('.hw__liveel').hidden), true, 'camera is live');
+      await sleep(1500); assert.equal(await rtMode(h.page), 'rec', 'the voice does not move the screen on');
+      assert.equal(await h.page.evaluate(() => [...document.querySelectorAll('audio')].every(a => a.paused)), true);
+      ok('retell: pressing "Bắt đầu quay" while the example plays stops the voice, hides the sentence, and records');
+      // 5. chips change with Tranh tiếp; last picture
+      for (let i = 0; i < RT_NP; i++) {
+        const c = await h.page.evaluate(() => ({ starter: document.querySelector('.rt-starter').textContent, starterLang: document.querySelector('.rt-starter').lang, kws: [...document.querySelectorAll('.rt-kw')].map(k => k.textContent), kwLang: [...document.querySelectorAll('.rt-kw')].every(k => k.lang === 'en'), ticks: document.querySelectorAll('.wk-pn .wk-ok').length, sentence: !!document.getElementById('rt-sent') }));
+        const starters = RT_NP === 5 ? ['First', 'Then', 'After that', 'Next', 'In the end'] : ['First', 'Then', 'After that', 'In the end'];
+        assert.equal(c.starter, starters[i] + ', …'); assert.deepEqual(c.kws, RT_LINES[i].keys); assert.equal(c.starterLang, 'en'); assert.ok(c.kwLang); assert.equal(c.ticks, i, 'ticks only on pictures filmed past'); assert.equal(c.sentence, false, 'never the sentence while filming');
+        for (const b of await h.page.locator('.rt-starter, .rt-kw').all()) assert.ok((await b.boundingBox()).height >= 44);
+        if (i === 1) await shot(h, 'R4');
+        if (i < RT_NP - 1) { assert.equal(await h.page.locator('#wk-next').isVisible(), true); await h.page.click('#wk-next'); await poll(h.page, n => document.querySelectorAll('.wk-pn .wk-ok').length === n, i + 1, 5000); }
+      }
+      assert.equal(await h.page.locator('#wk-next').isVisible(), false, 'last picture: no Tranh tiếp');
+      const xb = await h.page.locator('#hw-rec').boundingBox(); assert.ok(xb.width > 300, 'Xong takes the full width: ' + xb.width);
+      assert.equal(await text(h.page, '#hw-rec-label'), 'Xong');
+      await shot(h, 'R5'); await noScroll(h);
+      ok('retell: chips (starter + key words, lang=en) change with "Tranh tiếp"; ticks only on filmed pictures; last picture has "Xong" full width');
+      await h.page.click('#hw-rec'); await poll(h.page, () => !document.getElementById('hw-review').hidden, null, 15000).catch(() => {});
+      assert.deepEqual(h.errors, []);
+      await h.context.close(); }
+    // 6. a missing clip never stalls: the sentence shows ~4 s, then on
+    { const h = await filmPage(br, base, { json: 'ok', missing: ['r2.mp3'] });
+      await rtWait(h.page, 'idle'); await h.page.click('#rt-listen');
+      await poll(h.page, () => document.querySelector('.rt-dots span') && document.querySelector('.rt-dots span').textContent.startsWith('2/'), null, 10000);
+      const t0 = Date.now(); await poll(h.page, () => document.querySelector('.rt-dots span').textContent.startsWith('3/'), null, 15000);
+      const dt = Date.now() - t0; assert.ok(dt >= 3000 && dt <= 7500, 'missing clip: sentence shown about 4 s: ' + dt);
+      await rtWait(h.page, 'done'); ok('retell: a missing clip shows its sentence for ~4 s, then on; the end is reached (' + dt + ' ms)');
+      await h.context.close(); }
+    // 7. 360x640 while filming (R6): nothing is cut and the page does not scroll
+    { const h = await filmPage(br, base, { json: 'ok' }, { width: 360, height: 640 });
+      await rtWait(h.page, 'idle'); await h.page.click('#hw-rec'); await rtWait(h.page, 'rec'); await h.page.click('#wk-next'); await sleep(500);
+      await shot(h, 'R6');
+      for (const sel of ['#hw-rec', '#wk-next', '.rt-starter', '.hw__camera']) { const b = await h.page.locator(sel).first().boundingBox(); assert.ok(b.y + b.height <= 641 && b.x >= 0 && b.x + b.width <= 361, sel + ' inside the screen'); }
+      for (const sel of ['#hw-rec', '#wk-next']) assert.ok((await h.page.locator(sel).boundingBox()).height >= 44);
+      ok('retell: 360x640 while filming, buttons and chips inside the screen');
+      await h.context.close(); }
+  } finally { await br.close(); }
+}
+
 // ---------- main ----------
 if (!fs.existsSync(path.join(DIST, 'read2lead/homework/index.html'))) { console.error('dist/ is missing: run `npx astro build` first.'); process.exit(2); }
 const { srv, base } = await serveDist();
 const browser = await launch();
 try {
   if (process.argv.includes('--xmas-only')) { await xmasPath(browser, base, shotsDir); console.log('xmas-only done'); }
+  else if (process.argv.includes('--retell-only')) { await filmRetell(browser, base, args.includes('--retell-shots') ? args[args.indexOf('--retell-shots') + 1] : null); console.log(`retell-only: ${checks} checks passed`); }
   else if (shotsDir) await shots(browser, base, shotsDir);
   else {
     await xmasPath(browser, base, null);
     await robustness(browser, base);
+    await filmRetell(browser, base, args.includes('--retell-shots') ? args[args.indexOf('--retell-shots') + 1] : null);
     await allGames(browser, base, 'T-FOX');
     if (hasReal) await allGames(browser, base, 'T-BIRDS');
     console.log(`\nHomework e2e: ${checks} checks passed${hasReal ? '' : ' (NP=4 fixture only: the real pack was not read)'}`);

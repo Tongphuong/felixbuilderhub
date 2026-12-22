@@ -92,6 +92,7 @@ function setRecordButton(recording: boolean) {
   el('hw-rec-hint').hidden = recording;
   el('wk-recrow').dataset.rec = recording ? '1' : '0';
   if (recording) filmIdx = 0;
+  if (rt) { rt.mode = recording ? 'rec' : 'idle'; if (!recording) filmIdx = 0; }
   if (filmMod) paintFilm();
 }
 
@@ -116,6 +117,7 @@ function cameraOff(reason = '') {
 }
 
 async function startRecording() {
+  retellStop(); if (rt) { rt.mode = 'off'; paintFilm(); }
   say('hw-rec-status', '');
   const Recorder = (window as any).MediaRecorder as typeof MediaRecorder | undefined;
   if (!navigator.mediaDevices?.getUserMedia || !Recorder) { cameraOff(); return; }
@@ -390,12 +392,107 @@ async function startFilm(fromWake = false) {
 
 // ---- Wake the Story: the picture strip on the film screen (drawing s8). No words of the story anywhere in the record card. ----
 let filmIdx = 0, filmNp = 5, filmSize = { w: 1600, h: 900 }, filmMod: any = null;
+// R2L-RETELL-LADDER: the example retell ("Nghe kể mẫu") and the starter + key words while filming. `rt` stays null unless retell.json is good: then nothing here runs.
+type RtMode = 'idle' | 'playing' | 'done' | 'rec' | 'off';
+let rt: { lines: { say: string; keys: string[] }[]; mode: RtMode; mod: any } | null = null;
+let rtTok = 0, rtAudio: HTMLAudioElement | null = null, rtTimer = 0, rtWake: (() => void) | null = null;
+const RT_H: Record<string, number> = { idle: 190, playing: 250, rec: 280 };
 function paintFilm() {
   const host = document.getElementById('wk-film'); if (!host || !filmMod) return;
   const recording = el('hw-rec').dataset.recording === 'true';
   const width = Math.max(200, host.clientWidth || 340);
-  host.innerHTML = filmMod.stripHtml({ url: assetUrl(taskId, 'pic.jpg'), np: filmNp, size: filmSize, width, h: Math.round((recording ? 300 : 240) * filmMod.viewScale()), states: Array.from({ length: filmNp }, () => 'awake'), cur: filmIdx, ticks: true });
+  const scale = filmMod.viewScale();
+  if (!rt) {
+    host.innerHTML = filmMod.stripHtml({ url: assetUrl(taskId, 'pic.jpg'), np: filmNp, size: filmSize, width, h: Math.round((recording ? 300 : 240) * scale), states: Array.from({ length: filmNp }, () => 'awake'), cur: filmIdx, ticks: true });
+  } else {
+    // Ticks only on the pictures already filmed past; before filming the strip is even (no big picture) unless the example is playing.
+    const big = rt.mode === 'rec' || rt.mode === 'playing';
+    host.innerHTML = filmMod.stripHtml({ url: assetUrl(taskId, 'pic.jpg'), np: filmNp, size: filmSize, width, h: Math.round(RT_H[rt.mode === 'rec' || rt.mode === 'playing' ? rt.mode : 'idle'] * scale), states: Array.from({ length: filmNp }, (_, p) => (rt!.mode === 'rec' && p < filmIdx ? 'awake' : 'plain')), cur: big ? filmIdx : -1, ticks: true });
+    paintRetell();
+  }
   el('wk-next').hidden = !recording || filmIdx >= filmNp - 1;
+}
+const rtEl = (tag: string, cls: string, text = '', en = false) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; if (en) n.lang = 'en'; return n; };
+function paintRetell() {
+  const h = document.getElementById('rt-host'); if (!h || !rt) return;
+  h.replaceChildren(); h.dataset.mode = rt.mode;
+  const line = rt.lines[filmIdx];
+  if (rt.mode === 'idle') {
+    const b = rtEl('button', 'rt-btn rt-listen'); b.type = 'button'; b.id = 'rt-listen'; b.append(rtEl('span', '', '🔊')); b.append(' Nghe kể mẫu');
+    b.addEventListener('click', () => void retellPlay());
+    h.append(b, rtEl('p', 'rt-hint', 'Nghe kể mẫu trước, rồi tới lượt con nhé!'));
+  } else if (rt.mode === 'done') {
+    const b = rtEl('button', 'rt-btn rt-again'); b.type = 'button'; b.id = 'rt-again'; b.append(rtEl('span', '', '🔁')); b.append(' Nghe lại');
+    b.addEventListener('click', () => void retellPlay());
+    h.append(b);
+  } else if (rt.mode === 'playing' && line) {
+    const sent = rtEl('div', 'rt-sent', '', true); sent.id = 'rt-sent'; sent.setAttribute('role', 'status');
+    for (const seg of rt.mod.keyRanges(line.say, line.keys)) { if (seg.key) { const k = document.createElement('b'); k.textContent = seg.t; sent.append(k); } else sent.append(document.createTextNode(seg.t)); }
+    const dots = rtEl('div', 'rt-dots'); dots.setAttribute('aria-label', `${filmIdx + 1}/${filmNp}`);
+    for (let i = 0; i < filmNp; i++) dots.append(rtEl('i', i === filmIdx ? 'on' : i < filmIdx ? 'done' : ''));
+    dots.append(rtEl('span', '', `${filmIdx + 1}/${filmNp}`));
+    const b = rtEl('button', 'rt-btn rt-pause'); b.type = 'button'; b.id = 'rt-pause'; b.append(rtEl('span', '', '⏸')); b.append(' Dừng');
+    b.addEventListener('click', () => { retellStop(); if (rt) { rt.mode = 'idle'; filmIdx = 0; paintFilm(); } });
+    h.append(sent, dots, b);
+  } else if (rt.mode === 'rec' && line) {
+    const row = rtEl('div', 'rt-help'); row.id = 'rt-help';
+    row.append(rtEl('span', 'rt-starter', rt.mod.starterChip(filmIdx, filmNp), true));
+    const seen = new Set<string>();
+    for (const k of line.keys) { const low = k.toLowerCase(); if (seen.has(low)) continue; seen.add(low); row.append(rtEl('span', 'rt-kw', k, true)); }
+    h.append(row);
+  }
+}
+function retellStop() {
+  rtTok++;
+  if (rtTimer) { window.clearTimeout(rtTimer); rtTimer = 0; }
+  if (rtAudio) { try { rtAudio.pause(); } catch { /* ignore */ } rtAudio.onended = rtAudio.onerror = null; }
+  const w = rtWake; rtWake = null; if (w) w();
+}
+const rtSleep = (ms: number) => new Promise<void>(res => { rtWake = res; rtTimer = window.setTimeout(() => { rtTimer = 0; rtWake = null; res(); }, ms); });
+// One line: play its clip; a clip that is missing or fails shows the sentence for 4 s instead. Never longer than 25 s.
+function rtClip(i: number): Promise<void> {
+  return new Promise<void>(res => {
+    let done = false;
+    const end = () => { if (done) return; done = true; rtWake = null; if (rtTimer) { window.clearTimeout(rtTimer); rtTimer = 0; } res(); };
+    const fail = () => { if (done) return; if (rtTimer) window.clearTimeout(rtTimer); rtTimer = window.setTimeout(end, 4000); };
+    rtWake = end;
+    try {
+      const a = rtAudio || (rtAudio = new Audio());
+      a.onended = end; a.onerror = fail;
+      a.src = assetUrl(taskId, rt!.mod.audioName(i));
+      const p = a.play(); if (p && typeof p.catch === 'function') p.catch(fail);
+      rtTimer = window.setTimeout(end, 25000);
+    } catch { fail(); }
+  });
+}
+async function retellPlay() {
+  if (!rt) return;
+  retellStop(); const tok = rtTok;
+  for (let i = 0; i < filmNp; i++) {
+    if (tok !== rtTok || !rt) return;
+    rt.mode = 'playing'; filmIdx = i; paintFilm();
+    await rtClip(i); if (tok !== rtTok) return;
+    if (i < filmNp - 1) { await rtSleep(600); if (tok !== rtTok) return; }
+  }
+  if (tok !== rtTok || !rt) return;
+  rt.mode = 'done'; filmIdx = 0; paintFilm();
+}
+async function loadRetell() {
+  try {
+    const mod = await import('../lib/osad-games/retell.mjs');
+    const res = await fetch(assetUrl(taskId, 'retell.json'));
+    if (!res.ok) return;
+    const parsed = mod.parseRetell(await res.json(), filmNp);
+    if (!parsed || !document.getElementById('wk-film')) return;
+    const host = document.createElement('div'); host.id = 'rt-host'; host.className = 'rt-host';
+    document.getElementById('wk-film')!.after(host);
+    // The filming screen is a focused one (drawings R4-R6): title + timer on top. The timer text follows the badge.
+    const bar = rtEl('div', 'rt-bar'); const ttl = rtEl('span', 'rt-title', task?.title || '', true); const tm = rtEl('span', 'rt-time', '0:00'); bar.append(ttl, tm);
+    document.getElementById('wk-film')!.before(bar);
+    const badge = document.getElementById('hw-rec-time'); if (badge) new MutationObserver(() => { tm.textContent = badge.textContent || ''; }).observe(badge, { childList: true, characterData: true, subtree: true });
+    rt = { lines: parsed.lines, mode: el('hw-rec').dataset.recording === 'true' ? 'rec' : 'idle', mod };
+    main.dataset.retell = '1'; paintFilm();
+  } catch { /* no retell: the film screen stays as it is */ }
 }
 async function setupFilmStrip(fromWake: boolean) {
   try {
@@ -407,6 +504,7 @@ async function setupFilmStrip(fromWake: boolean) {
     window.addEventListener('resize', paintFilm);
     el('wk-next').addEventListener('click', () => { if (filmIdx < filmNp - 1) filmIdx++; paintFilm(); });
     if (fromWake) el('hw-record').scrollIntoView({ block: 'start' });
+    void loadRetell();
   } catch { /* the plain camera screen still works */ }
 }
 

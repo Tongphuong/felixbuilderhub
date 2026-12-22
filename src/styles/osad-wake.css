@@ -1,6 +1,6 @@
 /* R2L-OSAD-WAKE lane U: "Wake the Story", built to the approved drawings s1..s9 (design of record _ops/outbox/osad-mimic).
    Tokens only (--r2l-*). The picture strip and the film screen share .wk-strip / .wk-pn. */
-.wk, .wk-notice, .wk-film { --ink: var(--r2l-ink); --sun: var(--r2l-sun); --leaf: var(--r2l-leaf); --coral: var(--r2l-coral); --red: #B3122E; --soft: #3D5268; font-family: var(--r2l-font-body); color: var(--r2l-ink); }
+.wk, .wk-notice, .wk-film, .rt-host, .rt-bar { --ink: var(--r2l-ink); --sun: var(--r2l-sun); --leaf: var(--r2l-leaf); --coral: var(--r2l-coral); --red: #B3122E; --soft: #3D5268; font-family: var(--r2l-font-body); color: var(--r2l-ink); }
 .wk *, .wk-notice *, .wk-film * { box-sizing: border-box; }
 .wk [hidden] { display: none !important; }
 .wk { max-width: 520px; margin: 0 auto; position: relative; }
@@ -139,6 +139,42 @@
 .hw[data-film-wake="1"]:has(.wk-recrow[data-rec="1"]) .hw__camera { height: clamp(260px, 44svh, 420px); }
 .wk-next { display: none; flex: 1.5; min-width: 0; padding: 0 8px; white-space: nowrap; min-height: 64px; border-radius: 22px; border: 3px solid var(--ink); box-shadow: 0 6px 0 var(--ink); background: var(--sun); color: var(--ink); font: 800 clamp(19px, 5.7vw, 23px) var(--r2l-font-display); cursor: pointer; align-items: center; justify-content: center; }
 .hw[data-film-wake="1"] .wk-recrow[data-rec="1"] .wk-next:not([hidden]) { display: inline-flex; }
+/* R2L-RETELL-LADDER: the example retell and the starter + key words (drawings R1-R6). Only present when retell.json is good. */
+.rt-host { display: flex; flex-direction: column; margin: 0 0 12px; }
+.rt-btn { display: flex; align-items: center; justify-content: center; gap: 8px; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); background: #fff; color: var(--ink); font: 800 23px var(--r2l-font-display); min-height: 60px; padding: 0 16px; cursor: pointer; flex: none; }
+.rt-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 var(--ink); }
+.rt-listen, .rt-again { width: 100%; margin-top: 4px; }
+.rt-again { font-size: 22px; min-height: 56px; }
+.rt-pause { align-self: center; min-width: 170px; min-height: 48px; font-size: 19px; margin-top: 12px; }
+.rt-hint { margin: 12px 0 0; text-align: center; font-weight: 800; font-size: 14.5px; line-height: 1.3; color: var(--soft); flex: none; }
+.rt-sent { margin-top: 14px; background: #fff; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 0 5px 0 var(--ink); padding: 14px; text-align: center; font: 700 25px/1.25 var(--r2l-font-display); flex: none; }
+.rt-sent b { font-weight: 800; background: #FFE7A8; border-radius: 8px; padding: 0 5px; }
+.rt-dots { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; flex: none; }
+.rt-dots i { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--ink); background: #fff; }
+.rt-dots i.done { background: var(--r2l-leaf, #58CC02); }
+.rt-dots i.on { background: var(--sun); width: 16px; height: 16px; }
+.rt-dots span { margin-left: 6px; font: 800 15px var(--r2l-font-display); color: var(--soft); }
+.rt-help { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
+.rt-starter, .rt-kw { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 999px; font: 800 22px var(--r2l-font-display); color: var(--ink); white-space: nowrap; }
+.rt-starter { background: var(--sun); }
+.rt-kw { background: #fff; }
+.hw[data-retell="1"] .wk-film { margin-bottom: 0; }
+.hw[data-retell="1"] .rt-host { margin-top: 12px; }
+/* filming with helps = a focused screen as in R4-R6: title + timer, the strip, the chips, the camera, Xong / Tranh tiếp. The camera box gives space first. */
+.rt-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0 10px; min-height: 58px; flex: none; }
+.rt-title { font: 800 24px/1.1 var(--r2l-font-display); color: var(--ink); min-width: 0; }
+.rt-time { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--red); color: #fff; font: 800 16px var(--r2l-font-display); flex: none; }
+.rt-time::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) { background: var(--r2l-sky-pale); }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) > svg, .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .hw__wrap > :not(#hw-record), .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) #hw-record > .hw__label, .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) #hw-rec-badge { display: none !important; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .hw__wrap { padding: 0 16px 16px; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) #hw-record { background: none; border: 0; box-shadow: none; padding: 0; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .rt-bar { display: flex; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .wk-film { margin: 0; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .rt-host { margin: 12px 0; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .hw__camera { height: clamp(150px, 33svh, 420px); border-radius: 24px; }
+.hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .wk-recrow { margin-top: 12px; }
+@media (max-height: 700px) { .rt-title { font-size: 21px; } .rt-bar { padding: 8px 0 6px; min-height: 44px; } .rt-starter, .rt-kw { font-size: 20px; } .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .hw__camera { height: clamp(100px, 24svh, 420px); } .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .rt-host { margin: 8px 0; } .hw[data-retell="1"]:has(.wk-recrow[data-rec="1"]) .wk-recrow { margin-top: 8px; } }
 /* in-app browser notice */
 .wk-notice { position: relative; z-index: 3; margin: 8px 16px; background: var(--r2l-sand); border: 3px solid var(--ink); border-radius: 18px; padding: 12px 14px; }
 .wk-notice p { margin: 0 0 8px; font-weight: 800; font-size: 15px; line-height: 1.4; }
