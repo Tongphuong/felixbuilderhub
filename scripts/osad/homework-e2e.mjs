@@ -718,14 +718,18 @@ async function filmRetell(browser, base, dir) {
       assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped when hidden');
       await rtWait(h.page, 'idle');
       await h.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); });
+      const hitsBeforeListen = (h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length;
       await h.page.click('#rt-listen'); await rtWait(h.page, 'playing');
+      // the clip for this listen is asked a moment after the click: wait until it has arrived, so it is not mistaken for a clip asked after the pick
+      for (let t = 0; (h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length === hitsBeforeListen && t < 100; t++) await sleep(50);
       const clipsBefore = (h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length;
+      assert.ok(clipsBefore > hitsBeforeListen, 'the clip for this listen was asked before the pick');
       const vf = path.join(tmp, 'story.mp4');
       await h.page.setInputFiles('#hw-file', vf);
       await poll(h.page, () => !document.getElementById('hw-review').hidden, null, 15000);
       assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped after picking a video');
       await sleep(2500);
-      assert.equal((h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length, clipsBefore, 'no more clips asked after the review opened');
+      assert.equal((h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length, clipsBefore, 'no more clips asked after the review opened (no later clip, no repeat)');
       ok('retell: the voice stops when the page is hidden and when a ready-made video is picked');
       await h.context.close(); }
     // 6. a missing clip never stalls: the sentence shows ~4 s, then on
