@@ -7,7 +7,7 @@
   - Cheapest possible running cost.
   - Then FROZEN: fixes only, no features.
 - **MODE: FEATURE WORK — the freeze is lifted for R2L-XMAS-OSAD and homework v2 (R2L-HOMEWORK-V2, Phương 2026-12-05).** Phương, 2026-11-27/28: hide the old books, put One Story a Day homework first, Christmas look. Maintenance-only resumes after it. Runbook: _ops/outbox/R2L_MAINTENANCE.md.
-- Active workers: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
+- Active workers: 1 (R2L-SPEAK-FAIR: Mark, lane mark-fair, 2026-12-22). Before that: 0 (R2L-HOMEWORK-V2-R1 lanes S and U merged into local main e28d9f1 2026-12-05 and closed via `company done`; not pushed). Earlier: R2L-CODEX-P2 closed 2026-12-05; the stale `mark-bookqa` worktree was removed on Phương's OK (branch claude-bg/bookqa kept, QA results in ~/work/_vault/old-small-folders/bookqa-results-2026-08/).
 - Last updated: 2026-12-17 (R2L-SHOP-PULL: see Current task).
   - Homework v2 is now 3 releases (plan approved 2026-12-05, ~/.claude/plans/synchronous-questing-puffin-of-2754f42f-05cc-428b-878a-f36c5465ce07.md):
     - R1, the weekly video Phương marks: BUILT and REVIEWED (local main e28d9f1, not pushed). It waits on Phương's first stories (USB), his "Deploy to production" and his phone test;
@@ -23,6 +23,66 @@
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
+
+- Task ID: R2L-SPEAK-FAIR (fair speaking scores: pause bug, numbers, contractions, hyphens, names, short words, names hint for the server listener; then Wake the Story switched on for every class. Part 1 of the 2026-12-22 plan)
+- Status: active
+- Status notes:
+  - 2026-12-22: Phương: "kids still cannot retell the story", "the grading for the Listen and repeat … not really accurate" (he tried it: "it got low scores when I said it right"), "Live lesson: too boring, same games every day". Plan approved (3 parts) `~/.claude/plans/memoized-doodling-cake-of-03f8aef0-aea9-41bd-9596-0783b0a28c54.md`. Then he chose "switch Wake the Story on for all" and "pause the link, start Mark now" (SPK-HW moved to Paused below; its session agreed).
+- Owner: Elon (spec, review, integration, release). Builder: Mark. Reviewer: Buffet (deep tier).
+- Source: `_ops/specs/SPEC_R2L_SPEAK_FAIR.md`.
+- Lane: Mark, worktree `.claude/worktrees/mark-fair`, branch claude-bg/mark-fair, cut from local main 4072e94b.
+- Starting commit: local main 4072e94b (contains SPK-HW, reviewed, unreleased); live Pages 14a865b1 (main 56cb0988).
+- Files owned: spec §3 (shadowing-speech.mjs, shadowing-score.mjs, osad-homework-say.ts, homework-say.mjs, read2lead-homework-say.js + their tests).
+- Acceptance criteria: F1–F7 (spec §4).
+- Stop condition: a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by the worker. Stop and ask if a pass mark, a response shape or a protected file would have to change.
+- Cost ceiling: Claude Sonnet background worker — Max plan usage, not metered. Runtime: Whisper on Workers AI, already used; Wake for all adds well under USD 1 a month.
+- Reuse survey:
+  - Our own Whisper scorer (Wake the Story, homework-say.mjs): ADOPTED, every class gets it by the switch, no second server path built.
+  - Azure Pronunciation Assessment: rejected again, a new paid account holding children's voices; the complaint is words marked wrong, not accent marks.
+  - SpeechAce / ELSA: rejected again, monthly fees and children's voices in a new outside company.
+- Tradeoff watch:
+  - SIGNAL: Wake `wake_tries` low/said per class after the switch. QUERY: class board totals about 2026-12-30. THRESHOLD: over 1 in 5 low → PASS_PERCENT 50 → 40; under 1 in 50 with mostly 3★ → sample takes with Phương for over-kind scoring.
+- Runtime bindings/secrets: no new one (AI, R2L_MEDIA as before; SPEAKING_MEDIA from SPK-HW already in Production and Preview).
+- State inventory: speech {phone engine / server engine / engine fails / slow} x take {one breath / one pause (auto-restart) / silence / mumble / other language} x text {plain / numbers / contractions / hyphens / names / 3-letter words} x game {station 4 / Wake rounds 1-2 / Wake round 3 / self-reading / SpeakUp shadowing} x story {with names / without}.
+- Operational reality: Pages first (push main, ships SPK-HW code too), then the Worker if it serves these files (docs/R2L_WORKER_RELEASE.md), then R2 `osad/config/wake.json` → classes "all" + every approved story; only on Phương's "deploy to production". Rollback: Pages 14a865b1 / previous Worker, and wake.json back to {"stories":["L1_Jan_29"],"classes":["class-mrktknqh-wfisct"]}.
+- Design self-verification: N/A — no screen changes (scores and word lights only).
+- Founder handoff: pending (after release: he says the same sentences again on his phone).
+
+## Paused task — SPK-HW (paused by Phương 2026-12-22 for R2L-SPEAK-FAIR; reviewed and ready to release, its code rides with it)
+
+- Task ID: SPK-HW (speaking homework link for Talk Lab + IELTS Loop: one private link per child, the week's slides + one recording a week; Coach Felix marks it on /admin/speaking)
+- Status: blocked (paused by Phương 2026-12-22, "pause the link, start Mark now"; restart = release it, it is already merged in local main)
+- Status notes:
+  - 2026-12-22: resumed on Phương's word ("resume the homework link"). Buffet round 3 APPROVED claude-bg/steve-spk 4072e94b (contains claude-bg/mark-spk 9c4f66f6, approved 2026-12-17); `company merge` fast-forwarded local main to 4072e94b; both lanes closed with `company done`. At his request ("you do the Cloudflare setting") Elon added the Pages binding SPEAKING_MEDIA via the API.
+  - 2026-12-17: plan approved ("renew everything with the new curriculum, and homework link"); after a plain explanation he confirmed ("Ok, go ahead") that the link goes live once it passes review. Order agreed: release → Elon's live check with one made-up child → his phone test → only then the ten real links + the Zalo message.
+- Owner: Elon (spec, integration, release). Builders: Mark (server), Steve (screens). Reviewer: Buffet.
+- Source: `_ops/specs/SPEC_SPEAKING_HOMEWORK.md`; plan `~/.claude/plans/harmonic-tinkering-pascal-of-efb28f2d-b1fa-47c3-a03a-6fb76aaf2f9c.md`; pictures `_ops/outbox/speaking-homework/screens.png`, built screens `_ops/outbox/speaking-homework/built/`.
+- Lane:
+  - Mark: worktree `.claude/worktrees/mark-spk`, branch claude-bg/mark-spk (closed 2026-12-22).
+  - Steve: worktree `.claude/worktrees/steve-spk`, branch claude-bg/steve-spk (closed 2026-12-22). Integration order: Mark, then Steve.
+- Starting commit: local main bd0f9892; live Pages 14a865b1 (main 56cb0988). No Worker release.
+- Files owned: spec §9.
+- Acceptance criteria: A1–A10 (spec §8).
+- Stop condition: per lane, a committed branch + targeted tests green, then a report. No push, merge, deploy or R2 write by workers. Real names, lessons, Google ids, links and recordings never enter the repo (it is public).
+- Cost ceiling: Claude team (Max plan, not metered). Runtime: no new subscription; about 0.5 GB of R2 storage over the 13 weeks (inside the free 10 GB).
+- Reuse survey:
+  - pdf.js (`pdfjs-dist`): ADOPTED, shows the copied slides as pages on the child's phone.
+  - Our own recorder, upload and Telegram alert from Read2Lead homework: reused (spec plan §reuse).
+  - Zalo voice/video messages: rejected, recordings scatter across parents' chats, no slides beside them, no per-child marking or history.
+  - Google Classroom: rejected, every child would need a Google account, and these are under-13 children.
+  - Padlet / Flip: rejected, Padlet's private boards are paid and hold the children's voices with an outside company; Microsoft Flip closed in 2024.
+- Tradeoff watch:
+  - SIGNAL: the private bucket grows past plan. QUERY: `npx wrangler r2 bucket info felixbuilderhub-speaking-private`, weekly at the first four marking sessions. THRESHOLD: over 3 GB → tell Phương and agree a clean-up of old weeks.
+  - SIGNAL: duplicate slide copies from two admin tabs (Buffet r3 SHOULD, admin-speaking.ts:422). QUERY: the admin week view shows the copy history. THRESHOLD: any second copy of the same deck in the same week → small server lock packet.
+- Runtime bindings/secrets: SPEAKING_MEDIA (new) → bucket felixbuilderhub-speaking-private. Added by Elon via the Cloudflare API on 2026-12-22 to Production AND Preview; confirmed by reading the Pages project config back (production r2 = R2L_MEDIA + SPEAKING_MEDIA, preview r2 = R2L_MEDIA + SPEAKING_MEDIA; no other setting changed). ADMIN_PASSWORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID reused as before. Live probe after deploy: `/api/speaking/state` with a fake token must answer 401/403, never 503 `storage_unavailable`.
+- State inventory: child page {no link / wrong, replaced, paused token / no open week / week open, not sent / recording audio, video / permission refused / no camera / inside Zalo / file chosen, wrong type, too big / offline / sent / marked / mock before and after slides open} x admin {empty / roster / plan import / start week, interrupted / copy slides, private deck, skipped / mark, unmark / remind / storage missing} x widths 360, 390, 768, 1280, 844x390.
+- Operational reality: Pages only (push main → Cloudflare Pages builds). Real children get links only after Elon's live check with one made-up child and Phương's own phone test. Rollback = Pages deployment 14a865b1 (main 56cb0988) via the Cloudflare dashboard, or revert to bd0f9892 and push; the new routes then vanish and nothing else changes. The bucket and binding can stay.
+- Design self-verification: match. Built screens at 360, 390, 768, 1280 and 844x390 in `_ops/outbox/speaking-homework/built/` compared with `_ops/outbox/speaking-homework/screens.png`; Elon looked again on 2026-12-22 at child lessons 390, child marked 768 and admin overview 1280.
+- Founder handoff: pending (after the live check: one plain message with pictures, and the ask "try your test link on your phone").
+- Verified commit: 4072e94b (local main; checked live right after the push).
+- Founder-operated surface check: pending (Phương opens /admin/speaking, starts a test week and marks the made-up child's recording on his phone or laptop).
+
+## Paused task — R2L-SHOP-PULL (paused by Phương 2026-12-17; restart only on his word)
 
 - Task ID: R2L-SHOP-PULL (the shop pulls again: goal card on the home page, class powers, dream gifts, one class goal)
 - Status: blocked
