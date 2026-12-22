@@ -662,7 +662,7 @@ async function soloMain(browser, assets, base, ok) {
   assert.match(await page.locator('.stage.end h1').innerText(), /^Minh beats the Monster!$/);
   assert.equal(await page.locator('.crown').count(), 1); assert.equal(await page.locator('.conf').count() > 0, true, 'crown and confetti when the kid wins');
   assert.equal(await page.locator('.rematch').count(), 0);
-  assert.match(await page.locator('.right-card').innerText(), /Round 3 · answer/); assert.match(await page.locator('.right-card').innerText(), /Round 4 · missed/);
+  assert.match(await page.locator('.right-card').innerText(), /Vòng 3 · Ô bí ẩn · answer/); assert.match(await page.locator('.right-card').innerText(), /Vòng 4 · Dừng lại! Sửa câu · missed/);
   assert.doesNotMatch(await page.locator('.right-card').innerText(), /✗ \d team/);
   assert.deepEqual((await page.locator('.step .pts').allInnerTexts()).map(Number), [100, 40]);
   await noTeamWords(page, 'end');
@@ -1232,16 +1232,25 @@ async function mixTeams(browser, assets, base, ok, dir) {
   await shot('L1-order-start');
   await click(page, 'ord-team', '[data-t="0"]');
   s = await st(page); assert.deepEqual(s.scores, [10, 0, 0, 0]); assert.equal(s.sub.k, 1); assert.equal(s.sub.nums[0], 1);
+  await sleep(400);
   await page.keyboard.press('w'); // wrong: the next team (Sky, then Leaf) may try
   s = await st(page); assert.deepEqual(s.sub.tried, [1]); assert.equal(s.sub.turn, 2); assert.deepEqual(s.scores, [10, 0, 0, 0], 'a wrong try gives no points');
   assert.equal(await page.locator('[data-act="ord-team"][data-t="1"]').isDisabled(), true, 'a team that tried cannot be paid for this picture');
+  await sleep(400);
   await click(page, 'ord-team', '[data-t="2"]');
   s = await st(page); assert.deepEqual(s.scores, [10, 0, 5, 0], 'the next team that is right gets +5'); assert.equal(s.sub.k, 2);
+  await sleep(400);
   await page.keyboard.press('4'); s = await st(page); assert.deepEqual(s.scores, [10, 0, 5, 10]); assert.equal(s.sub.k, 3);
-  assert.ok((await page.locator('.pc.right').count()) === 3, 'three pictures have their number');
+  // a held key (repeat) and a double tap pay one picture, not every remaining one
+  await page.evaluate(() => { for (let i = 0; i < 5; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', repeat: true, bubbles: true })); });
+  s = await st(page); assert.deepEqual(s.scores, [10, 0, 5, 10], 'held keys are ignored'); assert.equal(s.sub.k, 3);
+  await sleep(400);
+  await page.locator('[data-act="ord-team"][data-t="0"]').dblclick();
+  s = await st(page); assert.equal(s.sub.k, 4, 'a double tap pays one picture'); assert.equal(s.scores[0], 20);
+  assert.ok((await page.locator('.pc.right').count()) === 4, 'four pictures have their number');
   await shot('L1-order-mid');
   await click(page, 'ord-reveal');
-  assert.equal(await page.locator('.pc .nm').count(), nPanels(), 'Hiện số shows every number');
+  assert.equal(await page.locator('.pc .onum').count(), nPanels(), 'Hiện số shows every number');
   assert.equal(await page.locator('[data-act="ord-team"]').first().isDisabled(), true);
   assert.match(await cleanText(page, '.ordline'), /Thứ tự đúng/);
   await shot('L1-order-end');
@@ -1370,7 +1379,9 @@ async function mixSolo(browser, assets, base, ok, dir) {
   await page.waitForFunction(() => window.__state().rid === 'order');
   // order
   await click(page, 'ord-team', '[data-t="0"]'); let s = await st(page); assert.deepEqual(s.scores, [10, 0]);
+  await sleep(400);
   await page.keyboard.press('w'); s = await st(page); assert.deepEqual(s.scores, [10, 5], 'a wrong naming gives the Monster +5');
+  await sleep(400);
   await click(page, 'ord-team', '[data-t="0"]'); s = await st(page); assert.deepEqual(s.scores, [15, 5], 'a second try that is right gives +5');
   await shot('L1-order-solo');
   await click(page, 'ord-reveal');

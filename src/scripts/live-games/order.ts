@@ -5,13 +5,15 @@ import { orderInit, orderRight, orderWrong, orderSequence, ORDER_LETTERS } from 
 export function createOrder(c: any) {
   const S = () => c.G().ord;
   const done = () => S().k >= S().np || S().revealAll;
+  // taps closer than 0.35 s are one tap (a held key or a double tap must not pay every remaining picture)
+  const quick = () => { const now = performance.now(); if (now - (c.T.ordAt || 0) < 350) return true; c.T.ordAt = now; return false; };
   return {
     enter() { const G = c.G(); G.ord = orderInit(c.T.np, G.seed, G.solo ? 2 : G.n); c.render(); },
     html() {
       const G = c.G(), R = S(), np = R.np, solo = !!G.solo, fin = done();
       const tiles = R.shown.map((p: number, i: number) => {
         const placed = R.nums[p] > 0, num = placed || R.revealAll ? (p + 1) : 0;
-        return `<div class="pc${placed ? ' right' : ''}${R.revealAll && !placed ? ' faded' : ''}" style="--p:${p}">${c.crop()}<span class="lt">${ORDER_LETTERS[i]}</span>${num ? `<span class="nm">${num}</span>` : ''}</div>`;
+        return `<div class="pc${placed ? ' right' : ''}${R.revealAll && !placed ? ' faded' : ''}" style="--p:${p}">${c.crop()}<span class="lt">${ORDER_LETTERS[i]}</span>${num ? `<span class="onum">${num}</span>` : ''}</div>`;
       }).join('');
       const seq = orderSequence(R.shown);
       const line = seq.map((l: string, p: number) => `<i${p < R.k || R.revealAll ? '' : ' class="ph"'}>${p < R.k || R.revealAll ? l : '?'}</i>`).join('→');
@@ -27,7 +29,7 @@ export function createOrder(c: any) {
     // a team (t) named the next picture and was right
     team(t: number) {
       const G = c.G(), R = S();
-      if (done()) return;
+      if (done() || quick()) return;
       const solo = !!G.solo, who = solo ? R.turn : t;
       const r = orderRight(R, who);
       if (r.team < 0) return;
@@ -38,7 +40,7 @@ export function createOrder(c: any) {
     },
     wrong() {
       const G = c.G(), R = S();
-      if (done()) return;
+      if (done() || quick()) return;
       if (G.solo) c.soloPay('order', 'wrong');
       else c.audio.bonk();
       G.ord = orderWrong(R).st;

@@ -232,7 +232,7 @@ function renderSetup() {
         <div class="count"><span class="vi" style="margin-right:4px">Mấy đội</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
         ${teamRows}
         <p class="vi">Chọn 1 đội: con chơi một mình với Quái vật.</p>
-        <div class="opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
+        <div class="opts lm-opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
       </div>
       <div class="card panel"><div class="h2">3 · Hôm nay chơi <span class="vi">· Mỗi buổi một kiểu chơi mới</span></div>
         <div class="lu" id="lineup">${lineupHtml()}</div>
@@ -835,14 +835,19 @@ function underline(text: string, word: string) {
   const i = m.index + m[1].length;
   return esc(text.slice(0, i)) + '<u>' + esc(m[2]) + '</u>' + esc(text.slice(i + m[2].length));
 }
+// The missed list comes from the engine with fixed "Round 3 / Round 4" words; show where that round really was in today's line-up.
+const SLOT_OF: Record<string, string> = { '3': 'tiles', '4': 'fix' };
+function slotNote(note: string) {
+  return String(note).replace(/Round ([34])\b/, (m: string, n: string) => { const id = SLOT_OF[n], i = G.lineup.indexOf(id); return i < 0 ? m : `Vòng ${i + 1} · ${(ROUND_INFO as any)[id].name}`; });
+}
 function renderEndSolo() {
   const kid = esc(G.names[0]), res = soloResult(G.scores, G.names[0]), H = soloHeights(G.scores), face = res.kind === 'kid' ? 'ouch' : res.kind === 'monster' ? 'yum' : 'calm';
   const quizList = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: [], sentences: T.pack.sentences });
-  const items: string[] = quizList.map((m: any) => `<div class="miss"><div>${esc(m.text)}<small>${esc(m.note)}</small></div></div>`);
+  const items: string[] = quizList.map((m: any) => `<div class="miss"><div>${esc(m.text)}<small>${esc(slotNote(m.note))}</small></div></div>`);
   const r4 = G.r4;
   if (r4 && r4.paid) r4.models.forEach((m: any, set: number) => {
     const p = r4.paid[set];
-    if (m && p) p.miss.forEach((ei: number) => { const e = m.errs[ei], t = T.pack.sentences[e.s] ? T.pack.sentences[e.s].text : e.word; items.push(`<div class="miss"><div>“${underline(t, e.word)}”<small>Round 4 · missed</small></div></div>`); });
+    if (m && p) p.miss.forEach((ei: number) => { const e = m.errs[ei], t = T.pack.sentences[e.s] ? T.pack.sentences[e.s].text : e.word; items.push(`<div class="miss"><div>“${underline(t, e.word)}”<small>${slotNote('Round 4 · missed')}</small></div></div>`); });
   });
   const miss = items.length ? items.join('') : '<div class="miss none"><div>Con trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = res.kind === 'kid' ? [['8%', '16%', 't1', 20], ['22%', '13%', 't4', -30], ['38%', '17%', 't3', 50], ['50%', '12%', '', -10], ['4%', '28%', '', 70], ['46%', '29%', 't1', 30]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('') : '';
@@ -866,7 +871,7 @@ function renderEnd() {
   const list = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: G.r4 ? G.r4.models : [], sentences: T.pack.sentences });
   const miss = list.length ? list.map((m: any) => {
     const txt = m.kind === 'fix' ? `“${underline(m.text, m.word)}”` : esc(m.text);
-    return `<div class="miss"><b>✗ ${m.n} team${m.n > 1 ? 's' : ''}</b><div>${txt}<small>${esc(m.note)}</small></div></div>`;
+    return `<div class="miss"><b>✗ ${m.n} team${m.n > 1 ? 's' : ''}</b><div>${txt}<small>${esc(slotNote(m.note))}</small></div></div>`;
   }).join('') : '<div class="miss none"><div>Cả lớp trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = [['8%', '12%', 't1', 20], ['22%', '6%', 't4', -30], ['38%', '16%', 't3', 50], ['52%', '5%', '', -10], ['30%', '28%', 't2', 70]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('');
   app.innerHTML = `<div class="tv">${conf}
@@ -1049,10 +1054,11 @@ document.addEventListener('keydown', e => {
   const tag = ((e.target as HTMLElement) || ({} as any)).tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   const k = e.key;
+  if (e.repeat) { if (k === ' ' || k.startsWith('Arrow')) e.preventDefault(); return; } // a held key is one press
   const mod = MODS[rid()];
   if (mod && mod.key && mod.key(k)) { e.preventDefault(); return; }
   if (G.solo && soloKey(k, tag === 'BUTTON')) { e.preventDefault(); return; }
-  if (k === ' ') { e.preventDefault(); if (!e.repeat) pauseToggle(); }
+  if (k === ' ') { e.preventDefault(); pauseToggle(); }
   else if (k === 'ArrowLeft') { e.preventDefault(); stepSentence(-1); }
   else if (k === 'ArrowRight') { e.preventDefault(); stepSentence(1); }
   else if (k >= '1' && k <= '4') onTeam(+k - 1);

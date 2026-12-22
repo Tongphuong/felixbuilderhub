@@ -208,7 +208,8 @@ export function ghostPlan(sentences, count = 6) {
 export function ghostSplit(item) {
   const tok = item.toks[item.wi];
   const m = tok.match(/^([^A-Za-z']*)(.*?)([^A-Za-z']*)$/);
-  return { before: item.toks.slice(0, item.wi).join(' ') + (m && m[1] ? ' ' + m[1] : ''), word: m ? m[2] : tok, after: m ? m[3] : '' };
+  const rest = item.toks.slice(item.wi + 1).join(' ');
+  return { before: item.toks.slice(0, item.wi).join(' ') + (m && m[1] ? ' ' + m[1] : ''), word: m ? m[2] : tok, after: (m ? m[3] : '') + (rest ? ' ' + rest : '') };
 }
 
 // ---------- Giọng ngộ nghĩnh (voices) ----------
@@ -240,8 +241,16 @@ export const voicesTeam = (turn, n) => (n > 0 ? turn % n : 0);
 
 // ---------- Ai nói dối? (lie) ----------
 // The sentence with `word` swapped for `fake`, keeping a capital first letter and the punctuation around it (same rule as Stop! Fix it).
+// Where `word` is in `text` as a WHOLE word (the first one): { i, len } or null. "hat" is not found inside "that".
+export function lieLocate(text, word) {
+  const m = new RegExp(`(^|[^A-Za-z'])(${escRe(word)})(?![A-Za-z'])`, 'i').exec(String(text));
+  return m ? { i: m.index + m[1].length, len: m[2].length } : null;
+}
 export function lieSwap(text, word, fake) {
-  return String(text).replace(new RegExp(escRe(word), 'i'), m => (m[0] === m[0].toUpperCase() ? fake[0].toUpperCase() + fake.slice(1) : fake));
+  const t = String(text), at = lieLocate(t, word);
+  if (!at) return t;
+  const was = t.slice(at.i, at.i + at.len), f = was[0] === was[0].toUpperCase() ? fake[0].toUpperCase() + fake.slice(1) : fake;
+  return t.slice(0, at.i) + f + t.slice(at.i + at.len);
 }
 // A window of 3 real sentences around s: s with its two neighbours (s-1, s+1), or the next two at the start, or the two before at the end.
 export function lieWindow(s, total) {
@@ -256,8 +265,7 @@ export function liePlan(sentences, fixSets, turns, seed) {
   (fixSets || []).forEach(set => (set || []).forEach(f => {
     const sent = sentences[f.s];
     if (!sent || seen.has(f.s) || !f.fake || !f.word) return;
-    const toks = String(sent.text).split(/\s+/);
-    if (!toks.some(t => coreWord(t) === coreWord(f.word))) return;
+    if (!lieLocate(sent.text, f.word)) return;
     const win = lieWindow(f.s, sentences.length);
     if (!win) return;
     seen.add(f.s);

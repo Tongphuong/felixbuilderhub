@@ -7,7 +7,7 @@ import {
   orderLayout, orderInit, orderRight, orderWrong, orderSequence,
   battleInit, battleOptions, battleAnswer, battleNext, battlePay, BATTLE_HP, BATTLE_HEARTS, BATTLE_HEARTS_SOLO,
   ghostPlan, ghostSplit, VOICES, spinVoice, voicesTurns, voicesPlan, voicesTeam,
-  lieSwap, lieWindow, liePlan, lieTurns, liveSoloAward,
+  lieSwap, lieLocate, lieWindow, liePlan, lieTurns, liveSoloAward,
 } from '../src/lib/osad-games/live-mix.mjs';
 
 const mk = (text, si, s) => { const w = text.split(' '); return { text, si, s, e: s + 1.2, words: w.map((x, k) => [x, +(s + k * 0.1).toFixed(2), +(s + k * 0.1 + 0.1).toFixed(2)]) }; };
@@ -166,7 +166,8 @@ test('ghost: up to 6 sentences, spread over the story, stop before the LAST cont
   assert.deepEqual(ghostPlan([{ text: 'Hi there', s: 0, e: 1 }]), [], 'a 2-word sentence is not used');
   assert.deepEqual(ghostPlan([]), []);
   const sp = ghostSplit(plan[0]);
-  assert.equal(sp.word, 'fox'); assert.equal(sp.after, '.'); assert.equal(sp.before, 'Pip is a little red');
+  assert.equal(sp.word, 'fox'); assert.equal(sp.after, '.');
+  assert.deepEqual(ghostSplit({ toks: ['Birds', 'have', 'teeth,', 'me.'], wi: 2 }), { before: 'Birds have', word: 'teeth', after: ', me.' }, 'the words after the gap are kept'); assert.equal(sp.before, 'Pip is a little red');
 });
 
 // ---------- Giọng ngộ nghĩnh ----------
@@ -191,6 +192,10 @@ test('lie: only real sentences, s + 2 real neighbours, the word swapped, turns p
   assert.equal(lieWindow(0, 2), null); assert.equal(lieWindow(9, 9), null);
   assert.equal(lieSwap('Pip is a little red fox.', 'red', 'blue'), 'Pip is a little blue fox.');
   assert.equal(lieSwap('Red is nice.', 'red', 'blue'), 'Blue is nice.');
+  assert.equal(lieSwap('Pip likes that old hat.', 'hat', 'bag'), 'Pip likes that old bag.', 'a word inside another word is left alone');
+  assert.equal(lieSwap('A hat is a hat.', 'hat', 'bag'), 'A bag is a hat.', 'the first whole-word match');
+  assert.deepEqual(lieLocate('Pip likes that old hat.', 'hat'), { i: 19, len: 3 }); assert.equal(lieLocate('that', 'hat'), null);
+  assert.equal(liePlan([{ text: 'Pip likes that.', si: 0 }, { text: 'a', si: 0 }, { text: 'b', si: 0 }], [[{ s: 0, word: 'hat', fake: 'bag', opts: [] }]], 3, 1).length, 0, 'a word that only sits inside another word is not a turn');
   assert.equal(lieTurns(4, false), 4); assert.equal(lieTurns(2, false), 3); assert.equal(lieTurns(1, true), 4);
   const plan = liePlan(S, FIX, 6, 5);
   assert.equal(plan.length, 6, 'the out-of-range item (s 99) is dropped; 6 real ones remain');
@@ -243,6 +248,10 @@ test('CSS: a new bare .class rule never reuses a class the old Live CSS already 
   const bare = [...css.slice(cut).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].flatMap(m => m[1].split(',').map(x => x.trim())).filter(x => /^\.[A-Za-z][\w-]*$/.test(x)).map(x => x.slice(1));
   const clash = bare.filter(c => oldC.has(c));
   assert.deepEqual(clash, [], 'bare new rules that hit classes the old screens use');
+  // every new rule that names an old class must also name a class that only the new rounds use (its scope)
+  const sels = [...css.slice(cut).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].flatMap(m => m[1].split(',').map(x => x.trim())).filter(x => x && !/^[\d.]+%|^to$|^from$/.test(x));
+  const unscoped = sels.filter(x => { const cs = [...x.matchAll(/\.([A-Za-z][\w-]*)/g)].map(m => m[1]); return cs.some(k => oldC.has(k)) && !cs.some(k => !oldC.has(k)); });
+  assert.deepEqual(unscoped, [], 'new rules that restyle old classes without a new-round scope class');
   for (const sel of [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].flatMap(m => m[1].split(',').map(x => x.trim()))) {
     if (/\.ghost\b/.test(sel)) assert.match(sel, /\.btn\.ghost/, `".ghost" only as .btn.ghost: ${sel}`);
   }

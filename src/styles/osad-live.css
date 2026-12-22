@@ -274,7 +274,6 @@ h1{color:#fff;font-size:2.125rem;text-shadow:0 0.1875rem 0 #0b2a4a55;line-height
 .duel .step.t1{color:var(--ink)}
 
 /* ================= R2L-LIVE-MIX (built to _ops/outbox/osad-live-mix/shots L0-L5). New classes only. ================= */
-svg.mon{display:block}
 /* setup: the line-up and the 2-column team names */
 .lu{display:flex;flex-direction:column;gap:0.4375rem}
 .lu .r{display:grid;grid-template-columns:2.25rem 2.75rem 1fr auto;gap:0.625rem;align-items:center;background:var(--soft);border-radius:1rem;padding:0.125rem 0.5rem;min-height:3.5rem}
@@ -291,16 +290,16 @@ svg.mon{display:block}
 .teams2x .teamrow i{width:2.5rem;height:2.5rem;font-size:1.25rem}
 .teams2x .teamrow .name{font-size:1.1875rem}
 .shuf{display:flex;align-items:center;gap:0.75rem}
-.wrap .panel .opts{margin-top:auto}
+.opts.lm-opts{margin-top:auto}
 /* Xếp tranh */
 .pics.po{flex:1}
 .pc .lt{position:absolute;left:0.5rem;bottom:0.5rem;width:2.75rem;height:2.75rem;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:1.5rem;z-index:1}
-.pc .nm{position:absolute;right:0.5rem;top:0.5rem;width:3.25rem;height:3.25rem;border-radius:1rem;background:var(--sun);display:grid;place-items:center;font-size:2rem;box-shadow:0 0.25rem 0 var(--sun2);z-index:1}
+.pc .onum{position:absolute;right:0.5rem;top:0.5rem;width:3.25rem;height:3.25rem;border-radius:1rem;background:var(--sun);display:grid;place-items:center;font-size:2rem;box-shadow:0 0.25rem 0 var(--sun2);z-index:1}
 .ordline{background:#fff;border-radius:1.25rem;padding:0.5rem 1.25rem;display:flex;align-items:center;justify-content:center;gap:0.875rem;font-size:1.75rem;box-shadow:0 0.25rem 0 #0b2a4a22}
 .ordline i{font-style:normal;background:var(--sun);border-radius:0.625rem;width:2.5rem;height:2.5rem;display:grid;place-items:center}
 .ordline i.ph{background:#e4ecf4;color:#8aa0b5}
 .ordline span{color:#6a8199;font-size:1.125rem;font-weight:500}
-div.pc{cursor:default}
+.po .pc,.sidepic .pc{cursor:default}
 /* Đấu quái vật */
 .hearts{letter-spacing:0.0625rem;font-size:1.125rem}
 .hp{width:100%;background:#fff;border-radius:1rem;padding:0.375rem 0.75rem 0.5rem;box-shadow:0 0.25rem 0 #0b2a4a22;margin-bottom:0.375rem}
@@ -310,14 +309,13 @@ div.pc{cursor:default}
 .hp .seg i.on{background:var(--mon)}
 .hp .seg i.lost{background:#ffd9d9;outline:0.125rem dashed #f0a9a9;outline-offset:-0.125rem}
 .q.bm{position:relative;left:auto;top:auto;transform:none;width:100%}
-.qhead .qtxt{font-size:2.125rem}
-.a.right{outline:0.25rem solid #22b85f55}
+.q.bm .qhead .qtxt{font-size:2.125rem}
+.q.bm .a.right{outline:0.25rem solid #22b85f55}
 .msgline{border-radius:0.875rem;padding:0.5rem 0.875rem;font-size:1.125rem;background:#dff5e7;color:#13843f}
 .msgline.soft{background:#fff6d6;color:#8a5a00}
 .q.bm.over{align-items:center;text-align:center;padding:2rem}
 .bigline{font-size:2.25rem;line-height:1.2}
 .bigline.good{color:#13843f}
-.main .a:disabled{opacity:1}
 /* Từ bóng ma */
 .gtxt{padding:1.25rem 1.5rem;font-size:2.75rem;line-height:1.45;display:flex;flex-direction:column;justify-content:center;gap:0.875rem}
 .gw-blank{display:inline-flex;align-items:center;gap:0.5rem;background:#efe8ff;border:0.1875rem dashed var(--mon);color:var(--mon);border-radius:1rem;padding:0 0.875rem;font-size:2.5rem;vertical-align:middle;line-height:1.25}
@@ -346,7 +344,7 @@ div.pc{cursor:default}
 .vsent small{font-size:1.25rem;font-weight:500;color:#4a6178}
 /* Ai nói dối? */
 .lies{display:flex;flex-direction:column;gap:0.75rem;flex:1;justify-content:center}
-.side .card.box{flex:none}
+.side.lm-side .card.box{flex:none}
 .lie{display:flex;align-items:center;gap:0.875rem;border-radius:1.25rem;padding:0.75rem 1rem;font-size:2.125rem;line-height:1.15;background:var(--soft);box-shadow:0 0.25rem 0 #b9d9f2;text-align:left;width:100%;min-height:max(52px,3.25rem)}
 .lie b{width:3rem;height:3rem;border-radius:0.875rem;background:#fff;display:grid;place-items:center;font-size:1.625rem;flex:none}
 .lie.pickd{background:#fff3f3;box-shadow:0 0.25rem 0 #f0b3b3;outline:0.25rem solid #ff5b5b66}
@@ -363,6 +361,6 @@ div.pc{cursor:default}
 .step2{display:flex;gap:0.5rem;align-items:center;font-size:1rem}
 .step2 i{font-style:normal;width:1.75rem;height:1.75rem;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:#fff;font-size:0.9375rem;flex:none}
 .step2 i.d{background:var(--ok)}
-.side>.btn{width:100%}
+.side.lm-side>.btn{width:100%}
 @media (prefers-reduced-motion:reduce){.sndbar .wave.live i{animation:none}}
 .tip.ink{color:var(--ink);text-shadow:none}

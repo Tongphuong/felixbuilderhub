@@ -1,8 +1,7 @@
 // R2L-LIVE-MIX: round "Ai nói dối?". One of 3 real sentences has a word swapped (from the story's own "fix" data).
 // Step 1: the team finds the lie. Step 2: the team SAYS the true sentence aloud; the teacher taps "Nói đúng". Never an invented sentence.
-import { liePlan, lieTurns } from '../../lib/osad-games/live-mix.mjs';
+import { liePlan, lieTurns, lieLocate } from '../../lib/osad-games/live-mix.mjs';
 
-const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function createLie(c: any) {
   const S = () => c.G().li;
@@ -10,12 +9,12 @@ export function createLie(c: any) {
   const sents = () => c.T.pack.sentences;
   // the sentence text as HTML; `mode`: 'plain' (fake word as is), 'fake' (fake word red), 'gap' (a ? in place of the word), 'true' (the true word green)
   function sentHtml(it: any, mode: string) {
-    const text = sents()[it.s].text, re = new RegExp(escRe(it.word), 'i'), m = re.exec(text);
-    if (!m) return c.esc(text);
-    const cap = m[0][0] === m[0][0].toUpperCase();
+    const text = sents()[it.s].text, at = lieLocate(text, it.word);
+    if (!at) return c.esc(text);
+    const was = text.slice(at.i, at.i + at.len), cap = was[0] === was[0].toUpperCase();
     const fake = cap ? it.fake[0].toUpperCase() + it.fake.slice(1) : it.fake;
-    const a = c.esc(text.slice(0, m.index)), b = c.esc(text.slice(m.index + m[0].length));
-    const mid = mode === 'fake' ? `<span class="fake">${c.esc(fake)}</span>` : mode === 'gap' ? '<u>?</u>' : mode === 'true' ? `<u class="got">${c.esc(m[0])}</u>` : c.esc(fake);
+    const a = c.esc(text.slice(0, at.i)), b = c.esc(text.slice(at.i + at.len));
+    const mid = mode === 'fake' ? `<span class="fake">${c.esc(fake)}</span>` : mode === 'gap' ? '<u>?</u>' : mode === 'true' ? `<u class="got">${c.esc(was)}</u>` : c.esc(fake);
     return a + mid + b;
   }
   return {
@@ -46,7 +45,7 @@ export function createLie(c: any) {
       const next = last ? c.nextBtn() : '<button class="btn sun" data-act="li-next">Câu tiếp ▶</button>';
       return `${c.hdr(c.chips(solo ? -1 : G.turn))}
         <div class="stage two" style="grid-template-columns:1fr 24rem"><div class="lies">${rows}</div>
-        <div class="side"><div class="card box"><div class="step2"><i class="${s1 ? 'd' : ''}">${s1 ? '✓' : '1'}</i>${s1 ? 'Bước 1: tìm câu sai' : '<b>Bước 1: tìm câu sai</b>'}</div><div class="step2"><i class="${R.step === 3 ? 'd' : ''}">${R.step === 3 ? '✓' : '2'}</i>${s1 && R.step < 3 ? '<b>Bước 2: nói lại câu đúng</b>' : 'Bước 2: nói lại câu đúng'}</div>${say}</div>
+        <div class="side lm-side"><div class="card box"><div class="step2"><i class="${s1 ? 'd' : ''}">${s1 ? '✓' : '1'}</i>${s1 ? 'Bước 1: tìm câu sai' : '<b>Bước 1: tìm câu sai</b>'}</div><div class="step2"><i class="${R.step === 3 ? 'd' : ''}">${R.step === 3 ? '✓' : '2'}</i>${s1 && R.step < 3 ? '<b>Bước 2: nói lại câu đúng</b>' : 'Bước 2: nói lại câu đúng'}</div>${say}</div>
         <div class="sidepic" style="min-height:9rem;--np:${c.T.np}"><div class="pc" style="--p:${sents()[it.s].si}">${c.crop()}</div></div>${actions}</div></div>
         <div class="ctl"><span class="tip ink">Chưa đúng cũng không sao: nghe sách rồi thử lại.</span><span class="grow"></span>${next}</div>`;
     },
