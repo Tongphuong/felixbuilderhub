@@ -1356,6 +1356,7 @@ async function mixTeams(browser, assets, base, ok, dir) {
   ok('Giọng ngộ nghĩnh (4 teams): 8 turns, voice spin, Nghe sách then +5, +10 by key, the last slot says Kết thúc');
   await click(page, 'next-round');
   await page.waitForSelector('.stage.end');
+  if (dir) await page.screenshot({ path: path.join(dir, 'end-with-ghost-buttons.png') }); // the old screen whose "Play again" / "New story" are .btn.ghost
   assert.deepEqual(errors, [], 'no page errors in the 4-team journey');
   await context.close();
 }

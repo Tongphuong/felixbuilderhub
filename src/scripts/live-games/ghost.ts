@@ -32,7 +32,7 @@ export function createGhost(c: any) {
         return `${c.hdr(c.chips(-1))}<div class="stage"><div class="card line" style="margin:auto;padding:2.5rem 3.75rem">Truyện này chưa có câu nào để chơi vòng này. Mình sang vòng tiếp nhé!</div></div><div class="ctl"><span class="grow"></span>${c.nextBtn()}</div>`;
       }
       const it = cur(), s = c.T.pack.sentences[it.si], sp = ghostSplit(it), last = R.k >= R.plan.length - 1, shown = R.phase === 'shown';
-      const gap = shown ? `<span class="gword">${c.esc(sp.word)}</span>` : '<span class="ghost">👻 ?????</span>';
+      const gap = shown ? `<span class="gword">${c.esc(sp.word)}</span>` : '<span class="gw-blank">👻 ?????</span>';
       const text = `${c.esc(sp.before)} ${gap}${c.esc(sp.after)}`;
       const bar = R.phase === 'play' ? `<span>🔊 Sách đang đọc…</span><span class="wave live">${wave}</span><span class="stopx">⏸ dừng trước từ cuối</span>`
         : shown ? `<span>✓ Từ còn thiếu là “${c.esc(sp.word)}”</span>` : `<span>🤫 Sách đã im lặng: hô từ còn thiếu!</span><span class="wave">${wave}</span>`;

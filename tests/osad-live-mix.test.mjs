@@ -232,3 +232,19 @@ test('the Live page wires every round id, the 5 new files exist, and no teacher-
   }
   assert.ok(fs.readFileSync(new URL('../src/scripts/live-games/battle.ts', import.meta.url), 'utf8').includes('Ui da!'));
 });
+
+// ---------- CSS hygiene: the new rules must not restyle things the old screens already use ----------
+test('CSS: a new bare .class rule never reuses a class the old Live CSS already has; .ghost is only ever .btn.ghost', () => {
+  const css = fs.readFileSync(new URL('../src/styles/osad-live.css', import.meta.url), 'utf8');
+  const cut = css.indexOf('R2L-LIVE-MIX (built');
+  assert.ok(cut > 0, 'the new block is marked');
+  const classes = t => new Set([...t.replace(/\{[^}]*\}/g, '{}').matchAll(/\.([A-Za-z][\w-]*)/g)].map(m => m[1]));
+  const oldC = classes(css.slice(0, cut));
+  const bare = [...css.slice(cut).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].flatMap(m => m[1].split(',').map(x => x.trim())).filter(x => /^\.[A-Za-z][\w-]*$/.test(x)).map(x => x.slice(1));
+  const clash = bare.filter(c => oldC.has(c));
+  assert.deepEqual(clash, [], 'bare new rules that hit classes the old screens use');
+  for (const sel of [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].flatMap(m => m[1].split(',').map(x => x.trim()))) {
+    if (/\.ghost\b/.test(sel)) assert.match(sel, /\.btn\.ghost/, `".ghost" only as .btn.ghost: ${sel}`);
+  }
+  assert.ok(!/class="ghost"/.test(fs.readFileSync(new URL('../src/scripts/live-games/ghost.ts', import.meta.url), 'utf8')), 'the Ghost Words blank has its own class');
+});
