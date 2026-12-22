@@ -40,6 +40,7 @@ const say = (id: string, text: string) => { const node = el(id); node.textConten
 const home = () => '/read2lead' + (code ? '?code=' + encodeURIComponent(code) : '');
 
 function show(next: State) {
+  if (next !== 'watch') retellIdle();
   state = next;
   main.dataset.state = next; main.setAttribute('aria-busy', String(next === 'loading'));
   const visible: Record<State, string[]> = {
@@ -97,6 +98,7 @@ function setRecordButton(recording: boolean) {
 }
 
 function toReview(video: Blob, name: string, seconds: number) {
+  retellIdle();
   blob = video; blobName = name; blobSeconds = seconds;
   if (reviewUrl) URL.revokeObjectURL(reviewUrl);
   reviewUrl = URL.createObjectURL(video);
@@ -117,6 +119,7 @@ function cameraOff(reason = '') {
 }
 
 async function startRecording() {
+  // 'off' is transient: between "Bắt đầu quay" and the camera's answer nothing of the example shows; recording or a refusal (setRecordButton) sets the mode again.
   retellStop(); if (rt) { rt.mode = 'off'; paintFilm(); }
   say('hw-rec-status', '');
   const Recorder = (window as any).MediaRecorder as typeof MediaRecorder | undefined;
@@ -160,6 +163,7 @@ async function startRecording() {
 function stopRecording() { try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch { stopTimer(); stopCamera(); setRecordButton(false); } }
 
 function pick(file: File | undefined, statusId: string) {
+  retellIdle();
   if (!file) return;
   const problem = fileProblem(file);
   if (problem) { say(statusId, problem); return; }
@@ -442,6 +446,11 @@ function paintRetell() {
     h.append(row);
   }
 }
+// The page is hidden/left, or the child picks a ready-made video: the voice must stop (never narrates over another screen).
+function retellIdle() {
+  try { retellStop(); if (rt && rt.mode === 'playing') { rt.mode = 'idle'; filmIdx = 0; paintFilm(); } } catch { /* before the film screen exists */ }
+}
+(window as any).__rtState = () => ({ mode: rt ? rt.mode : null, paused: !rtAudio || rtAudio.paused });
 function retellStop() {
   rtTok++;
   if (rtTimer) { window.clearTimeout(rtTimer); rtTimer = 0; }
@@ -766,5 +775,6 @@ win.__state = () => ({ view, task: taskId, state, listening, speed, listens: wee
 el('hw-own-play').addEventListener('click', () => { if (el('hw-own').hidden || el('hw-own-video').getAttribute('src') === null) showOwnVideo(); void el<HTMLVideoElement>('hw-own-video').play().catch(() => { /* controls are on */ }); });
 // Re-record: only while unmarked. The next submit carries replace=1; a 409 already_marked flips the page to the marked state.
 el('hw-rerecord').addEventListener('click', async () => { replacing = true; releaseReview(); say('hw-rec-status', ''); if (!(await prepareWatch())) { replacing = false; } });
-window.addEventListener('pagehide', () => { stopTimer(); stopCamera(); uploading?.abort(); stopListening(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) retellIdle(); });
+window.addEventListener('pagehide', () => { retellIdle(); stopTimer(); stopCamera(); uploading?.abort(); stopListening(); });
 void load();

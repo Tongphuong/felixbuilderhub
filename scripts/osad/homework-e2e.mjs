@@ -682,7 +682,7 @@ async function filmRetell(browser, base, dir) {
       ok('retell: R1 -> listen to the end (strip follows, key words marked, lang=en, no ticks) -> R3 "Nghe lại" -> plays again');
       // 3. stop mid-way
       await h.page.click('#rt-pause'); await rtWait(h.page, 'idle');
-      assert.equal(await h.page.locator('#rt-sent').count(), 0); assert.notEqual(await h.page.evaluate(() => document.getElementById('hw-rec').dataset.recording), 'true');
+      assert.equal(await h.page.locator('#rt-sent').count(), 0); assert.notEqual(await h.page.evaluate(() => document.getElementById('hw-rec').dataset.recording), 'true'); assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped by Dừng');
       await sleep(1500); assert.equal(await rtMode(h.page), 'idle', 'stays stopped');
       ok('retell: "⏸ Dừng" stops and returns to R1');
       // 4. start filming while the example plays
@@ -692,7 +692,7 @@ async function filmRetell(browser, base, dir) {
       assert.equal(await h.page.locator('#rt-sent').count(), 0); assert.equal(await h.page.locator('#rt-listen').count(), 0);
       assert.equal(await h.page.evaluate(() => document.querySelector('.hw__liveel') && !document.querySelector('.hw__liveel').hidden), true, 'camera is live');
       await sleep(1500); assert.equal(await rtMode(h.page), 'rec', 'the voice does not move the screen on');
-      assert.equal(await h.page.evaluate(() => [...document.querySelectorAll('audio')].every(a => a.paused)), true);
+      assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped');
       ok('retell: pressing "Bắt đầu quay" while the example plays stops the voice, hides the sentence, and records');
       // 5. chips change with Tranh tiếp; last picture
       for (let i = 0; i < RT_NP; i++) {
@@ -710,6 +710,23 @@ async function filmRetell(browser, base, dir) {
       ok('retell: chips (starter + key words, lang=en) change with "Tranh tiếp"; ticks only on filmed pictures; last picture has "Xong" full width');
       await h.page.click('#hw-rec'); await poll(h.page, () => !document.getElementById('hw-review').hidden, null, 15000).catch(() => {});
       assert.deepEqual(h.errors, []);
+      await h.context.close(); }
+    // 5b. the voice stops when the page is hidden, and when a ready-made video is picked
+    { const h = await filmPage(br, base, { json: 'ok' });
+      await rtWait(h.page, 'idle'); await h.page.click('#rt-listen'); await rtWait(h.page, 'playing');
+      await h.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+      assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped when hidden');
+      await rtWait(h.page, 'idle');
+      await h.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); });
+      await h.page.click('#rt-listen'); await rtWait(h.page, 'playing');
+      const clipsBefore = (h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length;
+      const vf = path.join(tmp, 'story.mp4');
+      await h.page.setInputFiles('#hw-file', vf);
+      await poll(h.page, () => !document.getElementById('hw-review').hidden, null, 15000);
+      assert.equal(await h.page.evaluate(() => window.__rtState().paused), true, 'voice stopped after picking a video');
+      await sleep(2500);
+      assert.equal((h.sv.assetHits || []).filter(n => /^r\d/.test(n)).length, clipsBefore, 'no more clips asked after the review opened');
+      ok('retell: the voice stops when the page is hidden and when a ready-made video is picked');
       await h.context.close(); }
     // 6. a missing clip never stalls: the sentence shows ~4 s, then on
     { const h = await filmPage(br, base, { json: 'ok', missing: ['r2.mp3'] });

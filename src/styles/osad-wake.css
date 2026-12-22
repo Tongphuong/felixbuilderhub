@@ -155,7 +155,7 @@
 .rt-dots i.on { background: var(--sun); width: 16px; height: 16px; }
 .rt-dots span { margin-left: 6px; font: 800 15px var(--r2l-font-display); color: var(--soft); }
 .rt-help { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
-.rt-starter, .rt-kw { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 999px; font: 800 22px var(--r2l-font-display); color: var(--ink); white-space: nowrap; }
+.rt-starter, .rt-kw { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 999px; font: 800 22px var(--r2l-font-display); color: var(--ink); max-width: 100%; overflow-wrap: anywhere; }
 .rt-starter { background: var(--sun); }
 .rt-kw { background: #fff; }
 .hw[data-retell="1"] .wk-film { margin-bottom: 0; }
