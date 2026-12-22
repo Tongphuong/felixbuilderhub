@@ -1,5 +1,16 @@
 # Release — Read2Lead
 
+## Current release — R2L-SPEAK-FAIR (2026-12-22)
+
+- Task: R2L-SPEAK-FAIR
+- Buffet approved: 30e3ccf0 — round 2 report /tmp/claude-1000/s/344891575763/scratchpad/buffet-fair-r2.md (ledger tip-30e3ccf0cb3f…), full suite 4976 / 4972 pass / 0 fail / 4 skipped
+- Phương said deploy: 2026-12-22, "deploy to production"
+- Rollback: Worker read2lead-story-private-preview back to 563626c3-a3cd-422a-95d4-40480da3304b (`npx wrangler@4.129.0 versions deploy 563626c3-a3cd-422a-95d4-40480da3304b@100% --config ~/work/r2l-candidates/speak-fair-rc1/wrangler.release.json -y`); Pages back to deployment 14a865b1 (main 56cb0988) in the Cloudflare dashboard; R2 osad/config/wake.json back to {"stories":["L1_Jan_29"],"classes":["class-mrktknqh-wfisct"]}
+- Ships with it: SPK-HW (speaking homework link, Buffet r3 approved 4072e94b; paused by Phương, no child links exist yet; probe /api/speaking/state with a fake token must answer 401/403).
+- Candidate: ~/work/r2l-candidates/speak-fair-rc1 (code 30e3ccf0; base self-path-rc2). Rehearsal PASS (smoke, outbound 0). Real-Worker checks: live 35/35, homework 45/45; results 19/21 and say 17/19 — the 4 fails come from the fixed test week 14–20 Dec being closed now (board opens the empty week 21/12; Wake pays only while the week is open); re-run with the week moved forward: see AGENT_LOG.
+
+## Older release — R2L-GIFTS-FIX
+
 - Candidate version: R2L-GIFTS-FIX — gift delete, the free-gift hole, the photo mystery, the year-long photo cache, and a responsive grid — branch `claude/r2l-gifts-fix` (9dba2cd, f8e49cb, aa4a55d, 0ecdb4c, c92ab22, 691521e, 17021e8). FOUNDER GO GIVEN 2026-07-13 ("go and merge").
 - Staging URL: `https://claude-r2l-gifts-fix.felixbuilderhub.pages.dev/read2lead/gifts` (production: `https://felixbuilderhub.com/read2lead/gifts`)
 - Rollback commit or deployment: revert the three commits on main; Cloudflare Pages auto-redeploys. No schema change, no KV migration — the fix is inert against existing data.
