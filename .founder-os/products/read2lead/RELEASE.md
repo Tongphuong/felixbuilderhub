@@ -1,6 +1,14 @@
 # Release — Read2Lead
 
-## Current release — R2L-LIVE-MIX (2026-12-22)
+## Current release — R2L-RETELL-LADDER (2026-12-23)
+
+- Task: R2L-RETELL-LADDER
+- Buffet approved: lane M e8def95a (report /tmp/claude-1000/s/344891575763/scratchpad/buffet-retell-m.md); lane S 69c0cb09 round 2 (buffet-retell-s2.md, round 1 rejected: voice not stopped on pick/hide/leave, fixed); flake fix 6fae2750 test-only (buffet-retell-fix.md)
+- Phương said deploy: 2026-12-23, "deploy to production" (incl. the one-time example voice, about USD 1.20)
+- Rollback: Worker read2lead-story-private-preview back to 87d1eff3-c8e6-48e9-b177-6354f1f32d96 (`npx wrangler@4.129.0 versions deploy 87d1eff3-c8e6-48e9-b177-6354f1f32d96@100% --config ~/work/r2l-candidates/live-mix-rc1/wrangler.release.json -y`); Pages back to the deployment of main 5661c389 in the Cloudflare dashboard. The new R2 files (osad/games/<KEY>/retell.json, r1..r5.mp3) are harmless when left: the old screen never asks for them.
+- Candidate: ~/work/r2l-candidates/retell-rc1 (code 69c0cb09; base live-mix-rc1; homework page assets + new retell chunk; sourceChanged functions/lib/read2lead/osad-games.mjs). Rehearsal PASS (outbound 0). live 45, self-read 66, homework e2e 53, week-shifted say 19/19 + results 21/21 PASS.
+
+## Previous release — R2L-LIVE-MIX (2026-12-22)
 
 - Task: R2L-LIVE-MIX
 - Buffet approved: dd885372 — round 2 (ledger tip-dd885372…), full suite 4991 / 4987 pass / 0 fail / 4 skipped; targeted 159/159
