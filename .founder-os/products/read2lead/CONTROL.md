@@ -29,7 +29,7 @@
 - Files: spec `_ops/specs/SPEC_R2L_RETELL_LADDER.md` §4 (Mark, lane `mark-retell`: src/lib/osad-games/retell.mjs, functions/lib/read2lead/osad-games.mjs GAME_ASSETS, scripts/osad/prep-retell.mjs, tests/osad-retell.test.mjs) then §5 (Steve, lane `steve-retell` after M merges: read2lead-homework.ts, osad-homework-wake.ts if needed, osad-wake.css, UI tests, homework-e2e.mjs).
 - Done when: D1–D6 (spec §6): tests, drawings matched at 390/360, no-retell = today, e2e film path, Buffet approves each lane, release on his "deploy to production".
 - Token budget: Mark ~150k, Steve ~250k, Buffet ~120k (Max plan, not metered). Runtime: one-time voice ~USD 1.5 for 180 stories (Workers AI Aura-2), made at release with his deploy word.
-- Status: active (lane M building; drawings approved 2026-12-22)
+- Status: released 2026-12-23 on Phương's "deploy to production": Pages main 0d6a5a82 + Worker 76c626a4 @100% (new release base ~/work/r2l-candidates/retell-rc1); example voice 900 clips, about USD 1.19, uploaded to R2 osad/games/<KEY>/ (retell.json + r1..r5.mp3). Rollback in RELEASE.md. Open: wake_tries look ~2026-12-30; every new story month needs its example retell written before it is assigned.
 
 ## Previous task — R2L-LIVE-MIX (released 2026-12-22; Phương: "OK it works go ahead")
 
