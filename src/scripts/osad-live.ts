@@ -575,7 +575,7 @@ function r2HtmlSolo() {
   }).join('');
   const mid = done ? `<span class="r2txt">${esc(u.text)}</span>` : `<span class="r2txt ask">Which picture? <span class="vi">(${R.k + 1} / ${total}) · Bức tranh nào?</span></span>`;
   const main = !done ? '<button class="btn" data-act="r2-skip">Bỏ qua</button>' : last ? nextBtn() : '<button class="btn sun" data-act="r2-next">Câu tiếp ▶</button>';
-  const exit = done && last ? '' : '<button class="btn ghost" data-act="next-round">Next round ▶</button>';
+  const exit = done && last ? '' : '<button class="btn ghost" data-act="next-round">Vòng tiếp ▶</button>';
   const clock = G.opts.timer && !done ? `<div class="tbox${R.timing ? '' : ' idle'}" aria-hidden="true"><i style="--dur:10s"></i></div>` : '';
   return `<div class="stage solo2"><div class="lcol"><div class="pics" style="--np:${T.np}">${tiles}</div>${clock}
     <div class="row"><button class="btn" data-act="r2-replay">🔊 Play again</button>${mid}${exit}${main}</div></div>${denHtml()}</div>`;

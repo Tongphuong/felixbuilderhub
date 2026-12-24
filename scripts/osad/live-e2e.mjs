@@ -1411,6 +1411,7 @@ async function ladderTeams(browser, assets, base, ok, dir) {
   }
   await page.waitForFunction(() => window.__state().sub.phase === 'done', null, { timeout: 20000 });
   assert.match(await first(), /Hết truyện/); assert.equal(await page.locator('[data-act="next-round"]').first().isVisible(), true);
+  assert.equal((await st(page)).listened, 1, 'the stops round counts as one listen');
   assert.deepEqual(await sc(page), [30, 30, 50, 20]);
   await click(page, 'next-round');
 

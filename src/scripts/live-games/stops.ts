@@ -21,7 +21,7 @@ export function createStops(c: any) {
     const s = sents()[si];
     c.audio.playSeg(s.s, s.e, G.fast, c.lightChunks, () => {
       if (si + 1 < n) c.T.timer = setTimeout(() => go(si + 1), 250);
-      else { R.phase = 'done'; c.render(); }
+      else { G.listened++; R.phase = 'done'; c.render(); }
     });
   }
   return {
