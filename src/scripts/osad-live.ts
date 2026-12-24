@@ -10,16 +10,29 @@ import {
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
 import {
-  ROUND_INFO, LEGACY_LINEUP, LEGACY_NO, roundText, isLegal, isPlayable, chooseLineup, swapSlot, readLast, writeLast, LAST_KEY, liveSoloAward,
+  ROUND_INFO, LEGACY_LINEUP, LEGACY_NO, roundText, isPlayable, liveSoloAward, NEW_IDS, STEP_OF, STEPS, LESSON_MINUTES, stepName, availIds, truefalseItems,
+  chooseLadder, swapStep, withExtra, withoutExtra, ladderLegal, ladderMinutes, ladderNo, ladderIds, ladderSteps, isPlayableLadder, readLadderLast, writeLadderLast, LADDER_LAST_KEY,
 } from '../lib/osad-games/live-mix.mjs';
+import { parseRetell } from '../lib/osad-games/retell.mjs';
+import { parseMap } from '../lib/osad-games/storymap.mjs';
 import { createOrder } from './live-games/order';
 import { createBattle } from './live-games/battle';
 import { createGhost } from './live-games/ghost';
 import { createVoices } from './live-games/voices';
 import { createLie } from './live-games/lie';
+import { createRecall } from './live-games/recall';
+import { createWalk } from './live-games/walk';
+import { createStops } from './live-games/stops';
+import { createTrueFalse } from './live-games/truefalse';
+import { createBeforeAfter } from './live-games/beforeafter';
+import { createDisappear } from './live-games/disappear';
+import { createMap } from './live-games/map';
+import { createMissing } from './live-games/missing';
+import { createSilent } from './live-games/silent';
 
 const API = '/api/admin/osad-games';
 const STORE_KEY = 'osad-live-v1';
+const LAST_KEY = LADDER_LAST_KEY; // localStorage: the class's last lesson (line-up + story). The old osad-live-last is no longer read.
 const TEAMS = [{ name: 'Sun', icon: '☀' }, { name: 'Sky', icon: '☁' }, { name: 'Leaf', icon: '❦' }, { name: 'Berry', icon: '❤' }];
 const MONTH_NO: Record<string, number> = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
 const MSG_PACK = 'Không tải được gói game của truyện này. Bấm Thử lại.';
@@ -39,9 +52,9 @@ const storeClear = () => { mem = null; try { window.sessionStorage.removeItem(ST
 let G: any = null; // the running game (saved)
 const SU: any = { // setup screen
   stories: [], classes: [], classId: '', sel: '', teamsN: 4, names: TEAMS.map(t => t.name), kid: '', opts: { surprises: true, timer: false },
-  listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '', lineup: null, lineupKey: '',
+  listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '', ladder: null, ladderKey: '', extra: false, legacy: false, note: '', yst: { state: 'none', key: '', why: 'first' }, ytoken: 0,
 };
-const T: any = { pack: null, picUrl: '', units: [], np: 5, timer: 0, clock: 0, lockAt: 0, bump: -1, resume: false, resumeErr: '' };
+const T: any = { pack: null, picUrl: '', retell: null, map: null, yst: null, units: [], np: 5, timer: 0, clock: 0, lockAt: 0, bump: -1, resume: false, resumeErr: '' };
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -55,18 +68,21 @@ win.__state = () => ({
   stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.teamsN === 1 ? [soloName(SU.kid)] : SU.names.slice(0, SU.teamsN),
   turn: G ? G.turn : 0, tilesUsed: G ? [...G.tilesUsed] : [], found: foundNow(), listened: G ? G.listened : 0, ready: SU.load.state === 'ready',
   solo: G ? !!G.solo : SU.teamsN === 1, mood: G && G.solo && G.den ? G.den.m : 'calm',
-  lineup: G ? [...G.lineup] : SU.lineup ? [...SU.lineup] : [], rid: G && G.lineup ? G.lineup[G.round - 1] || '' : '',
+  lineup: G ? [...G.lineup] : SU.ladder ? ladderIds(SU.ladder) : [], steps: G ? [...(G.steps || [])] : SU.ladder ? ladderSteps(SU.ladder) : [], rid: G && G.lineup ? G.lineup[G.round - 1] || '' : '',
   sub: G && G.stage === 'game' ? roundSub() : null,
 });
 // A test hook (like __state): the e2e sets window.__lineup to pin the line-up; a real class never has it.
 // Where a new round keeps its own small state (module state G.ord / G.bat / G.gh / G.vo / G.li), this gives the e2e a read-only look at it.
 function roundSub() {
   const id = G.lineup[G.round - 1];
-  const o: any = { order: G.ord, battle: G.bat, ghost: G.gh, voices: G.vo, lie: G.li }[id as string];
+  const o: any = { order: G.ord, battle: G.bat, ghost: G.gh, voices: G.vo, lie: G.li, recall: G.rc, walk: G.wk, stops: G.sp, truefalse: G.tf, beforeafter: G.ba, disappear: G.di, map: G.mp, missing: G.ms, silent: G.sl }[id as string];
   return o ? JSON.parse(JSON.stringify(o)) : null;
 }
 // ---------- the line-up: which round is in which slot (G.lineup, 6 round ids) ----------
 const rid = (): string => G.lineup[G.round - 1];
+const MONSTER_IDS = ['order', 'ghost', 'voices', 'lie', 'battle', ...NEW_IDS]; // the solo screens that call the Monster "Quái vật"
+// The finished "Bản đồ truyện" stays on screen in the retell round when the map round was played earlier in this lesson.
+const mapDone = (): boolean => !!(T.map && G && G.lineup.includes('map') && G.lineup.indexOf('map') < G.round - 1);
 // The line under the round name that changes when ONE kid plays an old round (the other rounds' lines are in live-mix.mjs).
 const SOLO_ROUND: Record<number, { vi?: string }> = {
   2: { vi: 'Nghe câu, chỉ đúng tranh' },
@@ -84,16 +100,18 @@ const teamChip = (i: number, extra = '') => `<span class="team t${i + 1}${extra}
 // The round's name box ("Vòng N · name" + its Vietnamese help line) and what sits at the right of the top bar.
 function roundBox() {
   const id = rid(), d = (ROUND_INFO as any)[id];
-  return `<div class="round"><span class="no">${d.icon}</span><div><b>Vòng ${G.round} · ${d.name}</b><small>${(G.solo && (SOLO_ROUND[RN()] || {}).vi) || roundText(id, 'head', { solo: !!G.solo, np: T.np })}</small></div></div>`;
+  const step = G.steps && G.steps[G.round - 1] ? `${stepName(G.steps[G.round - 1])} · ` : '';
+  const help = (G.solo && (SOLO_ROUND[RN()] || {}).vi) || roundText(id, 'head', { solo: !!G.solo, np: T.np });
+  return `<div class="round"><span class="no">${d.icon}</span><div><b>Vòng ${G.round} · ${step}${d.name}</b><small>${help}${id === 'retell' && mapDone() ? ' · nhìn bản đồ truyện để nhớ' : ''}</small></div></div>`;
 }
 const hdr = (right: string) => `<div class="bar">${roundBox()}<span class="grow"></span>${right}</div>`;
 // The score chips. `turn` = the team whose turn it is (-1 = nobody).
 function chips(turn: number) {
-  if (G.solo) return soloChips(['order', 'ghost', 'voices', 'lie', 'battle'].includes(rid()) ? 'Quái vật' : 'Monster');
+  if (G.solo) return soloChips(MONSTER_IDS.includes(rid()) ? 'Quái vật' : 'Monster');
   return `<div class="teams" id="teams">${G.names.map((_: string, i: number) => teamChip(i, (turn === i ? ' turn' : '') + (T.bump === i ? ' bump' : ''))).join('')}</div>`;
 }
 function bar(_r?: number) {
-  if (G.solo) return hdr(soloChips(['order', 'ghost', 'voices', 'lie', 'battle'].includes(rid()) ? 'Quái vật' : 'Monster'));
+  if (G.solo) return hdr(soloChips(MONSTER_IDS.includes(rid()) ? 'Quái vật' : 'Monster'));
   const r = RN();
   return hdr(chips(r === 3 || r === 6 ? G.turn : -1));
 }
@@ -103,7 +121,7 @@ const teamBtns = (act: string, skip: number[] = [], picked = -1) => G.names.map(
 const teamBtn2 = (i: number, act: string, o: { label?: string; disabled?: boolean; chosen?: boolean } = {}) =>
   `<button class="btn tm t${i + 1}${o.chosen ? ' chosen' : ''}" data-act="${act}" data-t="${i}"${o.disabled ? ' disabled' : ''}><i>${TEAMS[i].icon}</i>${esc(G.names[i])}${o.label ? ' ' + o.label : ''}</button>`;
 // "Vòng tiếp ▶", or "Kết thúc ▶" on the last slot. `plain` = a quiet button (a way out in the middle of a round).
-const nextBtn = (plain = false) => `<button class="btn${plain ? '' : ' sun'}" data-act="next-round">${G.round >= 6 ? 'Kết thúc' : 'Vòng tiếp'} ▶</button>`;
+const nextBtn = (plain = false) => `<button class="btn${plain ? '' : ' sun'}" data-act="next-round">${G.round >= G.lineup.length ? 'Kết thúc' : 'Vòng tiếp'} ▶</button>`;
 
 function picBox(p: number) {
   const np = T.np, w = `calc((100% - 16px)/${np})`;
@@ -173,33 +191,92 @@ function weekKeys(): string[] {
   return [...set];
 }
 
-// ---- the line-up on the setup screen ----
+// ---- the ladder on the setup screen (R2L-LIVE-LADDER) ----
 const classKey = () => SU.classId || 'default';
 const lastRaw = (): string | null => { try { return window.localStorage.getItem(LAST_KEY); } catch (e) { return null; } };
 const newSeed = () => ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) % 900000 + 1;
-function pinned(): string[] | null { const p = win.__lineup; return isPlayable(p) ? [...p] : null; }
-// A fresh line-up when the class changes (it must differ from THAT class's last one). The teacher's own swaps stay while the class stays.
-function ensureLineup() {
-  const key = classKey();
-  if (SU.lineup && SU.lineupKey === key) return;
-  SU.lineupKey = key;
-  SU.lineup = pinned() || chooseLineup({ seed: newSeed(), last: readLast(lastRaw(), key) });
+// The e2e pins the line-up: window.__ladder = [{step,id}..] (a ladder) or window.__lineup = [id..] (today's fixed order, plays as before).
+function pinned(): { ladder: any[]; legacy: boolean } | null {
+  const l = win.__ladder, p = win.__lineup;
+  if (Array.isArray(l) && isPlayableLadder(l.map((e: any) => e && e.id), l.map((e: any) => e && e.step))) return { ladder: l.map((e: any) => ({ step: e.step, id: e.id })), legacy: false };
+  if (isPlayable(p)) return { ladder: p.map((id: string) => ({ step: STEP_OF[id] || 'tell', id })), legacy: true };
+  return null;
 }
-function rollLineup() { SU.lineup = chooseLineup({ seed: newSeed(), last: readLast(lastRaw(), classKey()) }); }
-function saveLast(lineup: string[]) {
-  try { window.localStorage.setItem(LAST_KEY, writeLast(lastRaw(), classKey(), lineup)); } catch (e) { /* blocked: the next lesson just starts fresh */ }
+// What this story can play: the pure rule is in live-mix.mjs (availIds); the page only counts.
+function availNow(): Set<string> {
+  const ready = !!T.pack && SU.load.state === 'ready', y = SU.yst;
+  const tf = ready ? truefalseItems(T.pack.sentences, T.pack.extra.fix, 1).length : 0;
+  return availIds({ np: ready ? T.np : 5, quizCount: ready ? quiz().length : 0, hasRetell: ready && !!T.retell, hasMap: ready && !!T.map, tfCount: tf, yestQuiz: ready && y.state === 'ok' ? y.quizN : 0 });
 }
+const lastEntry = () => readLadderLast(lastRaw(), classKey());
+// A fresh ladder when the class, the story or what can be played changes. The teacher's own swaps stay while those stay.
+function ensureLadder() {
+  const avail = availNow(), key = [classKey(), SU.sel, SU.load.state, SU.yst.state, SU.yst.key, [...avail].sort().join()].join('|');
+  if (SU.ladder && SU.ladderKey === key) return;
+  SU.ladderKey = key;
+  const pin = pinned();
+  if (pin) { SU.ladder = pin.ladder; SU.legacy = pin.legacy; return; }
+  SU.legacy = false;
+  const e = lastEntry();
+  SU.ladder = chooseLadder({ seed: newSeed(), last: e ? e.lineup : null, extra: SU.extra, avail });
+}
+function rollLineup() { const e = lastEntry(); SU.note = ''; SU.ladder = chooseLadder({ seed: newSeed(), last: e ? e.lineup : null, extra: SU.extra, avail: availNow() }); }
+function saveLast(lineup: any[], story: string) {
+  try { window.localStorage.setItem(LAST_KEY, writeLadderLast(lastRaw(), classKey(), lineup, story)); } catch (e) { /* blocked: the next lesson just starts fresh */ }
+}
+// Yesterday's story, for step 1: the story this class played last time (not today's). Loaded with its pictures only (no audio).
+async function loadYestPack(key: string) {
+  const d = await fetchJson(`${API}/${encodeURIComponent(key)}`);
+  const pack = d.approved;
+  if (!pack || !Array.isArray(pack.sentences) || !pack.extra || !Array.isArray(pack.extra.quiz)) throw new Error('bad_pack');
+  const r = await fetch(`${API}/${encodeURIComponent(key)}/asset/pic.jpg`, { credentials: 'same-origin' });
+  if (!r.ok) throw new Error('asset_pic');
+  const url = URL.createObjectURL(await r.blob());
+  try { const im = new Image(); im.src = url; await im.decode(); } catch (e) { URL.revokeObjectURL(url); throw e; }
+  return { key, title: pack.title, pack, picUrl: url, np: panelCount(pack.sentences), quizN: pack.extra.quiz.length };
+}
+async function refreshYest() {
+  const e = lastEntry(), yk = e ? e.story : '', token = ++SU.ytoken;
+  if (!yk || yk === SU.sel) { SU.yst = { state: 'none', key: yk, why: yk ? 'same' : 'first' }; return; }
+  if (T.yst && T.yst.key === yk) { SU.yst = { state: 'ok', key: yk, quizN: T.yst.quizN }; return; }
+  SU.yst = { state: 'loading', key: yk };
+  if (!G) render();
+  try {
+    const y = await loadYestPack(yk);
+    if (token !== SU.ytoken) { URL.revokeObjectURL(y.picUrl); return; }
+    if (T.yst) URL.revokeObjectURL(T.yst.picUrl);
+    T.yst = y; SU.yst = { state: 'ok', key: yk, quizN: y.quizN };
+  } catch (err) {
+    if (token !== SU.ytoken) return;
+    SU.yst = { state: 'fail', key: yk };
+  }
+  if (!G) render();
+}
+const plural = (n: number) => `${n} bước`;
 function lineupHtml() {
-  const np = T.pack && SU.load.state === 'ready' ? T.np : 5;
-  return (SU.lineup as string[]).map((id, i) => {
-    const d = (ROUND_INFO as any)[id], first = i === 0, speak = i === 5;
-    const act = first ? '<span class="fixedtxt">🔒 Luôn mở đầu</span>' : `<button class="swap" data-act="swap" data-slot="${i + 1}" aria-label="Đổi vòng ${i + 1}">⇄ Đổi</button>`;
-    return `<div class="r${first ? ' fx' : ''}" data-id="${id}"><span class="n">${i + 1}</span><span class="ic">${d.icon}</span><div><b>${d.name}${speak ? '<span class="tag">🎤 Nói to</span>' : ''}</b><small>${roundText(id, 'help', { np })}</small></div>${act}</div>`;
-  }).join('');
+  const np = T.pack && SU.load.state === 'ready' ? T.np : 5, l = SU.ladder as any[], y = SU.yst;
+  const rows: string[] = [];
+  const hasRecall = l[0] && l[0].step === 'recall';
+  if (!hasRecall) {
+    const why = y.why === 'same' ? 'Truyện hôm trước giống truyện hôm nay: bỏ qua' : y.state === 'fail' ? 'Không tải được truyện hôm trước: bỏ qua' : 'Lần đầu của lớp: bỏ qua';
+    rows.push(`<div class="r ld-r1 ld-skip" data-id="recall"><span class="n">1</span><span class="stp"><b style="font-size:0.9375rem">Nhớ lại</b></span><span class="ic">🔁</span><div><b>${ROUND_INFO.recall.name}</b><small>${why}</small></div><span class="fixedtxt">Bỏ qua</span></div>`);
+  }
+  l.forEach((e, i) => {
+    const d = (ROUND_INFO as any)[e.id], first = e.step === 'recall', speak = e.step === 'tell';
+    const lead = first && T.yst ? `<span class="th" aria-hidden="true" style="--img:url('${T.yst.picUrl}')"><em>${d.icon}</em></span>` : `<span class="ic">${d.icon}</span>`;
+    const help = first && T.yst ? `<b lang="en">${esc(T.yst.title)}</b>` : roundText(e.id, 'help', { np });
+    const no = ladderNo(l, i);
+    rows.push(`<div class="r${first ? ' ld-r1' : ''}" data-id="${e.id}"><span class="n"${no === '4b' ? ' style="font-size:0.9375rem"' : ''}>${no}</span><span class="stp"><b style="font-size:0.9375rem">${stepName(e.step)}</b></span>${lead}<div><b>${d.name}${speak ? '<span class="tag">🎤 Nói to</span>' : ''}</b><small>${help}</small></div><span class="ld-min">~${(STEPS as any)[e.step].min} phút</span><button class="swap" data-act="swap" data-i="${i}" aria-label="Đổi bước ${no}">⇄ Đổi</button></div>`);
+  });
+  return rows.join('');
+}
+function totalHtml() {
+  const x = ladderMinutes(SU.ladder), pct = Math.min(100, Math.round((x / LESSON_MINUTES) * 100));
+  return `<div class="ld-tot"><b>Tổng ≈ ${x} phút</b> · lớp ${LESSON_MINUTES} phút<span class="ld-bar"><i style="width:${pct}%"></i></span></div>`;
 }
 
 function renderSetup() {
-  ensureLineup();
+  ensureLadder();
   const week = weekKeys();
   const weekStories = SU.stories.filter((s: any) => week.includes(s.key));
   const older = SU.stories.filter((s: any) => !week.includes(s.key));
@@ -218,6 +295,7 @@ function renderSetup() {
   const L = SU.load;
   let ready = '<span class="ready wait">Chọn một truyện để bắt đầu</span>';
   if (L.state === 'loading') ready = `<span class="ready wait">Đang tải tiếng và tranh… ${L.step}/${L.total}<span class="prog-bar"><i style="width:${Math.round((100 * L.step) / L.total)}%"></i></span></span>`;
+  else if (L.state === 'ready' && SU.yst.state === 'loading') ready = '<span class="ready wait">Đang tải truyện hôm trước…</span>';
   else if (L.state === 'ready') ready = '<span class="ready" id="ready">✓ Đã tải xong tiếng và tranh<br><span class="vi">Mất mạng giữa giờ vẫn chơi được</span></span>';
   else if (L.state === 'error') ready = `<span class="ready err" role="alert">${esc(SU.error || MSG_LOAD)}</span><button class="btn" data-act="retry-load">Thử lại</button>`;
   const solo = SU.teamsN === 1;
@@ -234,10 +312,11 @@ function renderSetup() {
         <p class="vi">Chọn 1 đội: con chơi một mình với Quái vật.</p>
         <div class="opts lm-opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
       </div>
-      <div class="card panel"><div class="h2">3 · Hôm nay chơi <span class="vi">· Mỗi buổi một kiểu chơi mới</span></div>
-        <div class="lu" id="lineup">${lineupHtml()}</div>
-        <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button><span class="vi">Chạm “Đổi” để thay từng vòng. Vòng cuối luôn là vòng nói.</span></div>
-        <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' ? '' : ' disabled'}>Bắt đầu ▶</button>${ready}</div>
+      <div class="card panel"><div class="h2">3 · Hôm nay chơi <span class="vi">· ${plural(SU.ladder.length)} giúp lớp nhớ truyện</span></div>
+        <div class="lu${SU.ladder.length >= 7 ? ' sm' : ''}" id="lineup">${lineupHtml()}</div>
+        ${totalHtml()}
+        <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button>${SU.extra ? '<button class="btn ld-add on" data-act="extra" aria-pressed="true">✓ Đã thêm vòng Hiểu (~8 phút) · Bỏ</button>' : '<button class="btn ld-add" data-act="extra" aria-pressed="false">＋ Thêm 1 vòng Hiểu (~8 phút)</button>'}<span class="vi" role="status">${SU.note ? esc(SU.note) : 'Chạm “Đổi” để thay trò trong một bước. Bước cuối luôn là vòng nói.'}</span></div>
+        <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' && SU.yst.state !== 'loading' ? '' : ' disabled'}>Bắt đầu ▶</button>${ready}</div>
       </div>
     </div></div>`;
   if (solo) fitKidInput();
@@ -322,8 +401,11 @@ async function loadStory(key: string) {
     await im.decode();
     step();
     if (token !== SU.token) { URL.revokeObjectURL(url); return; }
+    const ex = await loadExtras(key, panelCount(pack.sentences)); // retell.json + voice and map.json: optional, a missing file only removes games
+    if (token !== SU.token) { URL.revokeObjectURL(url); return; }
     if (T.picUrl) URL.revokeObjectURL(T.picUrl);
     T.pack = pack; T.picUrl = url; T.units = buildUnits(pack.sentences); T.np = panelCount(pack.sentences);
+    T.retell = ex.retell; T.map = ex.map;
     SU.load = { state: 'ready', step: 4, total: 4 };
   } catch (e) {
     if (token !== SU.token) return;
@@ -331,7 +413,34 @@ async function loadStory(key: string) {
     const em = (e as Error).message;
     SU.error = em === 'no_audio' ? 'Trình duyệt này không phát được tiếng. Hãy mở bằng Chrome.' : em === 'bad_pack' ? MSG_PACK : MSG_LOAD;
   }
-  if (G) afterResumeLoad(); else render();
+  if (G) { afterResumeLoad(); if (SU.load.state === 'ready') reloadYestForResume(); } else { render(); if (SU.load.state === 'ready') refreshYest(); }
+}
+// Optional files of the story. Anything missing or not good is simply left out (never an error on screen).
+async function loadExtras(key: string, np: number) {
+  const out: { retell: any; map: any } = { retell: null, map: null };
+  const base = `${API}/${encodeURIComponent(key)}/asset/`;
+  try {
+    const r = await fetch(base + 'retell.json', { credentials: 'same-origin' });
+    const parsed = r.ok ? parseRetell(await r.json(), np) : null;
+    if (parsed) {
+      let blobs: Blob[] | null = [];
+      try {
+        const got = await Promise.all(parsed.lines.map(async (_: any, i: number) => { const a = await fetch(`${base}r${i + 1}.mp3`, { credentials: 'same-origin' }); if (!a.ok) throw new Error('clip'); return a.blob(); }));
+        blobs = got;
+      } catch (e) { blobs = null; } // any missing clip: no "Nghe" buttons
+      out.retell = { lines: parsed.lines, blobs };
+    }
+  } catch (e) { out.retell = null; }
+  try {
+    const r = await fetch(base + 'map.json', { credentials: 'same-origin' });
+    out.map = r.ok ? parseMap(await r.json()) : null;
+  } catch (e) { out.map = null; }
+  return out;
+}
+// A saved ladder game that is resumed: yesterday's pictures (for the strip of "Nhớ truyện hôm trước") come back too.
+async function reloadYestForResume() {
+  if (!G || !G.rc || !G.rc.key || (T.yst && T.yst.key === G.rc.key)) return;
+  try { T.yst = await loadYestPack(G.rc.key); if (G && T.resume) renderResume(); else if (G) render(); } catch (e) { /* the round still works without the picture strip */ }
 }
 function updateLoadProgress() {
   const bar = app.querySelector<HTMLElement>('.prog-bar i');
@@ -345,11 +454,11 @@ async function startGame() {
   const n = solo ? 2 : SU.teamsN;
   G = {
     v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: solo ? [soloName(SU.kid), 'Monster'] : SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
-    opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, lineup: [...SU.lineup], round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
+    opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, lineup: ladderIds(SU.ladder), ...(SU.legacy ? {} : { steps: ladderSteps(SU.ladder) }), round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
     tilesUsed: [], tileRes: {}, rec: { quizWrong: {} },
     ...(solo ? { solo: true, den: CALM() } : {}),
   };
-  saveLast(G.lineup); // the class remembers today's line-up, so the next lesson is different
+  saveLast(SU.ladder, SU.sel); // the class remembers today's line-up and story: tomorrow's lesson starts from them
   enterRound(1);
 }
 
@@ -362,9 +471,21 @@ const ctx: any = {
   // pay a team (T.bump marks its chip) / pay one result of the 1-kid table
   pay: (team: number, pts: number) => { G.scores = applyAward(G.scores, team, pts); T.bump = team; audio.ding(pts >= 10 ? 3 : 1); },
   soloPay: (round: string, result: string) => { const b = G.scores; G.scores = liveSoloAward(b, round, result); settleReaction(0, result, true, b); },
+  // R2L-LIVE-LADDER helpers: the story pictures as one panel / a strip of squares, the team (or the one kid) pay buttons, the retell voice
+  ldPic: (p: number, extra = '', style = '', inner = '') => `<div class="ld-pic${extra}" style="--np:${T.np};--x:${panelPosition(p, T.np)}%;--img:url('${T.picUrl}');${style}">${inner}</div>`,
+  strip: (np: number, url: string, lit: number[], mark: number, w = '3.25rem') => `<div class="ld-strip">${Array.from({ length: np }, (_, i) => `<span class="ld-sq${lit.includes(i) ? '' : ' dim'}${i === mark ? ' lit' : ''}" style="--p:${i};--w:${w};--np:${np};--img:${url ? `url('${url}')` : 'none'}"><i>${i + 1}</i></span>`).join('')}</div>`,
+  payBtns: (act: string, paid: number[], label = '+10', chosen = -1, off = false) => G.solo
+    ? `<button class="btn tm t1" data-act="${act}" data-t="0"${off || (paid || []).includes(0) ? ' disabled' : ''}><i>☀</i>${esc(G.names[0])} ${label}</button>`
+    : G.names.map((_: string, i: number) => teamBtn2(i, act, { label, disabled: off || (paid || []).includes(i), chosen: chosen === i })).join(''),
+  picBox, chunksHtml, lightChunks, dots, nextRound: () => nextRound(),
+  playClip: (i: number, done: (() => void) | null) => { const b = T.retell && T.retell.blobs && T.retell.blobs[i]; if (!b) { if (done) done(); return; } audio.playBlob(b, done || (() => {})); },
 };
-const MODS: Record<string, any> = { order: createOrder(ctx), battle: createBattle(ctx), ghost: createGhost(ctx), voices: createVoices(ctx), lie: createLie(ctx) };
-const MOD_PREFIX: Record<string, string> = { ord: 'order', bat: 'battle', gh: 'ghost', vo: 'voices', li: 'lie' };
+const MODS: Record<string, any> = {
+  order: createOrder(ctx), battle: createBattle(ctx), ghost: createGhost(ctx), voices: createVoices(ctx), lie: createLie(ctx),
+  recall: createRecall(ctx), walk: createWalk(ctx), stops: createStops(ctx), truefalse: createTrueFalse(ctx), beforeafter: createBeforeAfter(ctx),
+  disappear: createDisappear(ctx), map: createMap(ctx), missing: createMissing(ctx), silent: createSilent(ctx),
+};
+const MOD_PREFIX: Record<string, string> = { ord: 'order', bat: 'battle', gh: 'ghost', vo: 'voices', li: 'lie', rc: 'recall', wk: 'walk', sp: 'stops', tf: 'truefalse', ba: 'beforeafter', di: 'disappear', mp: 'map', ms: 'missing', sl: 'silent' };
 
 function enterRound(slot: number) {
   stopAll();
@@ -385,7 +506,7 @@ function enterRound(slot: number) {
 function nextRound() {
   stopAll();
   if (G.solo && RN() === 4) r4Close(); // the Monster is paid for the words nobody caught, once per set
-  if (G.round >= 6) { G.stage = 'end'; audio.tada(); render(); return; }
+  if (G.round >= G.lineup.length) { G.stage = 'end'; audio.tada(); render(); return; }
   enterRound(G.round + 1);
 }
 
@@ -781,13 +902,17 @@ function r5Go(si: number) {
 }
 
 // ---------- round 6: Retell relay ----------
+// The finished map (every box shown), beside the picture (teams) or as a thin strip under it (one kid).
+const mapBox = (b: any, cls = '') => `<div class="ld-mb sd${cls}"><div class="h" lang="en">${esc(b.q)}</div><div class="t" lang="en">${esc(b.a)}</div></div>`;
+const mapPanel = () => `<div class="ld-mside"><div class="ttl">🗺️ Bản đồ truyện</div>${T.map.boxes.map((b: any) => mapBox(b)).join('')}</div>`;
+const mapStrip = () => `<div class="ld-mstrip">${T.map.boxes.map((b: any) => mapBox(b)).join('')}</div>`;
 function r6HtmlSolo() {
   const R = G.r6, np = T.np, kid = esc(G.names[0]);
   if (R.done) {
     return `<div class="stage solo2"><div class="lcol"><div class="card line" style="margin:auto;padding:2.5rem 3.75rem"><span class="turn-say">🎉 Retell finished!</span>${kid} kể rất hay · Great retelling!</div></div>${denHtml()}</div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
   }
   return `<div class="stage solo2"><div class="lcol"><div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
-    <div class="card line" id="line"><span class="turn-say">${kid}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${dots(R.k, np)}</div>${denHtml()}</div>
+    <div class="card line" id="line"><span class="turn-say">${kid}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${mapDone() ? mapStrip() : ''}${dots(R.k, np)}</div>${denHtml()}</div>
     <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Hint</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${kid} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (with hint)</button><button class="btn" data-act="r6-skip">Skip ▶</button>
     <span class="grow"></span><span class="tip">Panel ${R.k + 1} of ${np} · Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
 }
@@ -798,8 +923,9 @@ function r6Html() {
     return `<div class="stage"><div class="card line" style="margin:auto;padding:40px 60px"><span class="turn-say">🎉 Retell relay finished!</span>Cả lớp kể rất hay · Great retelling!</div></div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
   }
   const t = G.turn;
-  return `<div class="stage"><div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
-    <div class="card line" id="line"><span class="turn-say">${esc(G.names[t])}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${dots(R.k, np)}</div>
+  const inner = `<div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
+    <div class="card line" id="line"><span class="turn-say">${esc(G.names[t])}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${dots(R.k, np)}`;
+  return `${mapDone() ? `<div class="stage withmap"><div class="ld-mcol">${inner}</div>${mapPanel()}</div>` : `<div class="stage">${inner}</div>`}
     <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Hint</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${esc(G.names[t])} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (with hint)</button><button class="btn" data-act="r6-skip">Skip ▶</button>
     <span class="grow"></span><span class="tip">Panel ${R.k + 1} of ${np} · Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
 }
@@ -854,7 +980,7 @@ function renderEndSolo() {
   const rematch = res.kind === 'kid' ? '' : '<button class="btn sun rematch" data-act="again">⚔ Rematch · Đấu lại</button>';
   const btns = res.kind === 'kid' ? '<button class="btn ghost" data-act="again">Play again</button><button class="btn ghost" data-act="new-story">New story</button>' : '<button class="btn ghost" data-act="new-story">New story</button>';
   app.innerHTML = `<div class="tv">${conf}
-    <div class="bar"><div class="round"><span class="no">${res.kind === 'kid' ? '🏆' : '🏁'}</span><div><b>${esc(G.title)} · finished!</b><small>Hết 6 vòng</small></div></div><span class="grow"></span>${btns}</div>
+    <div class="bar"><div class="round"><span class="no">${res.kind === 'kid' ? '🏆' : '🏁'}</span><div><b>${esc(G.title)} · finished!</b><small>Hết ${G.lineup.length} vòng</small></div></div><span class="grow"></span>${btns}</div>
     <div class="stage end soloend"><div class="left"><h1>${esc(res.title)}</h1>${res.line ? `<p class="endline">${res.line}</p>` : ''}
       <div class="duel"><div class="col">${res.kind === 'kid' ? '<span class="crown">👑</span>' : ''}<div class="step t1" style="height:${H.kid / 16}rem"><span class="nm">${kid}</span><span class="pts">${G.scores[0]}</span></div></div>
       <div class="col">${monsterSvg(face, 'mon ' + face + (res.kind === 'kid' ? ' lose' : ''))}<div class="step mn" style="height:${H.mon / 16}rem"><span>Monster</span><span class="pts">${G.scores[1]}</span></div></div></div></div>
@@ -875,7 +1001,7 @@ function renderEnd() {
   }).join('') : '<div class="miss none"><div>Cả lớp trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = [['8%', '12%', 't1', 20], ['22%', '6%', 't4', -30], ['38%', '16%', 't3', 50], ['52%', '5%', '', -10], ['30%', '28%', 't2', 70]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('');
   app.innerHTML = `<div class="tv">${conf}
-    <div class="bar"><div class="round"><span class="no">🏆</span><div><b>${esc(G.title)} · class finished!</b><small>Hết giờ chơi · 6 vòng · đã nghe truyện ${G.listened} lần</small></div></div><span class="grow"></span><button class="btn ghost" data-act="again">Play again</button><button class="btn ghost" data-act="new-story">New story</button></div>
+    <div class="bar"><div class="round"><span class="no">🏆</span><div><b>${esc(G.title)} · class finished!</b><small>Hết giờ chơi · ${G.lineup.length} vòng · đã nghe truyện ${G.listened} lần</small></div></div><span class="grow"></span><button class="btn ghost" data-act="again">Play again</button><button class="btn ghost" data-act="new-story">New story</button></div>
     <div class="stage end"><div class="left"><h1>${esc(winnerTitle(rows))}</h1><div class="pod">${pod}</div></div>
       <div class="card right-card"><div class="label">Explain again next time · Lần sau giảng lại</div>${miss}
       <div class="give">Nothing is saved about any child. · Không lưu gì về từng em.<br><b>Give 💎 by hand:</b> class page → <b>Thưởng</b> (as you do now).</div></div></div></div>`;
@@ -923,6 +1049,7 @@ function onTeam(t: number) {
   const r = RN(), id = rid();
   if (id === 'order' || id === 'ghost') { if (!G.solo || t === 0) MODS[id].team(t); return; }
   if (id === 'voices') { MODS.voices.teamKey(t); return; }
+  if (NEW_IDS.includes(id)) { if (!G.solo || t === 0) MODS[id].team(t); return; }
   if (!r) return; // battle and lie have no team keys
   if (G.solo) { if (r === 5 && t === 0) { soloStep(5, 'echo', false); render(); } return; } // solo has no team to choose
   if (r === 2) {
@@ -974,7 +1101,13 @@ function act(name: string, el: HTMLElement) {
     case 'next-round': nextRound(); break;
     case 'team': onTeam(+(d.t as string)); break;
     // setup: the line-up
-    case 'swap': SU.lineup = swapSlot(SU.lineup, +(d.slot as string), newSeed()); render(); break;
+    case 'swap': { const i = +(d.i as string), n = swapStep(SU.ladder, i, newSeed(), availNow()); SU.note = n[i] && n[i].id === SU.ladder[i].id ? 'Bước này chỉ có một trò thôi nhé.' : ''; SU.ladder = n; render(); break; }
+    case 'extra': {
+      SU.note = '';
+      if (SU.extra) { SU.extra = false; SU.ladder = withoutExtra(SU.ladder); }
+      else { const w = withExtra(SU.ladder, newSeed(), availNow()); if (w.length === SU.ladder.length) SU.note = 'Chưa thêm được vòng Hiểu cho truyện này.'; else { SU.extra = true; SU.ladder = w; } }
+      render(); break;
+    }
     case 'reroll': rollLineup(); render(); break;
     case 'prev': stepSentence(-1); break;
     case 'next': stepSentence(1); break;
@@ -1030,7 +1163,7 @@ app.addEventListener('input', e => {
 });
 app.addEventListener('change', e => {
   const t = e.target as HTMLSelectElement;
-  if (t.id === 'classSel') { SU.classId = t.value; autoPick(); }
+  if (t.id === 'classSel') { SU.classId = t.value; SU.ladder = null; autoPick(); refreshYest(); }
   else if (t.id === 'oldSel' && t.value) loadStory(t.value);
 });
 
@@ -1073,7 +1206,8 @@ document.addEventListener('keyup', e => { if (e.key === ' ' && G && G.stage === 
   try { const raw = storeGet(); saved = raw ? JSON.parse(raw) : null; } catch (e) { saved = null; }
   if (saved && saved.v === 1 && (saved.stage === 'game' || saved.stage === 'end') && saved.key && Array.isArray(saved.scores)) {
     G = saved; T.resume = true;
-    if (!isPlayable(G.lineup)) G.lineup = [...LEGACY_LINEUP]; // an old saved game (no line-up) goes on in today's fixed order
+    if (G.steps && isPlayableLadder(G.lineup, G.steps)) { /* a ladder game */ }
+    else { if (!isPlayable(G.lineup)) G.lineup = [...LEGACY_LINEUP]; delete G.steps; } // an old saved game (no line-up) goes on in today's fixed order
     loadStory(G.key);
     loadList().catch(() => {});
   } else loadList();

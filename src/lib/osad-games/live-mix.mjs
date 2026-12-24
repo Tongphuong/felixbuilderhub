@@ -1,6 +1,7 @@
 // R2L-LIVE-MIX: a different live lesson every time. Pure rules only: no DOM, no audio, no storage access (the page does the storage).
 // Spec: _ops/specs/SPEC_R2L_LIVE_MIX.md. Part 1 = the line-up (which 6 rounds, in which order). Part 2 = the rules of the 5 new rounds.
 import { rngFrom, mixSeed, shuffleSeeded, applyAward, nextTurn } from './engine.mjs';
+import { keyRanges } from './retell.mjs';
 
 // ---------- the 11 rounds ----------
 // `help` = the one line on the setup card; `head` / `headSolo` = the line under "Vòng N · name" at the top of the round.
@@ -15,6 +16,15 @@ export const ROUND_INFO = {
   battle: { icon: '⚔️', name: 'Đấu quái vật', help: 'Cả lớp cùng đấu với quái vật', head: 'Cả lớp cùng đấu một quái vật: đúng thì quái vật mất máu', headSolo: 'Con đấu với quái vật: trả lời đúng để quái vật mất máu' },
   ghost: { icon: '👻', name: 'Từ bóng ma', help: 'Sách im lặng, cả lớp hô từ còn thiếu', head: 'Sách đọc rồi im lặng: đội nào hô đúng từ còn thiếu?', headSolo: 'Sách đọc rồi im lặng: con hô đúng từ còn thiếu nhé' },
   lie: { icon: '🕵️', name: 'Ai nói dối?', help: 'Tìm câu bị đổi chữ, nói lại câu đúng', head: 'Một câu bị đổi chữ. Tìm ra rồi nói lại câu đúng nhé' },
+  recall: { icon: '🔁', name: 'Nhớ truyện hôm trước', help: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', head: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', headSolo: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé' },
+  walk: { icon: '🔍', name: 'Xem tranh đoán truyện', help: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra', head: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra' },
+  stops: { icon: '⏸️', name: 'Nghe và đoán', help: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp', head: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp' },
+  truefalse: { icon: '🧍', name: 'Đúng thì đứng', help: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', head: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', headSolo: 'Con đấu với quái vật: đoán đúng thì quái vật mất máu' },
+  beforeafter: { icon: '↔️', name: 'Trước hay sau?', help: 'Chuyện nào xảy ra trước trong truyện?', head: 'Chuyện nào xảy ra trước trong truyện?' },
+  disappear: { icon: '🫥', name: 'Truyện biến mất', help: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', head: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', headSolo: 'Con đọc to; mỗi lần chạm, thêm chữ biến mất' },
+  map: { icon: '🗺️', name: 'Bản đồ truyện', help: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao', head: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao' },
+  missing: { icon: '❔', name: 'Tranh nào biến mất?', help: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì', head: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì' },
+  silent: { icon: '🤫', name: 'Tranh không lời', help: 'Nhìn tranh, kể bằng lời của con', head: 'Nhìn tranh, kể bằng lời của con' },
   voices: { icon: '🎭', name: 'Giọng ngộ nghĩnh', help: 'Đọc câu sách bằng giọng robot, chuột…', head: 'Cả đội đọc câu sách bằng giọng quay được', headSolo: 'Con đọc câu sách bằng giọng quay được' },
 };
 export const MIDDLE = ['pic', 'tiles', 'fix', 'order', 'battle', 'ghost', 'lie'];
@@ -281,10 +291,234 @@ export const LIVE_SOLO_POINTS = {
   ghost: { shout: [10, 0], show: [0, 5] },
   voices: { read: [10, 0], help: [5, 0] },
   lie: { say: [10, 0], help: [5, 0], wrong: [0, 5] },
+  // R2L-LIVE-LADDER: the kid is paid, the Monster never gets points for a wrong guess here (nothing harsh in the memory rounds).
+  recall: { right: [10, 0] },
+  walk: { say: [10, 0] },
+  stops: { right: [10, 0] },
+  beforeafter: { right: [10, 0] },
+  disappear: { done: [10, 0] },
+  map: { say: [10, 0] },
+  missing: { right: [10, 0] },
+  silent: { say: [10, 0], help: [5, 0] },
 };
 export function liveSoloAward(scores, round, result) {
   const row = Object.prototype.hasOwnProperty.call(LIVE_SOLO_POINTS, round) ? LIVE_SOLO_POINTS[round] : null;
   const pts = row && Object.prototype.hasOwnProperty.call(row, result) ? row[result] : null;
   if (!pts || scores.length < 2) return [...scores];
   return applyAward(applyAward(scores, 0, pts[0]), 1, pts[1]);
+}
+
+// =====================================================================================================================
+// R2L-LIVE-LADDER: the 6-step memory ladder (replaces the random line-up) and the pure rules of the 9 new rounds.
+// Spec: _ops/specs/SPEC_R2L_LIVE_LADDER.md. A line-up is a list of { step, id }, 5-7 long.
+// =====================================================================================================================
+export const STEP_ORDER = ['recall', 'guess', 'listen', 'understand', 'remember', 'tell'];
+export const STEPS = {
+  recall: { no: 1, name: 'Nhớ lại', pool: ['recall'], manual: [], min: 4 },
+  guess: { no: 2, name: 'Đoán', pool: ['walk'], manual: [], min: 5 },
+  listen: { no: 3, name: 'Nghe', pool: ['listen', 'stops'], manual: [], min: 6 },
+  understand: { no: 4, name: 'Hiểu', pool: ['battle', 'order', 'lie', 'tiles', 'pic', 'fix', 'truefalse', 'beforeafter'], manual: [], min: 8 },
+  remember: { no: 5, name: 'Ghi nhớ', pool: ['disappear', 'map', 'missing', 'ghost'], manual: [], min: 8 },
+  tell: { no: 6, name: 'Kể lại', pool: ['retell', 'silent'], manual: ['echo', 'voices'], min: 10 },
+};
+export const LESSON_MINUTES = 60;
+export const NEW_IDS = ['recall', 'walk', 'stops', 'truefalse', 'beforeafter', 'disappear', 'map', 'missing', 'silent'];
+export const STEP_OF = Object.fromEntries(STEP_ORDER.flatMap(k => [...STEPS[k].pool, ...STEPS[k].manual].map(id => [id, k])));
+// What a step falls back to when nothing in its pool can be played with this story (step 2 always works).
+export const STEP_FALLBACK = { guess: 'walk', listen: 'listen', understand: 'battle', remember: 'ghost', tell: 'retell' };
+// Pairs that may not both be in one lesson: they would use the same questions (tiles/battle) or the same wrong-word data (fix/lie/truefalse).
+export const CLASH = [...EXCLUDE, ['fix', 'truefalse'], ['lie', 'truefalse']];
+const clashes = (a, b) => CLASH.some(([x, y]) => (a === x && b === y) || (a === y && b === x));
+const hasFn = avail => (avail == null ? () => true : avail instanceof Set ? id => avail.has(id) : Array.isArray(avail) ? id => avail.includes(id) : () => true);
+
+// The pure test of "what can this story play": the page counts, this decides.
+export function availIds({ np = 5, quizCount = 0, hasRetell = false, hasMap = false, tfCount = 0, yestQuiz = 0 } = {}) {
+  const all = Object.keys(ROUND_INFO).filter(id => !NEW_IDS.includes(id));
+  const out = new Set([...all, 'walk']);
+  if (yestQuiz >= 3) out.add('recall');
+  if (hasRetell && np >= 2) { out.add('stops'); out.add('missing'); out.add('disappear'); out.add('silent'); }
+  if (hasRetell && np >= 3) out.add('beforeafter');
+  if (tfCount >= 4) out.add('truefalse');
+  if (hasMap) out.add('map');
+  return out;
+}
+
+const sameIds = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x && b[i] && x.id === b[i].id);
+// The first "Hiểu" game (step 4); the extra "4b" is the second one.
+const understandIdx = l => l.map((e, i) => (e && e.step === 'understand' ? i : -1)).filter(i => i >= 0);
+export function ladderLegal(l) {
+  if (!Array.isArray(l) || l.length < 5 || l.length > 7) return false;
+  const steps = l.map(e => (e && typeof e === 'object' ? e.step : ''));
+  const want = [...(steps[0] === 'recall' ? ['recall'] : []), 'guess', 'listen', 'understand'];
+  const extra = steps.filter(x => x === 'understand').length === 2;
+  const exp = [...want, ...(extra ? ['understand'] : []), 'remember', 'tell'];
+  if (steps.length !== exp.length || steps.some((x, i) => x !== exp[i])) return false;
+  const ids = l.map(e => e.id);
+  if (new Set(ids).size !== ids.length) return false;
+  if (!l.every(e => { const d = STEPS[e.step]; return d && (d.pool.includes(e.id) || d.manual.includes(e.id)); })) return false;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (clashes(ids[i], ids[j])) return false;
+  return true;
+}
+// A looser check for a saved game or a test pin: known ids, no id twice, 5-7 long (the pools are not checked).
+export const isPlayableLadder = (ids, steps) => Array.isArray(ids) && Array.isArray(steps) && ids.length === steps.length && ids.length >= 1 && ids.length <= 12
+  && new Set(ids).size === ids.length && ids.every(id => Object.prototype.hasOwnProperty.call(ROUND_INFO, id)) && steps.every(s => typeof s === 'string');
+export const ladderIds = l => l.map(e => e.id);
+export const ladderSteps = l => l.map(e => e.step);
+export const ladderMinutes = l => l.reduce((n, e) => n + (STEPS[e.step] ? STEPS[e.step].min : 0), 0);
+// "1".."6", and "4b" for the extra Hiểu game.
+export function ladderNo(l, i) {
+  const e = l[i];
+  if (!e) return '';
+  const u = understandIdx(l);
+  return e.step === 'understand' && u.length === 2 && u[1] === i ? '4b' : String(STEPS[e.step].no);
+}
+export const stepName = step => (STEPS[step] ? STEPS[step].name : '');
+
+function pickFor(step, seed, attempt, has, taken, tag = '') {
+  const d = STEPS[step];
+  const cands = shuffleSeeded(d.pool.filter(id => has(id) && !taken.includes(id) && taken.every(t => !clashes(t, id))), mixSeed(seed, 'ladder-' + step + tag, attempt));
+  if (cands.length) return cands[0];
+  const fb = STEP_FALLBACK[step];
+  return fb && !taken.includes(fb) && taken.every(t => !clashes(t, fb)) ? fb : null;
+}
+function drawLadder(seed, attempt, extra, has) {
+  const out = [], taken = [];
+  const add = (step, tag) => { const id = pickFor(step, seed, attempt, has, taken, tag); if (!id) return false; out.push({ step, id }); taken.push(id); return true; };
+  if (has('recall')) out.push({ step: 'recall', id: 'recall' }), taken.push('recall');
+  for (const step of ['guess', 'listen', 'understand']) if (!add(step, '')) return null;
+  if (extra && !add('understand', '-b')) return null;
+  for (const step of ['remember', 'tell']) if (!add(step, '')) return null;
+  return out;
+}
+// A fresh legal line-up from the seed. `avail` = the ids this story can play. Never equal to `last`; the step 4 game differs from last's
+// step 4 whenever another is possible.
+export function chooseLadder({ seed = 1, last = null, extra = false, avail = null } = {}) {
+  const has = hasFn(avail), hasLast = ladderLegal(last);
+  const u4 = l => { const i = understandIdx(l)[0]; return i === undefined ? '' : l[i].id; };
+  let first = null;
+  for (const strict of [true, false]) {
+    for (let k = 0; k < 300; k++) {
+      const l = drawLadder(seed, k, extra, has);
+      if (!l || !ladderLegal(l)) continue;
+      if (!first) first = l;
+      if (!hasLast || (!sameIds(l, last) && (!strict || u4(l) !== u4(last)))) return l;
+    }
+  }
+  return first || drawLadder(seed, 0, false, () => true);
+}
+// Change ONE row to the next game of that step's pool + manual list that is not in the line-up, does not clash and can be played.
+// The manual-only games (echo, voices) are reachable here, never by the dice. If nothing fits the line-up comes back unchanged.
+export function swapStep(l, index, seed = 1, avail = null) {
+  if (!Array.isArray(l) || !l[index]) return Array.isArray(l) ? [...l] : l;
+  const has = hasFn(avail), e = l[index], d = STEPS[e.step];
+  if (!d) return [...l];
+  const list = [...d.pool, ...d.manual], at = list.indexOf(e.id), others = l.filter((_, i) => i !== index).map(x => x.id);
+  for (let k = 1; k <= list.length; k++) {
+    const id = list[(at + k + list.length) % list.length];
+    if (id === e.id) continue;
+    if (others.includes(id) || others.some(o => clashes(o, id))) continue;
+    if (!d.manual.includes(id) && !has(id)) continue;
+    return l.map((x, i) => (i === index ? { step: x.step, id } : x));
+  }
+  return [...l];
+}
+export function withExtra(l, seed = 1, avail = null) {
+  if (!ladderLegal(l) || understandIdx(l).length === 2) return l;
+  const has = hasFn(avail), ids = l.map(e => e.id), at = understandIdx(l)[0];
+  const cands = shuffleSeeded(STEPS.understand.pool.filter(id => has(id) && !ids.includes(id) && ids.every(t => !clashes(t, id))), mixSeed(seed, 'ladder-extra', 0));
+  if (!cands.length) return l;
+  return [...l.slice(0, at + 1), { step: 'understand', id: cands[0] }, ...l.slice(at + 1)];
+}
+export function withoutExtra(l) {
+  const u = Array.isArray(l) ? understandIdx(l) : [];
+  return u.length === 2 ? l.filter((_, i) => i !== u[1]) : l;
+}
+
+// ---------- remembering the last lesson per class (localStorage osad-live-ladder-last = { [classKey]: { lineup, story } }) ----------
+export const LADDER_LAST_KEY = 'osad-live-ladder-last';
+export function readLadderLast(raw, classKey) {
+  try {
+    const o = JSON.parse(raw || 'null');
+    const e = o && typeof o === 'object' ? o[classKey || 'default'] : null;
+    if (!e || typeof e !== 'object') return null;
+    const story = typeof e.story === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(e.story) ? e.story : '';
+    const lineup = Array.isArray(e.lineup) && ladderLegal(e.lineup) ? e.lineup.map(x => ({ step: x.step, id: x.id })) : null;
+    return story || lineup ? { lineup, story } : null;
+  } catch (err) { return null; }
+}
+export function writeLadderLast(raw, classKey, lineup, story) {
+  let o = {};
+  try { const p = JSON.parse(raw || 'null'); if (p && typeof p === 'object' && !Array.isArray(p)) o = p; } catch (err) { o = {}; }
+  o[classKey || 'default'] = { lineup: lineup.map(x => ({ step: x.step, id: x.id })), story: String(story || '') };
+  return JSON.stringify(o);
+}
+
+// ---------- shared text rules of the 9 rounds ----------
+// A retell line shown as a CHOICE loses its starter ("After that, ...") so the order is not given away.
+export function stripStarter(say) {
+  const t = String(say || '').replace(/^(First|Then|After that|Next|In the end),\s*/, '');
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
+}
+// Every kid in a team round is paid once per item: `paid` is a list of team numbers.
+export const payOnce = (paid, team) => (Array.isArray(paid) && !paid.includes(team) ? { ok: true, paid: [...paid, team] } : { ok: false, paid: paid || [] });
+
+// Nghe và đoán: the pauses are before the first sentence of picture floor(np/2) and of picture np-1 (one stop when np < 3).
+export function stopPlan(sentences, np) {
+  if (!Array.isArray(sentences) || np < 2) return [];
+  const pics = np < 3 ? [np - 1] : [...new Set([Math.floor(np / 2), np - 1])];
+  return pics.map(pic => ({ pic, si: sentences.findIndex(s => s.si === pic) })).filter(x => x.si > 0);
+}
+// 3 choices for "What happens next?": the retell line of the next picture + 2 others (seeded), shuffled.
+export function stopChoices(lines, pic, seed) {
+  const others = shuffleSeeded(lines.map((_, i) => i).filter(i => i !== pic), mixSeed(seed, 'stop-wrong', pic)).slice(0, 2);
+  return shuffleSeeded([pic, ...others].map(i => ({ text: stripStarter(lines[i].say), correct: i === pic })), mixSeed(seed, 'stop-order', pic));
+}
+
+// Đúng thì đứng: up to 8 sentences from the fix sets, at most one per sentence, about half of them FALSE (the fake word shown).
+export function truefalseItems(sentences, fixSets, seed, max = 8) {
+  const seen = new Set(), cand = [];
+  (fixSets || []).forEach(set => (set || []).forEach(f => {
+    const sent = sentences && sentences[f && f.s];
+    if (!sent || seen.has(f.s) || !f.word || !f.fake) return;
+    if (!lieLocate(sent.text, f.word)) return;
+    const swapped = lieSwap(sent.text, f.word, f.fake);
+    if (swapped === sent.text || String(f.fake).toLowerCase() === String(f.word).toLowerCase()) return;
+    seen.add(f.s);
+    cand.push({ s: f.s, word: f.word, fake: f.fake, text: sent.text, swapped });
+  }));
+  const pick = shuffleSeeded(cand, mixSeed(seed, 'tf-pick', 0)).slice(0, max);
+  const nFalse = Math.floor(pick.length / 2);
+  const falses = new Set(shuffleSeeded(pick.map((_, i) => i), mixSeed(seed, 'tf-false', 0)).slice(0, nFalse));
+  return pick.map((it, i) => ({ ...it, isFalse: falses.has(i), shown: falses.has(i) ? it.swapped : it.text }));
+}
+
+// Trước hay sau?: up to 5 different pairs i < j; A/B order shuffled. np < 3 gives one pair at most.
+export function pairsPlan(np, seed, count = 5) {
+  const all = [];
+  for (let i = 0; i < np; i++) for (let j = i + 1; j < np; j++) all.push([i, j]);
+  return shuffleSeeded(all, mixSeed(seed, 'ba-pairs', 0)).slice(0, count).map(([i, j], k) => {
+    const flip = rngFrom(mixSeed(seed, 'ba-flip', k))() < 0.5;
+    return { a: flip ? j : i, b: flip ? i : j, first: Math.min(i, j) };
+  });
+}
+
+// Tranh nào biến mất?: 3 turns, a different picture hidden each time.
+export function missingPlan(np, seed) { return shuffleSeeded(Array.from({ length: np }, (_, i) => i), mixSeed(seed, 'missing', 0)).slice(0, Math.min(3, np)); }
+
+// Truyện biến mất: the words of one retell line with their kind, then which are hidden at each of the 5 stages.
+export function disTokens(say, keys) {
+  const text = String(say || ''), keyAt = [];
+  let pos = 0;
+  for (const seg of keyRanges(text, keys)) { if (seg.key) keyAt.push([pos, pos + seg.t.length]); pos += seg.t.length; }
+  const comma = text.indexOf(','), starterEnd = comma >= 0 ? comma + 1 : 0, out = [];
+  for (const m of text.matchAll(/\S+/g)) {
+    out.push({ w: m[0], i: m.index, starter: m.index < starterEnd, key: keyAt.some(([a, b]) => m.index >= a && m.index < b) });
+  }
+  return out;
+}
+// stage 1 all shown, 2 key words hidden, 3 + half of the other words (seeded), 4 only the starter, 5 nothing.
+export function disHidden(tokens, stage, seed, lineIdx = 0) {
+  const others = tokens.map((t, i) => (!t.starter && !t.key ? i : -1)).filter(i => i >= 0);
+  const half = new Set(shuffleSeeded(others, mixSeed(seed, 'dis', lineIdx)).slice(0, Math.ceil(others.length / 2)));
+  return tokens.map((t, i) => (stage <= 1 ? false : stage === 2 ? t.key : stage === 3 ? t.key || half.has(i) : stage === 4 ? !t.starter : true));
 }

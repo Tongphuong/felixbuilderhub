@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  MIDDLE, SPEAK, ROUND_INFO, LEGACY_LINEUP, isLegal, isPlayable, chooseLineup, swapSlot, middleDiff, allLineups, readLast, writeLast, roundText,
+  MIDDLE, SPEAK, NEW_IDS, ROUND_INFO, LEGACY_LINEUP, isLegal, isPlayable, chooseLineup, swapSlot, middleDiff, allLineups, readLast, writeLast, roundText,
   orderLayout, orderInit, orderRight, orderWrong, orderSequence,
   battleInit, battleOptions, battleAnswer, battleNext, battlePay, BATTLE_HP, BATTLE_HEARTS, BATTLE_HEARTS_SOLO,
   ghostPlan, ghostSplit, VOICES, spinVoice, voicesTurns, voicesPlan, voicesTeam,
@@ -37,7 +37,7 @@ test('M1: 500 seeds give only legal line-ups, never equal to last, and at least 
     l.forEach(id => seen.add(id));
     last = seed % 3 === 0 ? null : l; // sometimes no history
   }
-  Object.keys(ROUND_INFO).forEach(id => assert.ok(seen.has(id), `${id} appears`));
+  Object.keys(ROUND_INFO).filter(id => !NEW_IDS.includes(id)).forEach(id => assert.ok(seen.has(id), `${id} appears`)); // the 9 new ladder rounds are in tests/osad-live-ladder.test.mjs
 });
 test('M1: a fixed seed and last always give the same line-up; the same seed gives a different one with another last', () => {
   const prev = chooseLineup({ seed: 99 });
@@ -230,7 +230,7 @@ test('solo points for the new rounds (kid first, Monster second); unknown result
 // ---------- the page uses all of it ----------
 test('the Live page wires every round id, the 5 new files exist, and no teacher-facing "cô"', () => {
   const page = fs.readFileSync(new URL('../src/scripts/osad-live.ts', import.meta.url), 'utf8');
-  ['createOrder', 'createBattle', 'createGhost', 'createVoices', 'createLie', 'swapSlot', 'chooseLineup', 'LAST_KEY'].forEach(n => assert.ok(page.includes(n), n));
+  ['createOrder', 'createBattle', 'createGhost', 'createVoices', 'createLie', 'swapStep', 'chooseLadder', 'LAST_KEY'].forEach(n => assert.ok(page.includes(n), n));
   for (const f of ['order', 'battle', 'ghost', 'voices', 'lie']) {
     const src = fs.readFileSync(new URL(`../src/scripts/live-games/${f}.ts`, import.meta.url), 'utf8');
     assert.ok(!/\bcô\b|Ouch!/.test(src), `${f}: no "cô", no "Ouch!"`);
