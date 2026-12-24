@@ -32,6 +32,9 @@
 - Status: active
 - Status notes:
   - 2026-12-24 pictures approved ("ok, keep What's missing as is, go ahead and build"); spec written; Lane M (Mark) started. Review page (private): https://claude.ai/artifact/DtyiL9srTuP5hVNxNvMB48.
+  - 2026-12-24 Lane M merged to local main ecd50c37 (Buffet approve, no MUST/SHOULD; npm test 5011/0 fail). 180 story maps written by Elon (~/work/onestory-data/games/content/map, check_maps.py 0 problems; prep-map 180/180). Lane S (Steve, steve-ladder) started from ecd50c37.
+  - 2026-12-24 evening: Phương "I want you to do this to the end, test it, i will go to sleep now. DO as you wish, I need the final version when i wake up" (release still waits for his "deploy to production"). Lane S: Buffet round 1 approve ef0d444f + 3 SHOULD → Steve fix round 1 → Buffet round 2 approve ddee28c3, no findings; merged to local main ddee28c3; lane closed. On main: npm test 5038/5034 pass/0 fail; live-e2e 34 team + 20 solo checks passed.
+  - 2026-12-24 NEXT (queued, his words): "I also want the kids to be able to produce language, not just memorize the story" → "finish the ladder first, then all 4 games plus Hot seat": step 7 "Make it yours" (Me too!, What if?, Question maker, New ending, Hot seat — Hot seat un-parked). Plan + pictures after this release.
 
 ## Previous task — R2L-RETELL-LADDER (released 2026-12-23)
 
