@@ -493,6 +493,7 @@ async function layoutCheck(page, label) {
     document.querySelectorAll('.q, .panel, .right-card, .box, .text, .lcol').forEach(el => { if (el.scrollHeight > el.clientHeight + 1) out.push('cut off: ' + el.className); });
     return out.slice(0, 8);
   });
+  if (bad.length && process.env.OSAD_FAILSHOT) await page.screenshot({ path: path.join(process.env.OSAD_FAILSHOT, label.replace(/\W+/g, '_') + '.png') });
   assert.deepEqual(bad, [], `${label}: layout`);
 }
 
@@ -884,7 +885,7 @@ async function soloSetup(browser, assets, base, ok) {
   assert.match(t, /2 · Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Quái vật/);
   assert.equal(await page.locator('input[data-kid]').getAttribute('maxlength'), '12');
   assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Player');
-  assert.match(await page.locator('#lineup .r').last().innerText(), /^6\s+\S+\s+Kể tiếp sức/, 'the line-up shows 6 rounds, the last one the pinned Kể tiếp sức');
+  assert.match(await page.locator('#lineup .r').last().innerText(), /^6\s+Kể lại\s+\S+\s+Kể tiếp sức/, 'the line-up shows 6 rounds, the last one the pinned Kể tiếp sức');
   assert.deepEqual((await st(page)).teams, ['Player']);
   await page.locator('input[data-kid]').fill('Minh');
   await click(page, 'teams-n', '[data-n="3"]');
@@ -1235,7 +1236,7 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 49 phút/); assert.ok(ladderLegal(ladderOf(s)));
   await shotSetup(page, 'A0c');
   await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
-  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"]').first().click(); await sleep(60); } };
+  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"], [data-act="mp-next"]').first().click(); await sleep(60); } };
   for (let i = 1; i < 7; i++) await advance();
   assert.equal((await st(page)).round, 7);
   await advance(); await page.waitForFunction(() => window.__state().stage === 'end');

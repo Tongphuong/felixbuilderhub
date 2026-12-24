@@ -34,8 +34,8 @@ export function createMap(c: any) {
       if (G.solo) c.soloPay('map', 'say'); else c.pay(t, 10);
       c.render();
     },
-    // "Xong": show what is still hidden, then go on
-    done() { const R = S(); if (R.shown.every(Boolean)) { c.nextRound(); return; } R.shown = R.shown.map(() => true); c.render(); },
+    // "Xong ▶": this round is finished (the finished map is shown beside the retell round either way)
+    done() { c.nextRound(); },
     act(name: string, el: HTMLElement) {
       if (name === 'mp-show') this.show(+(el.dataset.i as string));
       else if (name === 'mp-team') this.team(+(el.dataset.t as string));

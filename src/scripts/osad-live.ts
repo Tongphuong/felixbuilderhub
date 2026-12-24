@@ -32,7 +32,7 @@ import { createSilent } from './live-games/silent';
 
 const API = '/api/admin/osad-games';
 const STORE_KEY = 'osad-live-v1';
-const LAST_KEY = LADDER_LAST_KEY; // localStorage: the class's last lesson (line-up + story). The old osad-live-last is no longer read.
+const LAST_KEY = LADDER_LAST_KEY; // kept beyond this tab: only the class's last lesson (line-up + story). The old osad-live-last is no longer read.
 const TEAMS = [{ name: 'Sun', icon: '☀' }, { name: 'Sky', icon: '☁' }, { name: 'Leaf', icon: '❦' }, { name: 'Berry', icon: '❤' }];
 const MONTH_NO: Record<string, number> = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
 const MSG_PACK = 'Không tải được gói game của truyện này. Bấm Thử lại.';
@@ -257,7 +257,7 @@ function lineupHtml() {
   const np = T.pack && SU.load.state === 'ready' ? T.np : 5, l = SU.ladder as any[], y = SU.yst;
   const rows: string[] = [];
   const hasRecall = l[0] && l[0].step === 'recall';
-  if (!hasRecall) {
+  if (!hasRecall && !SU.legacy) { // (a pinned old line-up, used by tests only, has no step 1 at all)
     const why = y.why === 'same' ? 'Truyện hôm trước giống truyện hôm nay: bỏ qua' : y.state === 'fail' ? 'Không tải được truyện hôm trước: bỏ qua' : 'Lần đầu của lớp: bỏ qua';
     rows.push(`<div class="r ld-r1 ld-skip" data-id="recall"><span class="n">1</span><span class="stp"><b style="font-size:0.9375rem">Nhớ lại</b></span><span class="ic">🔁</span><div><b>${ROUND_INFO.recall.name}</b><small>${why}</small></div><span class="fixedtxt">Bỏ qua</span></div>`);
   }

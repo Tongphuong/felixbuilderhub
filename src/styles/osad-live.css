@@ -459,3 +459,5 @@ h1{color:#fff;font-size:2.125rem;text-shadow:0 0.1875rem 0 #0b2a4a55;line-height
 .ld-play{background:#efe8ff;border-radius:1rem;padding:0.5rem 0.875rem;font-size:1.125rem;color:#51309a}
 
 @media (max-width:900px){.ld-map{grid-template-columns:1fr}.ld-ar{display:none}.ld-mside{width:16rem}}
+.ld-row>.ld-ev{flex:1 1 0;min-width:0}
+.ld-pic.ref{outline:0.25rem solid var(--ok);outline-offset:0.125rem}
