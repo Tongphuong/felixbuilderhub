@@ -4,7 +4,7 @@ import { pairsPlan, stripStarter, payOnce } from '../../lib/osad-games/live-mix.
 
 export function createBeforeAfter(c: any) {
   const S = () => c.G().ba;
-  const lines = () => c.T.retell.lines;
+  const lines = () => (c.T.retell ? c.T.retell.lines : []);
   return {
     enter() { const G = c.G(); G.ba = { pairs: pairsPlan(c.T.np, G.seed), k: 0, shown: false, paid: [], pick: -1 }; c.render(); },
     html() {

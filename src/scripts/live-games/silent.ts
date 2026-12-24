@@ -5,7 +5,7 @@ import { payOnce } from '../../lib/osad-games/live-mix.mjs';
 
 export function createSilent(c: any) {
   const S = () => c.G().sl;
-  const line = (i: number) => c.T.retell.lines[i].say;
+  const line = (i: number) => c.T.retell && c.T.retell.lines[i] ? c.T.retell.lines[i].say : '';
   return {
     enter() { const G = c.G(); if (!G.solo) G.turn = 0; G.sl = { k: 0, model: false, paid: [], pre: false, solo: false }; c.render(); },
     html() {

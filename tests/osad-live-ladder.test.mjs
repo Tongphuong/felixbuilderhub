@@ -182,3 +182,28 @@ test('R: payOnce pays a team once per item; the solo table pays the kid and neve
   assert.deepEqual(liveSoloAward([0, 0], 'silent', 'help'), [5, 0]);
   assert.deepEqual(liveSoloAward([3, 4], 'recall', 'nope'), [3, 4]);
 });
+test('S3a: two fix sets sharing the same sentence give ONE true/false item for it', () => {
+  const sets = [[{ s: 0, word: 'red', fake: 'blue' }], [{ s: 0, word: 'fox', fake: 'cat' }, { s: 1, word: 'green', fake: 'purple' }]];
+  const it = truefalseItems(S, sets, 3);
+  assert.equal(it.filter(x => x.s === 0).length, 1, 'one item for sentence 0');
+  assert.equal(it.length, 2);
+});
+test('S3b: truefalse never sits with lie or fix, from chooseLadder, swapStep and withExtra (400 seeds)', () => {
+  const bad = l => ['lie', 'fix'].some(x => l.some(e => e.id === 'truefalse') && l.some(e => e.id === x));
+  let tf = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const l = chooseLadder({ seed, extra: seed % 2 === 0, avail: ALL });
+    assert.ok(!bad(l), 'choose ' + seed + ' ' + ladderIds(l));
+    const w = withExtra(chooseLadder({ seed, avail: ALL }), seed + 7, ALL);
+    assert.ok(!bad(w), 'extra ' + seed + ' ' + ladderIds(w));
+    for (let i = 1; i < l.length; i++) { const s = swapStep(l, i, seed * 3 + i, ALL); assert.ok(!bad(s), 'swap ' + seed + '/' + i + ' ' + ladderIds(s)); if (s.some(e => e.id === 'truefalse')) tf++; }
+  }
+  assert.ok(tf > 0, 'truefalse does appear, so the check is not empty');
+});
+test('S1: a key word right after a quote mark is a key word, and stage 2 hides it', () => {
+  const t = disTokens('Next, the pups say, "Woof!" to Pip.', ['Woof']);
+  const q = t.find(x => x.w === '"Woof!"');
+  assert.ok(q.key, 'quoted key word found');
+  assert.deepEqual(disHidden(t, 2, 5), t.map(x => x === q));
+  assert.ok(disTokens('Pip asks "What is it?"', ['What']).find(x => x.w.startsWith('"What')).key);
+});

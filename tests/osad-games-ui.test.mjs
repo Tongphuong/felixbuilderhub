@@ -271,7 +271,7 @@ test('solo: every Vietnamese and English line of the spec is on the screen, spel
   for (const line of [
     'Sai rồi, quái vật được điểm', 'Hết giờ, quái vật được điểm', 'Bỏ qua, quái vật được điểm', 'Sai 2 lần, quái vật được điểm',
     'Nghe câu, chỉ đúng tranh', 'Con chọn 1 ô rồi trả lời. Sai lần đầu vẫn còn một cơ hội', 'Nghe xong, con nhắc lại thật to',
-    'Còn một cơ hội! +5', 'Skip · Bỏ qua', 'Next sentence ▶', 'Back to the tiles ▶', '🔊 Play again', '🔊 Play the sentence',
+    'Còn một cơ hội! +5', 'Bỏ qua', 'Câu tiếp ▶', 'Back to the tiles ▶', '🔊 Play again', '🔊 Play the sentence',
     'Còn ${p.n} chữ sai chưa bắt được', 'Bắt hết chữ sai rồi!', 'Yum! +', 'Ouch!', 'Tên của con', 'Con sai thì quái vật được điểm', '2 · Người chơi',
     'Đến lượt con!', '${kid}, your turn!', '${kid} kể rất hay · Great retelling!', '⚔ Rematch · Đấu lại', 'Giảng lại',
   ]) assert.ok(s.includes(line), `missing: ${line}`);

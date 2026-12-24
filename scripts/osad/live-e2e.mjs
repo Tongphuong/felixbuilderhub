@@ -532,7 +532,7 @@ async function soloMain(browser, assets, base, ok) {
   assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ouch! Minh \+10/);
   await click(page, 'r2-next');
   await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
-  assert.match(await page.locator('[data-act="r2-skip"]').innerText(), /Skip · Bỏ qua/);
+  assert.match(await page.locator('[data-act="r2-skip"]').innerText(), /Bỏ qua/);
   await click(page, 'r2-skip'); sc = [10, 10];
   await expectScores(page, sc, 'skip: Monster +5');
   assert.match(await sayText(page), /Bỏ qua, quái vật được điểm/);
@@ -1159,7 +1159,7 @@ const startAt = async (page, base, setup = null) => { await page.goto(base + '/a
 async function ladderSetup(browser, assets, base, ok, dir) {
   FILES.retell = FILES.map = FILES.clips = true; FILES.failKey = '';
   const shotSetup = async (page, name) => {
-    for (const [w, h] of [[1280, 720], [1366, 768]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); }
+    for (const [w, h] of [[1280, 720], [1366, 768]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); const cut = await page.evaluate(() => [...document.querySelectorAll('#lineup .nm')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > e.closest('.r').getBoundingClientRect().right).map(e => e.textContent)); assert.deepEqual(cut, [], `${name} ${w}x${h}: every game name shows in full`); }
     await page.setViewportSize({ width: 1280, height: 720 }); await sleep(100);
   };
   // ---- A0b: the first lesson of the class: nothing saved, step 1 is skipped
@@ -1317,6 +1317,23 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   assert.deepEqual(rs.errors, []);
   ok('A saved ladder game resumes as a ladder');
   await rs.context.close();
+  // a saved ladder game stopped in "disappear"; after the reload retell.json and map.json are gone: no crash, the lesson moves on
+  const nf = await newPage(browser, assets, base, { lineup: null, ladder: ALL9, last: LAST_C1('L1_Jan_28') });
+  await startedPage(nf.page, base);
+  await gotoRound(nf.page, 'disappear');
+  await nf.page.reload();
+  FILES.retell = false; FILES.map = false;
+  try {
+    await nf.page.reload();
+    await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+    await click(nf.page, 'resume'); await sleep(400);
+    const sn = await st(nf.page);
+    assert.equal(sn.rid, 'retell', 'disappear, map, missing and silent need the missing files: the lesson moves on to the next round it can play');
+    assert.ok((await nf.page.locator('#app').innerText()).length > 20, 'the TV is not blank');
+    assert.deepEqual(nf.errors, []);
+  } finally { FILES.retell = FILES.map = FILES.clips = true; }
+  ok('A saved ladder game resumed without retell.json / map.json skips those rounds with no page error');
+  await nf.context.close();
 }
 
 const shotRound = async (page, dir, name, label) => { await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, name + '.png') }); await layoutCheck(page, label || name); };

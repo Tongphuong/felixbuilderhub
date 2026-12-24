@@ -11,7 +11,7 @@ export function createMissing(c: any) {
       const ar = `--ar:${(Math.min(0.5, 2.5 / np) / 1).toFixed(3)}`;
       const pics = Array.from({ length: np }, (_, p) => p === hid && !R.shown ? c.ldPic(p, ' slot', `--ar:${Math.min(0.5, 2.5 / np).toFixed(3)}`, '❔') : c.ldPic(p, p === hid ? ' ref' : '', `--ar:${Math.min(0.5, 2.5 / np).toFixed(3)}`, `<b>${p + 1}</b>`)).join('');
       const bottom = R.shown
-        ? `<div class="ld-q" lang="en" style="font-size:2.25rem;color:#13843f">Picture ${hid + 1}: <span style="color:var(--ink)">${c.esc(c.T.retell.lines[hid].say)}</span></div>`
+        ? `<div class="ld-q" lang="en" style="font-size:2.25rem;color:#13843f">Picture ${hid + 1}: <span style="color:var(--ink)">${c.esc(c.T.retell && c.T.retell.lines[hid] ? c.T.retell.lines[hid].say : '')}</span></div>`
         : `<div class="ld-q" lang="en" style="font-size:2.25rem;color:#51309a">What happens in it?</div>`;
       void ar;
       return `${c.hdr(c.chips(-1))}

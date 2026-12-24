@@ -5,7 +5,7 @@ import { disTokens, disHidden } from '../../lib/osad-games/live-mix.mjs';
 
 export function createDisappear(c: any) {
   const S = () => c.G().di;
-  const lines = () => c.T.retell.lines;
+  const lines = () => (c.T.retell ? c.T.retell.lines : []);
   const canPlay = () => !!(c.T.retell && c.T.retell.blobs);
   function playFrom(i: number, tok: number) {
     const R = S();

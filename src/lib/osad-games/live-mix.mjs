@@ -512,7 +512,7 @@ export function disTokens(say, keys) {
   for (const seg of keyRanges(text, keys)) { if (seg.key) keyAt.push([pos, pos + seg.t.length]); pos += seg.t.length; }
   const comma = text.indexOf(','), starterEnd = comma >= 0 ? comma + 1 : 0, out = [];
   for (const m of text.matchAll(/\S+/g)) {
-    out.push({ w: m[0], i: m.index, starter: m.index < starterEnd, key: keyAt.some(([a, b]) => m.index >= a && m.index < b) });
+    out.push({ w: m[0], i: m.index, starter: m.index < starterEnd, key: keyAt.some(([a, b]) => m.index < b && m.index + m[0].length > a) });
   }
   return out;
 }

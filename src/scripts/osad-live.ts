@@ -487,11 +487,22 @@ const MODS: Record<string, any> = {
 };
 const MOD_PREFIX: Record<string, string> = { ord: 'order', bat: 'battle', gh: 'ghost', vo: 'voices', li: 'lie', rc: 'recall', wk: 'walk', sp: 'stops', tf: 'truefalse', ba: 'beforeafter', di: 'disappear', mp: 'map', ms: 'missing', sl: 'silent' };
 
+// A round whose optional file (retell.json / map.json) is missing: never entered with a crash. On resume it is skipped; if it is ever reached anyway, a short note + Vòng tiếp.
+const NEEDS_RETELL = ['disappear', 'beforeafter', 'missing', 'silent'];
+const dataMissing = (id: string): boolean => (NEEDS_RETELL.includes(id) && !(T.retell && T.retell.lines)) || (id === 'map' && !(T.map && T.map.boxes));
+function skipMissingFrom(n: number) {
+  while (n <= G.lineup.length && dataMissing(G.lineup[n - 1])) n++;
+  if (n > G.lineup.length) { G.round = G.lineup.length; G.stage = 'end'; audio.tada(); render(); return; }
+  enterRound(n);
+}
+const noDataHtml = () => `${hdr(chips(-1))}<div class="stage"><div class="ld-card" style="align-items:center;justify-content:center;text-align:center"><div class="ld-q" style="font-size:2.25rem">Thiếu dữ liệu truyện, sang vòng tiếp</div></div></div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
+
 function enterRound(slot: number) {
   stopAll();
   G.round = slot;
   if (G.solo) G.den = CALM(); // the Monster calms down when a new round opens
   const id = rid(), r = RN();
+  if (dataMissing(id)) { render(); return; }
   if (MODS[id]) { MODS[id].enter(); return; }
   if (r === 1) { G.r1 = { si: 0, state: 'pause' }; render(); T.timer = setTimeout(() => r1Play(0), 400); }
   else if (r === 2) {
@@ -513,7 +524,8 @@ function nextRound() {
 function renderRound() {
   const r = RN(), mod = MODS[rid()];
   let html: string;
-  if (mod) html = mod.html();
+  if (dataMissing(rid())) html = noDataHtml();
+  else if (mod) html = mod.html();
   else {
     html = bar(r);
     if (r === 1) html += r1Html(); else if (r === 2) html += r2Html(); else if (r === 3) html += r3Html();
@@ -562,7 +574,7 @@ function r2HtmlSolo() {
     return `<button class="pc${c}" data-act="r2-pick" data-p="${p}" style="--p:${p}"${done ? ' disabled' : ''} aria-label="${i + 1}"><img src="${T.picUrl}" alt="" draggable="false"><b>${i + 1}</b></button>`;
   }).join('');
   const mid = done ? `<span class="r2txt">${esc(u.text)}</span>` : `<span class="r2txt ask">Which picture? <span class="vi">(${R.k + 1} / ${total}) · Bức tranh nào?</span></span>`;
-  const main = !done ? '<button class="btn" data-act="r2-skip">Skip · Bỏ qua</button>' : last ? nextBtn() : '<button class="btn sun" data-act="r2-next">Next sentence ▶</button>';
+  const main = !done ? '<button class="btn" data-act="r2-skip">Bỏ qua</button>' : last ? nextBtn() : '<button class="btn sun" data-act="r2-next">Câu tiếp ▶</button>';
   const exit = done && last ? '' : '<button class="btn ghost" data-act="next-round">Next round ▶</button>';
   const clock = G.opts.timer && !done ? `<div class="tbox${R.timing ? '' : ' idle'}" aria-hidden="true"><i style="--dur:10s"></i></div>` : '';
   return `<div class="stage solo2"><div class="lcol"><div class="pics" style="--np:${T.np}">${tiles}</div>${clock}
@@ -913,8 +925,8 @@ function r6HtmlSolo() {
   }
   return `<div class="stage solo2"><div class="lcol"><div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
     <div class="card line" id="line"><span class="turn-say">${kid}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${mapDone() ? mapStrip() : ''}${dots(R.k, np)}</div>${denHtml()}</div>
-    <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Hint</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${kid} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (with hint)</button><button class="btn" data-act="r6-skip">Skip ▶</button>
-    <span class="grow"></span><span class="tip">Panel ${R.k + 1} of ${np} · Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
+    <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Gợi ý</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${kid} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (có gợi ý)</button><button class="btn" data-act="r6-skip">Bỏ qua ▶</button>
+    <span class="grow"></span><span class="tip">Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
 }
 function r6Html() {
   if (G.solo) return r6HtmlSolo();
@@ -926,8 +938,8 @@ function r6Html() {
   const inner = `<div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
     <div class="card line" id="line"><span class="turn-say">${esc(G.names[t])}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${dots(R.k, np)}`;
   return `${mapDone() ? `<div class="stage withmap"><div class="ld-mcol">${inner}</div>${mapPanel()}</div>` : `<div class="stage">${inner}</div>`}
-    <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Hint</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${esc(G.names[t])} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (with hint)</button><button class="btn" data-act="r6-skip">Skip ▶</button>
-    <span class="grow"></span><span class="tip">Panel ${R.k + 1} of ${np} · Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
+    <div class="ctl"><button class="btn" data-act="r6-hint">🔊 Gợi ý</button><button class="btn ok" data-act="r6-award" data-p="10">✓ ${esc(G.names[t])} +10 <span class="key">R</span></button><button class="btn" data-act="r6-award" data-p="5">+5 (có gợi ý)</button><button class="btn" data-act="r6-skip">Bỏ qua ▶</button>
+    <span class="grow"></span><span class="tip">Tranh ${R.k + 1}/${np}</span>${nextBtn()}</div>`;
 }
 function r6Advance() {
   stopAll();
@@ -1029,6 +1041,7 @@ function afterResumeLoad() { if (T.resume) renderResume(); }
 async function resumeGame() {
   try { await audio.unlock(); } catch (e) { /* silent */ }
   T.resume = false;
+  if (G.stage === 'game' && dataMissing(rid())) { skipMissingFrom(G.round + 1); return; } // the saved round needs a file that is gone now
   // every round comes back paused: the teacher presses play, nothing starts talking by itself
   if (G.r1) G.r1.state = G.r1.state === 'done' ? 'done' : 'pause';
   if (G.r4) Object.assign(G.r4, { reading: false });

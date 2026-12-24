@@ -4,7 +4,7 @@ import { payOnce } from '../../lib/osad-games/live-mix.mjs';
 
 export function createMap(c: any) {
   const S = () => c.G().mp;
-  const boxes = () => c.T.map.boxes;
+  const boxes = () => (c.T.map ? c.T.map.boxes : []);
   return {
     enter() { const G = c.G(); G.mp = { shown: boxes().map(() => false), paid: boxes().map(() => []), cur: 0 }; c.render(); },
     html() {
