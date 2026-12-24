@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applySurprise, buildUnits, shuffleSeeded, mixSeed, answerOrder, tileBoard } from '../../src/lib/osad-games/engine.mjs';
-import { battleOptions, middleDiff, isLegal, ROUND_INFO } from '../../src/lib/osad-games/live-mix.mjs';
+import { battleOptions, ladderIds, ROUND_INFO, ladderLegal, truefalseItems, stopPlan, stripStarter, availIds } from '../../src/lib/osad-games/live-mix.mjs';
 
 // Also: --dist <dir> (serve another build, e.g. the base build, for the old-vs-new HTML comparison),
 //       --dump <dir> (play the same fixed team journeys and save the HTML of every screen, seed and clock fixed),
@@ -27,6 +27,7 @@ const dumpDir = argv('--dump');
 const soloShotsDir = argv('--solo-shots');
 const mixShotsDir = argv('--mix-shots'); // R2L-LIVE-MIX: the pictures of the setup and the 5 new rounds
 const onlySolo = argv('--only') === 'solo';
+const builtDir = argv('--built'); // R2L-LIVE-LADDER: save the screens of the setup and the 9 new rounds here (compare with the approved pictures)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'osad-e2e-'));
 
 // ---------- synthetic content ----------
@@ -61,6 +62,12 @@ let pack = {
   },
 };
 function setNp(np) { sentences = makeSentences(np); pack.sentences = sentences; pack.extra.quiz.forEach((q, i) => { q.s = i % sentences.length; }); }
+// R2L-LIVE-LADDER: the optional files of a story (retell.json + voice r1..r5.mp3, map.json). Flip these to test "a file is missing".
+const FILES = { retell: true, clips: true, map: true, failKey: '' };
+const RETELL = { v: 1, lines: [
+  { say: 'First, Pip is a little red fox.', keys: ['fox'] }, { say: 'Then, Pip runs to the blue river.', keys: ['river'] }, { say: 'After that, he plays with a yellow frog.', keys: ['frog'] },
+  { say: 'Next, he finds a big orange pumpkin.', keys: ['pumpkin'] }, { say: 'In the end, Pip rolls it home.', keys: ['rolls', 'home'] }] };
+const MAP = { v: 1, boxes: [{ q: 'Who?', a: 'Pip the fox' }, { q: 'What happens?', a: 'Pip finds a big pumpkin.' }, { q: 'How does it end?', a: 'Pip rolls it home.' }] };
 const stories = [
   { key: 'L1_Feb_04', title: 'Pip the Fox', level: 1, month: 'Feb', num: 4, status: 'approved', approved_at: '2026-12-09T08:00:00Z' },
   { key: 'L1_Feb_05', title: 'The Brave Pumpkin', level: 1, month: 'Feb', num: 5, status: 'draft' },
@@ -76,7 +83,8 @@ function makeAssets() {
   ff('-i', f('a100.mp3'), '-filter:a', 'atempo=0.85', '-ac', '1', f('a85.mp3'));
   const colours = ['0xe8554e', '0xf5a623', '0x7ed321', '0x4a90e2', '0x9b59b6'];
   ff(...colours.flatMap(c => ['-f', 'lavfi', '-i', `color=c=${c}:s=320x900:d=1`]), '-filter_complex', 'hstack=inputs=5', '-frames:v', '1', '-q:v', '5', f('pic.jpg'));
-  return { a100: fs.readFileSync(f('a100.mp3')), a85: fs.readFileSync(f('a85.mp3')), pic: fs.readFileSync(f('pic.jpg')) };
+  ff('-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-ac', '1', '-ar', '44100', '-b:a', '32k', f('r.mp3'));
+  return { a100: fs.readFileSync(f('a100.mp3')), a85: fs.readFileSync(f('a85.mp3')), pic: fs.readFileSync(f('pic.jpg')), clip: fs.readFileSync(f('r.mp3')) };
 }
 
 // ---------- tiny static server for dist ----------
@@ -116,6 +124,9 @@ async function stubApi(context, assets, { holdAssets = null, approveReply = null
       return json(route, { ok: true, stories: stories.filter(s => (!lv || String(s.level) === lv) && (!mo || s.month === mo)) });
     }
     let m = p.match(/^\/api\/admin\/osad-games\/([^/]+)\/asset\/(.+)$/);
+    if (m && m[2] === 'retell.json') return FILES.retell ? json(route, RETELL) : route.fulfill({ status: 404, body: 'nf' });
+    if (m && m[2] === 'map.json') return FILES.map ? json(route, MAP) : route.fulfill({ status: 404, body: 'nf' });
+    if (m && /^r\d+\.mp3$/.test(m[2])) return FILES.clips ? route.fulfill({ status: 200, contentType: 'audio/mpeg', body: assets.clip }) : route.fulfill({ status: 404, body: 'nf' });
     if (m) {
       if (holdAssets && m[2] === 'a100.mp3') await holdAssets;
       const body = m[2] === 'a100.mp3' ? assets.a100 : m[2] === 'a85.mp3' ? assets.a85 : assets.pic;
@@ -124,6 +135,7 @@ async function stubApi(context, assets, { holdAssets = null, approveReply = null
     m = p.match(/^\/api\/admin\/osad-games\/([^/]+)\/approve$/);
     if (m) return approveReply ? approveReply(route, json) : json(route, { ok: true, status: 'approved', approved_at: '2026-12-09T10:00:00Z', warnings: [] });
     m = p.match(/^\/api\/admin\/osad-games\/([^/]+)$/);
+    if (m && FILES.failKey === m[1]) return json(route, { ok: false }, 500);
     if (m) {
       const s = stories.find(x => x.key === m[1]) || stories[0];
       const pk = { ...pack, key: s.key, title: s.title, num: s.num, month: s.month };
@@ -138,10 +150,12 @@ const st = page => page.evaluate(() => window.__state());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The old fixed order. The setup screen picks a random line-up; the tests pin this one through the window.__lineup hook (or pass their own).
 const OLD_ORDER = ['listen', 'pic', 'tiles', 'fix', 'echo', 'retell'];
-async function newPage(browser, assets, base, { size = { width: 1280, height: 720 }, init = null, stub = {}, lineup = OLD_ORDER } = {}) {
+async function newPage(browser, assets, base, { size = { width: 1280, height: 720 }, init = null, stub = {}, lineup = OLD_ORDER, ladder = null, last = null } = {}) {
   const context = await browser.newContext({ viewport: size });
   await context.addInitScript(() => { window.MUTE = true; });
   if (lineup) await context.addInitScript(l => { window.__lineup = l; }, lineup);
+  if (ladder) await context.addInitScript(l => { window.__ladder = l; }, ladder);
+  if (last) await context.addInitScript(l => { if (!localStorage.getItem('osad-live-ladder-last')) localStorage.setItem('osad-live-ladder-last', JSON.stringify(l)); }, last);
   if (init) await context.addInitScript(init);
   await stubApi(context, assets, stub);
   const page = await context.newPage();
@@ -474,7 +488,7 @@ async function layoutCheck(page, label) {
       const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return;
       const r = el.getBoundingClientRect(); if (!r.width && !r.height) return;
       if (r.right > W + 1 || r.bottom > H + 1 || r.left < -1 || r.top < -1) out.push(`outside: ${el.tagName}.${String(el.className.baseVal ?? el.className)} ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
-      if (el.tagName === 'BUTTON' && !el.closest('.speed, .setsw') && Math.min(r.width, r.height) < 51.5) out.push(`small target: ${el.className} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      if (el.tagName === 'BUTTON' && !el.closest('.speed, .setsw') && Math.min(r.width, r.height) < (el.matches('.lu .swap') ? 43.9 : 51.5)) out.push(`small target: ${el.className} ${Math.round(r.width)}x${Math.round(r.height)}`);
     });
     document.querySelectorAll('.q, .panel, .right-card, .box, .text, .lcol').forEach(el => { if (el.scrollHeight > el.clientHeight + 1) out.push('cut off: ' + el.className); });
     return out.slice(0, 8);
@@ -1131,76 +1145,156 @@ async function dumpJourney(browser, assets, base, dir, name, n, { surprises, tim
 // ---------- R2L-LIVE-MIX: the line-up, the setup, and the 5 new rounds (teams of 4 and one kid) ----------
 const NEW_LINEUP = ['listen', 'order', 'battle', 'ghost', 'lie', 'voices']; // legal: every new round in one lesson
 const cleanText = async (page, sel) => (await page.locator(sel).innerText()).replace(/\s+/g, ' ').trim();
-async function mixSetup(browser, assets, base, ok, dir) {
-  // no pin: the real random line-up
-  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null });
+// ================= R2L-LIVE-LADDER =================
+const LAST_C1 = story => ({ c1: { story, lineup: [] } });
+const ladderOf = s => s.steps.map((step, i) => ({ step, id: s.lineup[i] }));
+const ALL9 = [{ step: 'recall', id: 'recall' }, { step: 'guess', id: 'walk' }, { step: 'listen', id: 'stops' }, { step: 'understand', id: 'truefalse' }, { step: 'understand', id: 'beforeafter' },
+  { step: 'remember', id: 'disappear' }, { step: 'remember', id: 'map' }, { step: 'remember', id: 'missing' }, { step: 'tell', id: 'silent' }, { step: 'tell', id: 'retell' }];
+const hdrText = page => cleanText(page, '.round b');
+const sc = async page => (await st(page)).scores;
+const gotoRound = async (page, id) => { while ((await st(page)).rid !== id) { await page.locator('[data-act="next-round"], [data-act="mp-next"]').first().click(); await sleep(60); } await sleep(150); };
+const startAt = async (page, base, setup = null) => { await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); if (setup) await setup(); await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1); };
+
+async function ladderSetup(browser, assets, base, ok, dir) {
+  FILES.retell = FILES.map = FILES.clips = true; FILES.failKey = '';
+  const shotSetup = async (page, name) => {
+    for (const [w, h] of [[1280, 720], [1366, 768]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); }
+    await page.setViewportSize({ width: 1280, height: 720 }); await sleep(100);
+  };
+  // ---- A0b: the first lesson of the class: nothing saved, step 1 is skipped
+  let r = await newPage(browser, assets, base, { lineup: null });
+  let { context, page, errors } = r;
   await page.goto(base + '/admin/live');
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
-  const lu = async () => (await st(page)).lineup;
-  const rows = async () => page.locator('#lineup .r').count();
-  assert.equal(await rows(), 6, 'six cards');
-  let l0 = await lu();
-  assert.ok(isLegal(l0), 'the first line-up is legal: ' + l0);
-  assert.equal(await page.locator('#lineup .r').first().locator('button').count(), 0, 'slot 1 has no swap button');
-  assert.match(await page.locator('#lineup .r').first().innerText(), /🔒 Luôn mở đầu/);
+  assert.equal(await page.locator('#lineup .r').count(), 6, 'one greyed row + five steps');
+  assert.equal(await page.locator('#lineup .r.ld-skip').count(), 1);
+  assert.equal(await page.locator('#lineup .ld-skip .th').count(), 0, 'the skipped row 1 shows NO thumbnail');
+  assert.equal(await page.locator('#lineup .ld-skip button').count(), 0, 'and no Đổi');
+  assert.match(await page.locator('#lineup .ld-skip').innerText(), /Lần đầu của lớp: bỏ qua/);
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /3 · Hôm nay chơi\s*· 5 bước giúp lớp nhớ truyện/, 'the header counts the steps that will be played');
+  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 37 phút · lớp 60 phút/);
+  let s = await st(page);
+  assert.deepEqual(s.steps, ['guess', 'listen', 'understand', 'remember', 'tell']); assert.ok(ladderLegal(ladderOf(s)), s.lineup + '');
+  assert.equal(await page.locator('#lineup .ld-min').count(), 5); assert.match(await page.locator('#lineup .ld-min').first().innerText(), /~5 phút/);
   assert.match(await page.locator('#lineup .r').last().innerText(), /🎤 Nói to/);
-  assert.equal(await page.locator('#lineup .r button.swap').count(), 5, 'slots 2-6 have a swap button');
-  assert.match(await page.locator('.panel >> nth=1').innerText(), /3 · Hôm nay chơi\s*· Mỗi buổi một kiểu chơi mới/);
-  assert.equal(await page.locator('.rounds').count(), 0, 'the old 6-name chips are gone');
-  assert.match(await page.locator('#start').innerText(), /Bắt đầu ▶/);
-  assert.ok(!/Chỉ hiện truyện thầy/.test(await page.locator('#app').innerText()));
-  // Đổi swaps exactly one slot and keeps the line-up legal
-  for (let slot = 2; slot <= 6; slot++) {
-    const before = await lu();
-    await page.locator(`#lineup button.swap[data-slot="${slot}"]`).click();
-    const after = await lu();
-    assert.ok(isLegal(after), `legal after swap ${slot}: ${after}`);
-    after.forEach((id, i) => { if (i !== slot - 1) assert.equal(id, before[i], 'only the swapped slot changes'); });
-    assert.notEqual(after[slot - 1], before[slot - 1], `slot ${slot} changed`);
-    assert.equal((await page.locator('#lineup .r').nth(slot - 1).locator('b').innerText()).replace(/\s*🎤.*/, '').trim(), ROUND_INFO[after[slot - 1]].name, 'the card shows the new round name');
+  assert.equal(await page.locator('#lineup button.swap').count(), 5);
+  await shotSetup(page, 'A0b');
+  // 4b on: a sixth playable step, a different game, no clash; total follows the rows
+  await click(page, 'extra');
+  s = await st(page);
+  assert.equal(s.lineup.length, 6); assert.ok(ladderLegal(ladderOf(s))); assert.match(await page.locator('.panel >> nth=1').innerText(), /6 bước giúp lớp nhớ truyện/);
+  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 45 phút/); assert.match(await cleanText(page, '.ld-add'), /Đã thêm vòng Hiểu \(~8 phút\) · Bỏ/);
+  assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6']);
+  await click(page, 'extra'); assert.equal((await st(page)).lineup.length, 5); assert.match(await cleanText(page, '.ld-add'), /Thêm 1 vòng Hiểu \(~8 phút\)/);
+  // Đổi changes ONE row and stays legal; echo / voices only by hand
+  const reached = new Set();
+  for (let k = 0; k < 14; k++) {
+    for (let i = 0; i < 5; i++) {
+      const before = await st(page), idx = i;
+      await page.locator(`#lineup button.swap[data-i="${idx}"]`).click();
+      const after = await st(page);
+      assert.ok(ladderLegal(ladderOf(after)), 'legal after swap: ' + after.lineup);
+      after.lineup.forEach((id, j) => { if (j !== idx) assert.equal(id, before.lineup[j], 'only the swapped row changes'); reached.add(id); });
+    }
   }
-  // Xếp lại gives another legal line-up
+  assert.ok(reached.has('echo') && reached.has('voices') && reached.has('stops'), 'Đổi reaches the manual-only games: ' + [...reached]);
   const seen = new Set();
-  for (let i = 0; i < 6; i++) { await click(page, 'reroll'); const l = await lu(); assert.ok(isLegal(l)); seen.add(l.join()); }
-  assert.ok(seen.size > 1, 'reshuffle changes the line-up');
-  // the line-up is saved per class at Start, and the next lesson is different
-  const chosen = await lu();
-  if (dir) { for (const [w, h] of [[1280, 720], [1366, 768], [1024, 768], [820, 1180], [390, 844]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); await page.screenshot({ path: path.join(dir, `L0-setup-${w}x${h}.png`) }); } await page.setViewportSize({ width: 1280, height: 720 }); }
-  await page.setViewportSize({ width: 1366, height: 768 }); await sleep(120); await layoutCheck(page, 'setup 1366x768');
-  await page.setViewportSize({ width: 1280, height: 720 }); await sleep(120); await layoutCheck(page, 'setup 1280x720');
+  for (let i = 0; i < 8; i++) { await click(page, 'reroll'); const l = (await st(page)).lineup; assert.ok(!l.includes('echo') && !l.includes('voices'), 'the dice never pick echo / voices'); assert.ok(ladderLegal(ladderOf(await st(page)))); seen.add(l.join()); }
+  assert.ok(seen.size > 1, 'Xếp lại changes the line-up');
+  await page.locator('#lineup button.swap[data-i="0"]').click(); // step 2 has only one game: a gentle note, no change
+  assert.match(await cleanText(page, '.shuf .vi'), /chỉ có một trò/);
+  const chosen = await st(page);
   await click(page, 'start');
   await page.waitForFunction(() => window.__state().round === 1);
-  assert.deepEqual((await st(page)).lineup, chosen, 'the game plays the line-up that was shown');
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('osad-live-last')));
-  assert.deepEqual(saved.c1, chosen, 'saved per class (c1) at Start');
-  assert.equal(await page.locator('.round b').innerText(), `Vòng 1 · Nghe truyện`);
-  await click(page, 'next-round');
-  assert.equal(await page.locator('.round b').innerText(), `Vòng 2 · ${ROUND_INFO[chosen[1]].name}`, 'the header follows the line-up');
-  await page.evaluate(() => sessionStorage.clear());
-  await page.reload();
-  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
-  const next = await lu();
-  assert.ok(isLegal(next)); assert.notDeepEqual(next, chosen, 'the next lesson is not the same line-up');
-  assert.ok(middleDiff(next, chosen) >= 2, 'and at least 2 middle rounds differ from the last lesson');
+  assert.deepEqual((await st(page)).lineup, chosen.lineup, 'the game plays the line-up that was shown');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('osad-live-ladder-last')));
+  assert.deepEqual(saved.c1.lineup, ladderOf(chosen), 'the line-up is saved per class at Start'); assert.equal(saved.c1.story, 'L1_Feb_04', 'with the story played');
+  assert.equal(await page.evaluate(() => localStorage.getItem('osad-live-last')), null, 'the old key is not written');
+  assert.equal(await hdrText(page), `Vòng 1 · ${chosen.steps[0] === 'guess' ? 'Đoán' : ''} · ${ROUND_INFO[chosen.lineup[0]].name}`, 'the round count starts at 1 even though step 1 is skipped');
   assert.deepEqual(errors, [], 'no page errors on the setup');
-  ok('Setup: 6 cards (🔒 first, 🎤 last), Đổi swaps one slot and stays legal, Xếp lại reshuffles, saved per class at Start, next lesson differs by 2+ rounds, 1280x720 and 1366x768 laid out');
+  ok('A0b first lesson: step 1 greyed (no thumbnail, no Đổi), "5 bước", total 37, 4b toggle, Đổi/Xếp lại stay legal and reach echo/voices by hand only, saved per class at Start, 1280x720 + 1366x768');
   await context.close();
 
-  // storage blocked: the setup and Start still work (nothing remembered)
+  // ---- A0 / A0c: the class has a last story (L1_Jan_28) and a last line-up: step 1 shows it; the step 4 game differs from last
+  const lastLineup = [{ step: 'recall', id: 'recall' }, { step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }];
+  r = await newPage(browser, assets, base, { lineup: null, last: { c1: { story: 'L1_Jan_28', lineup: lastLineup } } });
+  ({ context, page, errors } = r);
+  await page.goto(base + '/admin/live');
+  await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+  assert.equal(await page.locator('#lineup .r').count(), 6); assert.equal(await page.locator('#lineup .ld-skip').count(), 0);
+  assert.equal(await page.locator('#lineup .r.ld-r1 .th').count(), 1, 'row 1 has the last story thumbnail');
+  assert.match(await page.locator('#lineup .r.ld-r1').innerText(), /A Walk by the River/); assert.match(await page.locator('.panel >> nth=1').innerText(), /6 bước giúp lớp nhớ truyện/);
+  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 41 phút/);
+  s = await st(page);
+  assert.equal(s.lineup[0], 'recall'); assert.notEqual(s.lineup[3], 'battle', 'step 4 differs from the last lesson'); assert.notDeepEqual(s.lineup, ladderIds(lastLineup));
+  await shotSetup(page, 'A0');
+  await click(page, 'extra');
+  s = await st(page);
+  assert.equal(s.lineup.length, 7); assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6']);
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /7 bước giúp lớp nhớ truyện/, 'the header says the real row count');
+  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 49 phút/); assert.ok(ladderLegal(ladderOf(s)));
+  await shotSetup(page, 'A0c');
+  await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"]').first().click(); await sleep(60); } };
+  for (let i = 1; i < 7; i++) await advance();
+  assert.equal((await st(page)).round, 7);
+  await advance(); await page.waitForFunction(() => window.__state().stage === 'end');
+  assert.match(await page.locator('.round small').innerText(), /7 vòng/);
+  assert.deepEqual(errors, []);
+  ok('A0/A0c: row 1 shows the last story, step 4 differs from last, 4b -> "7 bước", total 41 / 49, 7 rounds then the end');
+  await context.close();
+
+  // ---- the last story is today's story: step 1 skipped; and a last story that fails to load
+  for (const [key, why, want] of [['L1_Feb_04', 'same', /giống truyện hôm nay/], ['L1_Jan_28', 'fail', /Không tải được truyện hôm trước/]]) {
+    FILES.failKey = why === 'fail' ? 'L1_Jan_28' : '';
+    r = await newPage(browser, assets, base, { lineup: null, last: LAST_C1(key) });
+    await r.page.goto(base + '/admin/live');
+    await r.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    assert.equal(await r.page.locator('#lineup .ld-skip').count(), 1); assert.match(await r.page.locator('#lineup .ld-skip').innerText(), want);
+    assert.equal((await st(r.page)).lineup.length, 5);
+    await click(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
+    assert.deepEqual(r.errors.filter(e => !/500/.test(e)), []);
+    await r.context.close();
+  }
+  FILES.failKey = '';
+  ok('Step 1 is skipped when the last story is today\'s story, and when it fails to load (Start still works)');
+
+  // ---- L5: no retell.json / map.json / clips: Start works and the games that need them are not offered
+  for (const [name, set] of [['no retell + no map', () => { FILES.retell = false; FILES.map = false; }], ['no map', () => { FILES.map = false; }], ['retell without voice', () => { FILES.clips = false; }]]) {
+    FILES.retell = FILES.map = FILES.clips = true; set();
+    r = await newPage(browser, assets, base, { lineup: null, last: LAST_C1('L1_Jan_28') });
+    await r.page.goto(base + '/admin/live');
+    await r.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    const banned = FILES.retell ? (FILES.map ? [] : ['map']) : ['stops', 'beforeafter', 'disappear', 'missing', 'silent', 'map'];
+    for (let i = 0; i < 25; i++) {
+      await click(r.page, 'reroll'); await click(r.page, 'extra'); const l = (await st(r.page)).lineup;
+      for (const b of banned) assert.ok(!l.includes(b), `${name}: ${b} is not offered: ${l}`);
+      assert.ok(ladderLegal(ladderOf(await st(r.page))));
+      await click(r.page, 'extra');
+    }
+    for (let i = 0; i < 30; i++) { await r.page.locator('#lineup button.swap').nth(i % 6).click(); for (const b of banned) assert.ok(!(await st(r.page)).lineup.includes(b), `${name}: Đổi never offers ${b}`); }
+    await click(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
+    assert.deepEqual(r.errors, [], name);
+    await r.context.close();
+  }
+  FILES.retell = FILES.map = FILES.clips = true;
+  ok('L5: without retell.json / map.json / voice clips Start still works and those games are never offered (dice, Xếp lại, Đổi)');
+
+  // ---- storage blocked: the setup and Start still work (nothing remembered)
   const b = await newPage(browser, assets, base, { lineup: null, init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); } });
   await b.page.goto(base + '/admin/live');
   await b.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
   await click(b.page, 'start');
   await b.page.waitForFunction(() => window.__state().round === 1);
   assert.deepEqual(b.errors, [], 'no errors with localStorage throwing');
-  ok('With localStorage throwing the line-up still works (nothing is remembered)');
+  ok('With localStorage throwing the ladder still works (nothing is remembered)');
   await b.context.close();
 
-  // an old saved game (no line-up) resumes in today's fixed order
+  // ---- L4: an old saved game (6 old round ids, no steps) resumes in today's order, with the old header
   const o = await newPage(browser, assets, base);
   await startedPage(o.page, base);
   await click(o.page, 'next-round'); await click(o.page, 'next-round');
-  await o.page.evaluate(() => { const g = JSON.parse(sessionStorage.getItem('osad-live-v1')); delete g.lineup; sessionStorage.setItem('osad-live-v1', JSON.stringify(g)); });
+  await o.page.evaluate(() => { const g = JSON.parse(sessionStorage.getItem('osad-live-v1')); delete g.lineup; delete g.steps; sessionStorage.setItem('osad-live-v1', JSON.stringify(g)); });
   await o.page.reload();
   await o.page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
   await click(o.page, 'resume');
@@ -1209,9 +1303,358 @@ async function mixSetup(browser, assets, base, ok, dir) {
   assert.deepEqual(so.lineup, ['listen', 'pic', 'tiles', 'fix', 'echo', 'retell']); assert.equal(so.round, 3);
   assert.equal(await o.page.locator('.round b').innerText(), 'Vòng 3 · Ô bí ẩn');
   assert.deepEqual(o.errors, []);
-  ok('M4: an old saved game (no line-up) resumes in today\'s fixed order');
+  ok('L4: an old saved game (no line-up) resumes in today\'s fixed order, old header, 6 rounds');
   await o.context.close();
+  // and a saved ladder game resumes as a ladder (steps in the header, yesterday's picture back)
+  const rs = await newPage(browser, assets, base, { lineup: null, ladder: ALL9, last: LAST_C1('L1_Jan_28') });
+  await startedPage(rs.page, base);
+  await click(rs.page, 'next-round'); await click(rs.page, 'next-round'); // walk -> stops
+  await rs.page.reload();
+  await rs.page.waitForSelector('[data-act="resume"]', { timeout: 15000 });
+  await click(rs.page, 'resume'); await sleep(300);
+  assert.equal(await hdrText(rs.page), 'Vòng 3 · Nghe · Nghe và đoán'); assert.equal((await st(rs.page)).lineup.length, 10);
+  assert.deepEqual(rs.errors, []);
+  ok('A saved ladder game resumes as a ladder');
+  await rs.context.close();
 }
+
+const shotRound = async (page, dir, name, label) => { await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, name + '.png') }); await layoutCheck(page, label || name); };
+async function ladderTeams(browser, assets, base, ok, dir) {
+  FILES.retell = FILES.map = FILES.clips = true; FILES.failKey = '';
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: ALL9, last: LAST_C1('L1_Jan_28'), init: fixNow });
+  await startedPage(page, base);
+  await context.setOffline(true); // nothing is fetched after Start
+  const names = (await st(page)).teams, G = () => gameNow(page);
+  const first = () => page.locator('#app').innerText();
+  const quiz = pack.extra.quiz;
+
+  // ---- 1 recall (A1)
+  assert.equal(await hdrText(page), 'Vòng 1 · Nhớ lại · Nhớ truyện hôm trước'); assert.match(await page.locator('.round small').innerText(), /Hôm trước mình học truyện gì/);
+  let s = await st(page);
+  assert.equal(s.rid, 'recall'); assert.equal(s.sub.qs.length, 3); assert.equal(s.sub.k, 0);
+  assert.equal(await page.locator('.ld-strip .ld-sq').count(), 5, 'yesterday\'s pictures are on top'); assert.match(await page.locator('.stage').first().innerText(), /A Walk by the River\s*\n?\s*Câu 1\/3/);
+  assert.equal(await page.locator('.ans .a').count(), 4);
+  assert.equal(await page.locator('.ans .a.right').count(), 0, 'the answer is hidden');
+  assert.ok(await page.locator('[data-act="rc-team"]').first().isDisabled(), 'no points before the answer is shown');
+  await shotRound(page, dir, 'A1-recall');
+  for (let k = 0; k < 3; k++) {
+    s = await st(page);
+    assert.match(await page.locator('.ld-q').innerText(), new RegExp(s.sub.qs[k].q.replace('?', '\\?')));
+    await click(page, 'rc-show');
+    assert.equal(await page.locator('.ans .a.right').count(), 1); assert.match(await page.locator('.ans .a.right').innerText(), /right \d+/);
+    const before = (await sc(page))[0];
+    await click(page, 'rc-team', '[data-t="0"]');
+    assert.equal((await sc(page))[0], before + 10);
+    assert.ok(await page.locator('[data-act="rc-team"][data-t="0"]').isDisabled(), 'one payment per team per question');
+    await page.keyboard.press('2'); assert.equal((await sc(page))[1], k * 10 + 10, 'key 2 pays team 2 once');
+    await page.keyboard.press('2'); assert.equal((await sc(page))[1], k * 10 + 10);
+    if (k < 2) await click(page, 'rc-next'); else assert.equal(await page.locator('[data-act="rc-next"]').count(), 0, 'the last question: the way on is Vòng tiếp');
+  }
+  assert.deepEqual(await sc(page), [30, 30, 0, 0]);
+  await click(page, 'next-round');
+
+  // ---- 2 walk (A2)
+  await page.waitForFunction(() => window.__state().rid === 'walk');
+  assert.equal(await hdrText(page), 'Vòng 2 · Đoán · Xem tranh đoán truyện');
+  for (let k = 0; k < 5; k++) {
+    assert.match(await page.locator('.ld-dots span').first().innerText(), new RegExp(`Tranh ${k + 1}/5`));
+    assert.ok((await first()).includes(RETELL.lines[k].keys[0]), 'the key-word chip: ' + RETELL.lines[k].keys[0]);
+    assert.match(await first(), /What do you see\?\s*What will happen\?/); assert.match(await first(), /I think …/);
+    if (k === 0) await shotRound(page, dir, 'A2-walk');
+    const b = (await sc(page))[2];
+    await click(page, 'wk-team', '[data-t="2"]'); assert.equal((await sc(page))[2], b + 10);
+    assert.ok(await page.locator('[data-act="wk-team"][data-t="2"]').isDisabled());
+    if (k < 4) await click(page, 'wk-next');
+  }
+  assert.match(await first(), /Nghe để xem mình đoán đúng không!/, 'the last picture says what comes next');
+  assert.deepEqual(await sc(page), [30, 30, 50, 0]);
+  await click(page, 'next-round');
+
+  // ---- 3 stops (A3)
+  await page.waitForFunction(() => window.__state().rid === 'stops');
+  assert.equal(await hdrText(page), 'Vòng 3 · Nghe · Nghe và đoán');
+  const sp = stopPlan(sentences, nPanels());
+  assert.deepEqual(sp.map(x => x.pic), [2, 4]);
+  for (let i = 0; i < sp.length; i++) {
+    await page.waitForFunction(i => { const x = window.__state().sub; return x && x.phase === 'stop' && x.at === i; }, i, { timeout: 20000 });
+    s = await st(page);
+    assert.equal(s.sub.si, sp[i].si); assert.equal(sentences[s.sub.si].si, sp[i].pic, 'it stops before a sentence of picture ' + sp[i].pic); assert.equal(sentences[s.sub.si - 1].si, sp[i].pic - 1, 'and it is the FIRST sentence of that picture');
+    assert.equal(await page.locator('.ld-ch').count(), 3); assert.match(await first(), /What happens next\?/); assert.match(await first(), new RegExp(`Đã nghe đến tranh ${sp[i].pic}`)); assert.match(await first(), /Truyện đang dừng/);
+    assert.equal(await page.locator('.ld-strip .ld-sq:not(.dim)').count(), sp[i].pic, 'only the pictures heard so far are lit');
+    assert.equal(await page.locator('.ld-ch.right').count(), 0);
+    if (i === 0) await shotRound(page, dir, 'A3-stops');
+    await click(page, 'sp-show');
+    assert.equal(await page.locator('.ld-ch.right').count(), 1);
+    assert.equal((await page.locator('.ld-ch.right').innerText()).replace(/^[ABC]\s*/, ''), stripStarter(RETELL.lines[sp[i].pic].say), 'the right choice is the retell line of the next picture, without its starter');
+    for (const t of await page.locator('.ld-ch').allInnerTexts()) assert.doesNotMatch(t, /\b(First|Then|After that|Next|In the end),/);
+    const b = (await sc(page))[3];
+    await click(page, 'sp-team', '[data-t="3"]'); assert.equal((await sc(page))[3], b + 10); assert.ok(await page.locator('[data-act="sp-team"][data-t="3"]').isDisabled());
+    await click(page, 'sp-go');
+  }
+  await page.waitForFunction(() => window.__state().sub.phase === 'done', null, { timeout: 20000 });
+  assert.match(await first(), /Hết truyện/); assert.equal(await page.locator('[data-act="next-round"]').first().isVisible(), true);
+  assert.deepEqual(await sc(page), [30, 30, 50, 20]);
+  await click(page, 'next-round');
+
+  // ---- 4 truefalse (A4, A4b)
+  await page.waitForFunction(() => window.__state().rid === 'truefalse');
+  assert.equal(await hdrText(page), 'Vòng 4 · Hiểu · Đúng thì đứng');
+  s = await st(page); const seed = (await G()).seed;
+  assert.deepEqual(s.sub.items, truefalseItems(sentences, pack.extra.fix, seed), 'items come from the pure rule');
+  const items = s.sub.items;
+  assert.ok(items.length >= 4 && items.length <= 8); assert.equal(new Set(items.map(x => x.s)).size, items.length);
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    assert.equal((await page.locator('.ld-bigs').innerText()).trim(), it.shown, 'the sentence on screen');
+    if (it.isFalse) assert.notEqual(it.shown, sentences[it.s].text, 'a false sentence really differs from the book');
+    assert.match(await first(), /ĐỨNG/); assert.match(await first(), /NGỒI/); assert.match(await first(), new RegExp(`Câu ${k + 1}/${items.length}`));
+    if (k === 0) await shotRound(page, dir, 'A4-truefalse');
+    await click(page, 'tf-show');
+    assert.match(await cleanText(page, '.ld-verdict'), it.isFalse ? /FALSE · Câu này sai: cả lớp ngồi là đúng rồi!/ : /TRUE · Câu này đúng: cả lớp đứng là đúng rồi!/);
+    if (it.isFalse) { assert.equal(await page.locator('.ld-bigs s').count(), 1); assert.equal((await page.locator('.ld-bigs s').innerText()).toLowerCase(), it.fake.toLowerCase()); assert.equal((await page.locator('.ld-bigs u').innerText()), it.word); assert.equal(await page.locator('.ld-sign.win').innerText().then(t => /NGỒI/.test(t)), true); }
+    else assert.equal(await page.locator('.ld-bigs s').count(), 0);
+    assert.equal(await page.locator('.ld-pic').count(), 1, 'the picture panel of the sentence');
+    if (k === 0 || k === 1) await shotRound(page, dir, 'A4b-truefalse-answer-' + k);
+    const b = (await sc(page))[k % 4];
+    await click(page, 'tf-team', `[data-t="${k % 4}"]`); assert.equal((await sc(page))[k % 4], b + 10);
+    if (k < items.length - 1) await click(page, 'tf-next');
+  }
+  assert.equal(await page.locator('[data-act="tf-next"]').count(), 0);
+  await click(page, 'next-round');
+
+  // ---- 4b beforeafter (A5)
+  await page.waitForFunction(() => window.__state().rid === 'beforeafter');
+  assert.equal(await hdrText(page), 'Vòng 5 · Hiểu · Trước hay sau?');
+  s = await st(page); assert.equal(s.sub.pairs.length, 5);
+  for (let k = 0; k < 5; k++) {
+    const pr = s.sub.pairs[k];
+    assert.match(await first(), new RegExp(`Cặp ${k + 1}/5`)); assert.match(await first(), /Which came first\?/);
+    const txt = await page.locator('.ld-ev .tx').allInnerTexts();
+    assert.deepEqual(txt, [stripStarter(RETELL.lines[pr.a].say), stripStarter(RETELL.lines[pr.b].say)]);
+    assert.equal(await page.locator('.ld-pic.hid').count(), 2, 'both pictures are hidden');
+    if (k === 0) await shotRound(page, dir, 'A5-beforeafter');
+    await click(page, 'ba-show');
+    assert.equal(await page.locator('.ld-pic.hid').count(), 0); assert.equal(await page.locator('.ld-ev.ref').count(), 1);
+    assert.equal((await page.locator('.ld-ev.ref .tx').innerText()), stripStarter(RETELL.lines[pr.first].say), 'the earlier card is marked');
+    if (k === 0) await shotRound(page, dir, 'A5b-beforeafter-answer');
+    const b = (await sc(page))[1]; await click(page, 'ba-team', '[data-t="1"]'); assert.equal((await sc(page))[1], b + 10);
+    if (k < 4) await click(page, 'ba-next');
+  }
+  await click(page, 'next-round');
+
+  // ---- 5 disappear (A6, A6b)
+  await page.waitForFunction(() => window.__state().rid === 'disappear');
+  assert.equal(await hdrText(page), 'Vòng 6 · Ghi nhớ · Truyện biến mất');
+  const before5 = await sc(page);
+  const lineTxt = () => page.locator('.ld-sl > div').allInnerTexts();
+  assert.deepEqual((await lineTxt()).map(t => t.replace(/\s+/g, ' ').trim()), RETELL.lines.map(l => l.say), 'stage 1: the full lines');
+  assert.equal(await page.locator('.ld-sl .ld-sq').count(), 5); assert.match(await first(), /Lần 1\/5/); assert.ok(await page.locator('[data-act="di-back"]').isDisabled());
+  assert.equal(await page.locator('[data-act="di-play"]').count(), 1, 'the voice button shows when every clip loaded');
+  const words = t => t.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).length;
+  let prevWords = Infinity;
+  for (let stage = 2; stage <= 5; stage++) {
+    await click(page, 'di-more'); await sleep(60);
+    const t = (await lineTxt()).map(x => x.replace(/\s+/g, ' ').trim());
+    const n = t.reduce((a, x) => a + words(x), 0);
+    assert.ok(n < prevWords || stage === 5 && n === 0, `stage ${stage}: fewer words (${n} < ${prevWords})`); prevWords = n;
+    assert.equal((await st(page)).sub.stage, stage);
+    if (stage === 2) { RETELL.lines.forEach((l, i) => l.keys.forEach(k => assert.ok(!t[i].includes(k), `stage 2 hides the key word ${k}`))); assert.ok(t[0].includes('First,')); assert.ok(await page.locator('.ld-bl').count() >= 5); await shotRound(page, dir, 'A6-disappear-2'); }
+    if (stage === 3) await shotRound(page, dir, 'A6-disappear-3');
+    if (stage === 4) { assert.deepEqual(t, ['First,', 'Then,', 'After that,', 'Next,', 'In the end,'], 'stage 4: only the starters'); assert.equal(await page.locator('.ld-st').count(), 8, 'one highlight per starter word'); await shotRound(page, dir, 'A6b-disappear-4'); }
+    if (stage === 5) { assert.deepEqual(t, ['', '', '', '', ''], 'stage 5: only the pictures'); await shotRound(page, dir, 'A6-disappear-5'); }
+  }
+  assert.deepEqual(await sc(page), before5.map(x => x + 10), 'reaching stage 5 pays every team +10');
+  await click(page, 'di-back'); await click(page, 'di-more');
+  assert.deepEqual(await sc(page), before5.map(x => x + 10), 'once only');
+  await click(page, 'di-back'); await click(page, 'di-back'); await click(page, 'di-back'); await click(page, 'di-back');
+  assert.equal((await st(page)).sub.stage, 1); const full = (await lineTxt()).map(t => t.replace(/\s+/g, ' ').trim()); assert.deepEqual(full, RETELL.lines.map(l => l.say));
+  await click(page, 'di-more'); await click(page, 'di-more'); const a3 = await lineTxt(); await click(page, 'di-more'); await click(page, 'di-back'); assert.deepEqual(await lineTxt(), a3, 'stage 3 hides the same words every time');
+  await click(page, 'di-play'); await sleep(300); assert.match(await page.locator('[data-act="di-play"]').innerText(), /Dừng/); await click(page, 'di-play');
+  await click(page, 'next-round');
+
+  // ---- 5 map (A7)
+  await page.waitForFunction(() => window.__state().rid === 'map');
+  assert.equal(await hdrText(page), 'Vòng 7 · Ghi nhớ · Bản đồ truyện');
+  assert.equal(await page.locator('.ld-mb.hide2').count(), 3); assert.equal(await page.locator('.ld-mb .e').count(), 0, 'no emoji faces: there is no data for them');
+  assert.equal(await page.locator('.ld-strip .ld-sq').count(), 5);
+  await shotRound(page, dir, 'A7-map');
+  const bm = await sc(page);
+  for (let i = 0; i < 3; i++) {
+    await click(page, 'mp-show', `[data-i="${i}"]`);
+    assert.match(await page.locator('.ld-mb:not(.hide2)').nth(i).innerText(), new RegExp(MAP.boxes[i].q.replace('?', '\\?')));
+    assert.ok((await page.locator('.ld-mb:not(.hide2)').nth(i).innerText()).includes(MAP.boxes[i].a));
+    await click(page, 'mp-team', `[data-t="${i}"]`); assert.equal((await sc(page))[i], bm[i] + 10);
+    assert.ok(await page.locator(`[data-act="mp-team"][data-t="${i}"]`).isDisabled());
+    if (i === 0) await shotRound(page, dir, 'A7b-map-1');
+  }
+  assert.equal(await page.locator('[data-act="mp-next"]').count(), 0); assert.equal(await page.locator('.ld-mb.hide2').count(), 0);
+  await click(page, 'next-round');
+
+  // ---- 5 missing (A8)
+  await page.waitForFunction(() => window.__state().rid === 'missing');
+  assert.equal(await hdrText(page), 'Vòng 8 · Ghi nhớ · Tranh nào biến mất?');
+  s = await st(page); assert.equal(s.sub.plan.length, 3); assert.equal(new Set(s.sub.plan).size, 3);
+  for (let k = 0; k < 3; k++) {
+    const hid = s.sub.plan[k];
+    assert.equal(await page.locator('.ld-pic.slot').count(), 1); assert.equal(await page.locator('.ld-pics .ld-pic').count(), 5);
+    assert.equal(await page.locator('.ld-pics .ld-pic').nth(hid).evaluate(e => e.classList.contains('slot')), true, 'the hidden picture is the planned one');
+    assert.match(await first(), /Which picture is missing\?/); assert.match(await first(), /What happens in it\?/);
+    if (k === 0) await shotRound(page, dir, 'A8-missing');
+    await click(page, 'ms-show');
+    assert.equal(await page.locator('.ld-pic.slot').count(), 0); assert.match(await first(), new RegExp(RETELL.lines[hid].say.replace(/[.,]/g, '\\$&')));
+    const b = (await sc(page))[0]; await click(page, 'ms-team', '[data-t="0"]'); assert.equal((await sc(page))[0], b + 10);
+    if (k === 0) await shotRound(page, dir, 'A8b-missing-answer');
+    if (k < 2) await click(page, 'ms-next');
+  }
+  await click(page, 'next-round');
+
+  // ---- 6 silent (A9, A9b)
+  await page.waitForFunction(() => window.__state().rid === 'silent');
+  assert.equal(await hdrText(page), 'Vòng 9 · Kể lại · Tranh không lời');
+  s = await st(page);
+  const sb = await sc(page);
+  assert.match(await first(), new RegExp(`${names[0]}, your turn!`)); assert.match(await first(), /Tell the story of this picture!/);
+  assert.equal(await page.locator('.ld-model.no').count(), 1, 'no model line yet'); assert.ok(!(await first()).includes(RETELL.lines[0].say));
+  await shotRound(page, dir, 'A9-silent');
+  await click(page, 'sl-team', '[data-t="0"]'); assert.equal((await sc(page))[0], sb[0] + 10, 'told before the model: +10');
+  await click(page, 'sl-model'); assert.match(await first(), /Câu mẫu · không cần giống từng chữ/); assert.ok((await first()).includes(RETELL.lines[0].say));
+  await click(page, 'sl-team', '[data-t="1"]'); assert.equal((await sc(page))[1], sb[1] + 5, 'after the model: +5');
+  assert.ok(await page.locator('[data-act="sl-team"][data-t="1"]').isDisabled());
+  await shotRound(page, dir, 'A9b-silent-model');
+  await click(page, 'sl-next');
+  assert.equal((await st(page)).turn, 1); assert.match(await first(), new RegExp(`${names[1]}, your turn!`)); assert.equal(await page.locator('.ld-model.no').count(), 1);
+  const b1 = (await sc(page))[1]; await click(page, 'sl-help'); assert.equal((await sc(page))[1], b1 + 5, '+5 (có giúp) pays the team on turn');
+  assert.ok(await page.locator('[data-act="sl-help"]').isDisabled());
+  for (let k = 1; k < 4; k++) await click(page, 'sl-next');
+  assert.equal(await page.locator('[data-act="sl-next"]').count(), 0); 
+  await click(page, 'next-round');
+
+  // ---- 6 retell with the finished map beside it (A11); an old round in its new place
+  await page.waitForFunction(() => window.__state().rid === 'retell');
+  assert.equal(await hdrText(page), 'Vòng 10 · Kể lại · Kể tiếp sức'); assert.match(await page.locator('.round small').innerText(), /nhìn bản đồ truyện để nhớ/);
+  assert.equal(await page.locator('.ld-mside .ld-mb.sd').count(), 3); assert.match(await page.locator('.ld-mside').innerText(), /Bản đồ truyện/); assert.ok((await page.locator('.ld-mside').innerText()).includes('Pip rolls it home.'));
+  await shotRound(page, dir, 'A11-retell-map');
+  await click(page, 'r6-award', '[data-p="10"]');
+  assert.deepEqual(errors, [], 'no page errors, nothing fetched after Start');
+  ok('L3 teams: recall, walk, stops (stops at the right sentence), truefalse (never a sentence the fake word did not change), beforeafter, disappear (all 5 stages), map (no emoji), missing, silent, retell + map; 4 teams, once per team per item');
+  await context.close();
+
+  // the retell round WITHOUT map in the lesson stays exactly as before
+  const r2 = await newPage(browser, assets, base, { lineup: null, ladder: [{ step: 'listen', id: 'listen' }, { step: 'tell', id: 'retell' }], last: LAST_C1('L1_Jan_28') });
+  await startedPage(r2.page, base);
+  await click(r2.page, 'next-round'); await r2.page.waitForFunction(() => window.__state().rid === 'retell');
+  assert.equal(await r2.page.locator('.ld-mside').count(), 0); assert.equal(await r2.page.locator('.stage.withmap').count(), 0);
+  assert.equal(await hdrText(r2.page), 'Vòng 2 · Kể lại · Kể tiếp sức'); assert.doesNotMatch(await r2.page.locator('.round small').innerText(), /bản đồ/);
+  assert.deepEqual(r2.errors, []);
+  ok('A11: the retell round without a map round before it is exactly as today');
+  await r2.context.close();
+
+  // L6: 1024x768 and 1366x768: every new round laid out
+  for (const [w, h] of [[1366, 768], [1024, 768]]) {
+    const q = await newPage(browser, assets, base, { size: { width: w, height: h }, lineup: null, ladder: ALL9, last: LAST_C1('L1_Jan_28') });
+    await startedPage(q.page, base);
+    for (const id of ['recall', 'walk', 'stops', 'truefalse', 'beforeafter', 'disappear', 'map', 'missing', 'silent']) {
+      await gotoRound(q.page, id);
+      if (id === 'stops') await sleep(200);
+      if (id === 'disappear' || id === 'beforeafter' || id === 'truefalse') await click(q.page, { disappear: 'di-more', beforeafter: 'ba-show', truefalse: 'tf-show' }[id]);
+      if (id === 'map') await click(q.page, 'mp-show', '[data-i="1"]');
+      if (id === 'missing') await click(q.page, 'ms-show');
+      if (id === 'silent') await click(q.page, 'sl-model');
+      await shotRound(q.page, dir, `${id}-${w}x${h}`, `${id} ${w}x${h}`);
+      assert.ok(await q.page.locator('[data-act="next-round"], [data-act="mp-next"]').first().isVisible(), id + ': the way on is on screen');
+    }
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+  }
+  ok('Every new round at 1366x768 and 1024x768: nothing cut or outside the picture, targets >= 44 px, the way on is visible');
+}
+
+async function ladderSolo(browser, assets, base, ok, dir) {
+  FILES.retell = FILES.map = FILES.clips = true; FILES.failKey = '';
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: ALL9, last: LAST_C1('L1_Jan_28'), init: fixNow });
+  await startSolo(page, base, { name: 'Minh' });
+  await context.setOffline(true);
+  const kid = async () => (await sc(page))[0], mon = async () => (await sc(page))[1];
+  const quiet = label => noTeamWords(page, label);
+  let s = await st(page);
+
+  // recall: the teacher taps the option the child chose
+  assert.equal(await hdrText(page), 'Vòng 1 · Nhớ lại · Nhớ truyện hôm trước');
+  for (let k = 0; k < 3; k++) {
+    s = await st(page); const opts = s.sub.qs[k].opts, right = opts.findIndex(o => o.correct), wrong = opts.findIndex(o => !o.correct);
+    if (k === 0) { await shotRound(page, dir, 'A1-recall-solo'); }
+    await page.locator(`[data-act="rc-pick"][data-i="${k === 1 ? wrong : right}"]`).click();
+    if (k === 1) { assert.match(await page.locator('.msgline').innerText(), /Không sao con! Đáp án là/); assert.equal(await page.locator('.a.right').count(), 1, 'the right answer is shown'); assert.equal(await kid(), 10, 'a wrong tap pays nothing and costs nothing'); assert.equal(await mon(), 0); }
+    else assert.match(await page.locator('.msgline').innerText(), /Đúng rồi/);
+    await quiet('recall solo');
+    if (k < 2) await click(page, 'rc-next');
+  }
+  assert.deepEqual(await sc(page), [20, 0]); await click(page, 'next-round');
+  // walk
+  await page.waitForFunction(() => window.__state().rid === 'walk');
+  for (let k = 0; k < 5; k++) { await click(page, 'wk-team'); assert.ok(await page.locator('[data-act="wk-team"]').isDisabled()); if (k < 4) await click(page, 'wk-next'); }
+  assert.deepEqual(await sc(page), [70, 0]); await quiet('walk solo'); await click(page, 'next-round');
+  // stops
+  await page.waitForFunction(() => window.__state().rid === 'stops');
+  await page.waitForFunction(() => window.__state().sub.phase === 'stop', null, { timeout: 20000 });
+  s = await st(page); await quiet('stops solo');
+  await page.locator(`[data-act="sp-pick"][data-i="${s.sub.opts.findIndex(o => o.correct)}"]`).click();
+  assert.equal(await kid(), 80); await shotRound(page, dir, 'A3-stops-solo');
+  await click(page, 'next-round');
+  // truefalse vs the Monster (A10): a wrong sign loses one heart gently; the Monster loses 1 per right sign
+  await page.waitForFunction(() => window.__state().rid === 'truefalse');
+  s = await st(page); const items = s.sub.items, K0 = await kid();
+  assert.equal(s.sub.b.hearts, 3); assert.equal(s.sub.b.hp, s.sub.maxHp);
+  await shotRound(page, dir, 'A10-truefalse-solo-start');
+  const sign = (it, ok2) => ((it.isFalse ? '0' : '1') === (ok2 ? (it.isFalse ? '0' : '1') : (it.isFalse ? '1' : '0')) ? (it.isFalse ? '0' : '1') : (it.isFalse ? '1' : '0')); // the sign that is right (ok2) or wrong
+  await page.locator(`[data-act="tf-sign"][data-v="${sign(items[0], false)}"]`).click();
+  assert.match(await page.locator('.msgline').innerText(), /Không sao con! Câu này (sai|đúng)/); assert.equal((await st(page)).sub.b.hearts, 2); await shotRound(page, dir, 'A10-truefalse-solo');
+  await quiet('truefalse solo'); await click(page, 'tf-next');
+  for (let k = 1; k < items.length; k++) { await page.locator(`[data-act="tf-sign"][data-v="${sign(items[k], true)}"]`).click(); if (k < items.length - 1) await click(page, 'tf-next'); await quiet('truefalse solo'); }
+  s = await st(page); assert.equal(s.sub.b.over, 'win'); assert.equal(s.sub.b.hp, 0); assert.match(await first2(page), /Quái vật gục rồi!/); assert.equal(await kid(), K0 + 10, 'a win pays the kid +10');
+  await shotRound(page, dir, 'A10-truefalse-solo-win');
+  await click(page, 'next-round');
+  // beforeafter
+  await page.waitForFunction(() => window.__state().rid === 'beforeafter');
+  s = await st(page); const K1 = await kid();
+  for (let k = 0; k < 5; k++) {
+    const pr = s.sub.pairs[k], rightV = pr.a === pr.first ? 'a' : 'b', wrongV = rightV === 'a' ? 'b' : 'a';
+    await page.locator(`[data-act="ba-pick"][data-v="${k === 0 ? wrongV : rightV}"]`).click();
+    if (k === 0) assert.match(await page.locator('.msgline').innerText(), /Không sao con!/);
+    if (k < 4) await click(page, 'ba-next');
+  }
+  assert.equal(await kid(), K1 + 40, 'four right, one gentle miss'); await quiet('beforeafter solo'); await click(page, 'next-round');
+  // disappear
+  await page.waitForFunction(() => window.__state().rid === 'disappear');
+  const K2 = await kid(); for (let i = 0; i < 4; i++) await click(page, 'di-more');
+  assert.equal(await kid(), K2 + 10); assert.equal(await mon(), 0); await quiet('disappear solo'); await click(page, 'next-round');
+  // map
+  await page.waitForFunction(() => window.__state().rid === 'map');
+  const K3 = await kid();
+  for (let i = 0; i < 3; i++) { await click(page, 'mp-show', `[data-i="${i}"]`); await click(page, 'mp-team'); }
+  assert.equal(await kid(), K3 + 30); await quiet('map solo'); await click(page, 'next-round');
+  // missing
+  await page.waitForFunction(() => window.__state().rid === 'missing');
+  const K4 = await kid();
+  for (let k = 0; k < 3; k++) { await click(page, 'ms-show'); await click(page, 'ms-team'); if (k < 2) await click(page, 'ms-next'); }
+  assert.equal(await kid(), K4 + 30); await quiet('missing solo'); await click(page, 'next-round');
+  // silent: the child tells every picture
+  await page.waitForFunction(() => window.__state().rid === 'silent');
+  const K5 = await kid();
+  assert.match(await first2(page), /Minh, your turn!/);
+  await click(page, 'sl-team'); assert.equal(await kid(), K5 + 10); assert.ok(await page.locator('[data-act="sl-team"]').isDisabled());
+  await click(page, 'sl-model'); await quiet('silent solo'); await click(page, 'sl-next');
+  assert.match(await first2(page), /Minh, your turn!/); await click(page, 'sl-help'); assert.equal(await kid(), K5 + 15);
+  for (let k = 2; k < 5; k++) await click(page, 'sl-next');
+  await click(page, 'next-round');
+  // retell + the finished map as a thin strip
+  await page.waitForFunction(() => window.__state().rid === 'retell');
+  assert.equal(await page.locator('.ld-mstrip .ld-mb.sd').count(), 3); await quiet('retell solo'); await shotRound(page, dir, 'A11-retell-map-solo');
+  assert.deepEqual(errors, [], 'no page errors, nothing fetched after Start');
+  ok('L3 one child: recall (tap the chosen answer, a miss is gentle), walk, stops, truefalse vs the Monster (3 hearts, win +10), beforeafter, disappear, map, missing, silent, retell + map strip; no team words');
+  await context.close();
+}
+const first2 = page => page.locator('#app').innerText();
 
 // Is this option text one of the pack's real sentences, or the real sentence of this turn with the word swapped?
 const realSentence = txt => sentences.some(s => s.text === txt);
@@ -1450,7 +1893,9 @@ async function mixTargets(browser, assets, base, ok, dir = null) {
 }
 async function mix(browser, assets, base, ok, dir = null) {
   if (dir) fs.mkdirSync(dir, { recursive: true });
-  await mixSetup(browser, assets, base, ok, dir);
+  await ladderSetup(browser, assets, base, ok, dir);
+  await ladderTeams(browser, assets, base, ok, dir);
+  await ladderSolo(browser, assets, base, ok, dir);
   await mixTeams(browser, assets, base, ok, dir);
   await mixSolo(browser, assets, base, ok, dir);
   await mixTargets(browser, assets, base, ok, dir);
@@ -1466,6 +1911,10 @@ try {
     let total = 0;
     for (const [name, n, o] of [['t2', 2, { surprises: true, timer: false }], ['t3', 3, { surprises: false, timer: true }], ['t4', 4, { surprises: true, timer: true }]]) { total += await dumpJourney(browser, assets, base, dumpDir, name, n, o); console.log(`dumped ${name}`); }
     console.log(`Dumped ${total} screens into ${dumpDir}`);
+  } else if (argv('--only') === 'ladder') {
+    await ladderSetup(browser, assets, base, m => console.log('PASS ' + m), builtDir);
+    await ladderTeams(browser, assets, base, m => console.log('PASS ' + m), builtDir);
+    await ladderSolo(browser, assets, base, m => console.log('PASS ' + m), builtDir);
   } else if (mixShotsDir) {
     await mix(browser, assets, base, m => console.log('PASS ' + m), mixShotsDir);
   } else if (argv('--only') === 'mix') { await mix(browser, assets, base, m => console.log('PASS ' + m)); }

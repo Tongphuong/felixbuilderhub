@@ -237,8 +237,8 @@ async function loadYestPack(key: string) {
 }
 async function refreshYest() {
   const e = lastEntry(), yk = e ? e.story : '', token = ++SU.ytoken;
-  if (!yk || yk === SU.sel) { SU.yst = { state: 'none', key: yk, why: yk ? 'same' : 'first' }; return; }
-  if (T.yst && T.yst.key === yk) { SU.yst = { state: 'ok', key: yk, quizN: T.yst.quizN }; return; }
+  if (!yk || yk === SU.sel) { SU.yst = { state: 'none', key: yk, why: yk ? 'same' : 'first' }; if (!G) render(); return; }
+  if (T.yst && T.yst.key === yk) { SU.yst = { state: 'ok', key: yk, quizN: T.yst.quizN }; if (!G) render(); return; }
   SU.yst = { state: 'loading', key: yk };
   if (!G) render();
   try {
@@ -264,9 +264,9 @@ function lineupHtml() {
   l.forEach((e, i) => {
     const d = (ROUND_INFO as any)[e.id], first = e.step === 'recall', speak = e.step === 'tell';
     const lead = first && T.yst ? `<span class="th" aria-hidden="true" style="--img:url('${T.yst.picUrl}')"><em>${d.icon}</em></span>` : `<span class="ic">${d.icon}</span>`;
-    const help = first && T.yst ? `<b lang="en">${esc(T.yst.title)}</b>` : roundText(e.id, 'help', { np });
+    const help = first && T.yst ? `<b lang="en">${esc(T.yst.title)}</b>` : roundText(e.id, 'row', { np });
     const no = ladderNo(l, i);
-    rows.push(`<div class="r${first ? ' ld-r1' : ''}" data-id="${e.id}"><span class="n"${no === '4b' ? ' style="font-size:0.9375rem"' : ''}>${no}</span><span class="stp"><b style="font-size:0.9375rem">${stepName(e.step)}</b></span>${lead}<div><b>${d.name}${speak ? '<span class="tag">🎤 Nói to</span>' : ''}</b><small>${help}</small></div><span class="ld-min">~${(STEPS as any)[e.step].min} phút</span><button class="swap" data-act="swap" data-i="${i}" aria-label="Đổi bước ${no}">⇄ Đổi</button></div>`);
+    rows.push(`<div class="r${first ? ' ld-r1' : ''}" data-id="${e.id}"><span class="n"${no === '4b' ? ' style="font-size:0.9375rem"' : ''}>${no}</span><span class="stp"><b style="font-size:0.9375rem">${stepName(e.step)}</b></span>${lead}<div><b><span class="nm">${d.name}</span>${speak ? '<span class="tag">🎤 Nói to</span>' : ''}</b><small>${help}</small></div><span class="ld-min">~${(STEPS as any)[e.step].min} phút</span><button class="swap" data-act="swap" data-i="${i}" aria-label="Đổi bước ${no}">⇄ Đổi</button></div>`);
   });
   return rows.join('');
 }
@@ -315,7 +315,7 @@ function renderSetup() {
       <div class="card panel"><div class="h2">3 · Hôm nay chơi <span class="vi">· ${plural(SU.ladder.length)} giúp lớp nhớ truyện</span></div>
         <div class="lu${SU.ladder.length >= 7 ? ' sm' : ''}" id="lineup">${lineupHtml()}</div>
         ${totalHtml()}
-        <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button>${SU.extra ? '<button class="btn ld-add on" data-act="extra" aria-pressed="true">✓ Đã thêm vòng Hiểu (~8 phút) · Bỏ</button>' : '<button class="btn ld-add" data-act="extra" aria-pressed="false">＋ Thêm 1 vòng Hiểu (~8 phút)</button>'}<span class="vi" role="status">${SU.note ? esc(SU.note) : 'Chạm “Đổi” để thay trò trong một bước. Bước cuối luôn là vòng nói.'}</span></div>
+        <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button>${SU.extra ? '<button class="btn ld-add on" data-act="extra" aria-pressed="true">✓ Đã thêm vòng Hiểu (~8 phút) · Bỏ</button>' : '<button class="btn ld-add" data-act="extra" aria-pressed="false">＋ Thêm 1 vòng Hiểu (~8 phút)</button>'}${SU.note ? `<span class="vi" role="status">${esc(SU.note)}</span>` : ''}</div>
         <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' && SU.yst.state !== 'loading' ? '' : ' disabled'}>Bắt đầu ▶</button>${ready}</div>
       </div>
     </div></div>`;

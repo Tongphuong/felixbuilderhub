@@ -55,7 +55,7 @@ export function createStops(c: any) {
       }
       const pb = R.phase === 'play' ? '❚❚ Tạm dừng' : '▶ Nghe tiếp';
       return `${c.hdr(c.chips(-1))}<div class="stage">${c.picBox(s.si)}<div class="card line" id="line">${c.chunksHtml(s, R.phase === 'play' ? 'todo' : 'done')}</div>${c.dots(R.si, n)}</div>
-        <div class="ctl"><button class="btn sun" data-act="sp-pause">${pb} <span class="key">space</span></button><span class="tip">Truyện sẽ dừng ${R.stops.length > 1 ? '2 lần' : '1 lần'} để cả lớp đoán</span><span class="grow"></span>${c.nextBtn(true)}</div>`;
+        <div class="ctl"><button class="btn sun" data-act="sp-pause">${pb} <span class="key">space</span></button><span class="tip">Truyện sẽ dừng ${R.stops.length > 1 ? '2 lần' : '1 lần'} để ${G.solo ? 'con' : 'cả lớp'} đoán</span><span class="grow"></span>${c.nextBtn(true)}</div>`;
     },
     pause() {
       const R = S();

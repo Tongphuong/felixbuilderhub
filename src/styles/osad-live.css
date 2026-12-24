@@ -432,9 +432,9 @@ h1{color:#fff;font-size:2.125rem;text-shadow:0 0.1875rem 0 #0b2a4a55;line-height
 .lu .r.ld-r1 small b{display:inline;font-size:0.8125rem;color:#13843f}
 .ld-min{flex:none;background:#e4ecf4;color:#4a6178;border-radius:62.4375rem;padding:0.0625rem 0.5rem;font-size:0.8125rem;font-weight:600;white-space:nowrap}
 .ld-tot{display:flex;align-items:center;gap:0.5rem;font-size:1.0625rem}.ld-bar{flex:1;height:0.625rem;border-radius:62.4375rem;background:#cfe3f5;overflow:hidden}.ld-bar i{display:block;height:100%;background:var(--ok)}
-.ld-add{font-size:1rem;min-height:max(44px,2.75rem);padding:0.25rem 0.875rem;background:#fff;border:0.125rem dashed #9cc7ea;box-shadow:none}.ld-add.on{border-style:solid;border-color:var(--ok);background:#dff5e7;color:#13843f}
+.ld-add{font-size:1rem;padding:0.25rem 0.875rem;background:#fff;border:0.125rem dashed #9cc7ea;box-shadow:none}.ld-add.on{border-style:solid;border-color:var(--ok);background:#dff5e7;color:#13843f}
 .lu.sm .r{min-height:2.625rem;padding:0.0625rem 0.5rem}.lu.sm .r.ld-r1{min-height:2.75rem}.lu.sm{gap:0.25rem}.lu.sm .n{width:2rem;height:2rem}.lu.sm .ic{width:2.25rem;height:2.25rem;font-size:1.25rem}.lu.sm .swap{min-height:44px;min-width:44px;margin:-0.125rem 0}
-.lu .r{min-height:2.875rem}.lu .ic{width:2.375rem;height:2.375rem}.lu .r.ld-r1{min-height:3rem}.lu .n{width:2rem;height:2rem}.lu b{white-space:nowrap}.lu .r small{white-space:nowrap}.lu .r.ld-r1 b{white-space:nowrap}
+.lu .swap{min-height:max(44px,2.75rem);min-width:max(44px,2.75rem)}.lu .r>div>b{display:flex;align-items:center;min-width:0}.lu .r>div>b .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}.lu .r>div>b .tag{flex:none}.lu .r{min-height:2.875rem}.lu .ic{width:2.375rem;height:2.375rem}.lu .r.ld-r1{min-height:3rem}.lu .n{width:2rem;height:2rem}.lu b{white-space:nowrap}.lu .r small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lu .r>div{min-width:0}.lu .r.ld-r1 b{white-space:nowrap}
 .ld-pts{display:flex;gap:0.5rem;align-items:center}
 .ld-pic.hid,.ld-pic.slot{--img:none}
 .ld-sl{background:var(--soft)}

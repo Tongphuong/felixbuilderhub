@@ -16,15 +16,15 @@ export const ROUND_INFO = {
   battle: { icon: '⚔️', name: 'Đấu quái vật', help: 'Cả lớp cùng đấu với quái vật', head: 'Cả lớp cùng đấu một quái vật: đúng thì quái vật mất máu', headSolo: 'Con đấu với quái vật: trả lời đúng để quái vật mất máu' },
   ghost: { icon: '👻', name: 'Từ bóng ma', help: 'Sách im lặng, cả lớp hô từ còn thiếu', head: 'Sách đọc rồi im lặng: đội nào hô đúng từ còn thiếu?', headSolo: 'Sách đọc rồi im lặng: con hô đúng từ còn thiếu nhé' },
   lie: { icon: '🕵️', name: 'Ai nói dối?', help: 'Tìm câu bị đổi chữ, nói lại câu đúng', head: 'Một câu bị đổi chữ. Tìm ra rồi nói lại câu đúng nhé' },
-  recall: { icon: '🔁', name: 'Nhớ truyện hôm trước', help: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', head: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', headSolo: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé' },
-  walk: { icon: '🔍', name: 'Xem tranh đoán truyện', help: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra', head: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra' },
-  stops: { icon: '⏸️', name: 'Nghe và đoán', help: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp', head: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp' },
-  truefalse: { icon: '🧍', name: 'Đúng thì đứng', help: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', head: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', headSolo: 'Con đấu với quái vật: đoán đúng thì quái vật mất máu' },
-  beforeafter: { icon: '↔️', name: 'Trước hay sau?', help: 'Chuyện nào xảy ra trước trong truyện?', head: 'Chuyện nào xảy ra trước trong truyện?' },
-  disappear: { icon: '🫥', name: 'Truyện biến mất', help: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', head: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', headSolo: 'Con đọc to; mỗi lần chạm, thêm chữ biến mất' },
-  map: { icon: '🗺️', name: 'Bản đồ truyện', help: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao', head: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao' },
-  missing: { icon: '❔', name: 'Tranh nào biến mất?', help: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì', head: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì' },
-  silent: { icon: '🤫', name: 'Tranh không lời', help: 'Nhìn tranh, kể bằng lời của con', head: 'Nhìn tranh, kể bằng lời của con' },
+  recall: { icon: '🔁', name: 'Nhớ truyện hôm trước', row: 'Hôm trước mình học truyện gì?', help: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', head: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé', headSolo: 'Hôm trước mình học truyện gì? Nhìn tranh và nhớ lại nhé' },
+  walk: { icon: '🔍', name: 'Xem tranh đoán truyện', row: 'Đoán chuyện sắp xảy ra qua tranh', help: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra', head: 'Nhìn tranh, đoán xem chuyện gì sắp xảy ra' },
+  stops: { icon: '⏸️', name: 'Nghe và đoán', row: 'Truyện dừng, cả lớp đoán tiếp', help: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp', head: 'Truyện dừng lại: đoán xem chuyện gì xảy ra tiếp' },
+  truefalse: { icon: '🧍', name: 'Đúng thì đứng', row: 'Đúng thì đứng, sai thì ngồi', help: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', head: 'Câu đúng thì đứng lên, câu sai thì ngồi xuống', headSolo: 'Con đấu với quái vật: đoán đúng thì quái vật mất máu' },
+  beforeafter: { icon: '↔️', name: 'Trước hay sau?', row: 'Chuyện nào xảy ra trước?', help: 'Chuyện nào xảy ra trước trong truyện?', head: 'Chuyện nào xảy ra trước trong truyện?' },
+  disappear: { icon: '🫥', name: 'Truyện biến mất', row: 'Đọc to, chữ biến mất dần', help: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', head: 'Cả lớp đọc to; mỗi lần chạm, thêm chữ biến mất', headSolo: 'Con đọc to; mỗi lần chạm, thêm chữ biến mất' },
+  map: { icon: '🗺️', name: 'Bản đồ truyện', row: 'Nhớ: ai, chuyện gì, kết thúc', help: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao', head: 'Cùng nhớ lại: ai, chuyện gì, kết thúc ra sao' },
+  missing: { icon: '❔', name: 'Tranh nào biến mất?', row: 'Nhớ chuyện trong tranh biến mất', help: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì', head: 'Một bức tranh biến mất: nhớ xem trong đó có chuyện gì' },
+  silent: { icon: '🤫', name: 'Tranh không lời', row: 'Nhìn tranh, kể bằng lời của con', help: 'Nhìn tranh, kể bằng lời của con', head: 'Nhìn tranh, kể bằng lời của con' },
   voices: { icon: '🎭', name: 'Giọng ngộ nghĩnh', help: 'Đọc câu sách bằng giọng robot, chuột…', head: 'Cả đội đọc câu sách bằng giọng quay được', headSolo: 'Con đọc câu sách bằng giọng quay được' },
 };
 export const MIDDLE = ['pic', 'tiles', 'fix', 'order', 'battle', 'ghost', 'lie'];
@@ -40,7 +40,7 @@ export const EXCLUDE = [['tiles', 'battle'], ['fix', 'lie']];
 export function roundText(id, kind, { solo = false, np = 5 } = {}) {
   const r = ROUND_INFO[id];
   if (!r) return '';
-  const t = kind === 'head' ? (solo && r.headSolo ? r.headSolo : r.head) : r[kind];
+  const t = kind === 'head' ? (solo && r.headSolo ? r.headSolo : r.head) : kind === 'row' ? (r.row || r.help) : r[kind];
   return String(t || '').replace('{np}', String(np));
 }
 
