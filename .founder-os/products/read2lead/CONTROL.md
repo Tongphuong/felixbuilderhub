@@ -24,6 +24,17 @@
 
 ## Current task
 
+- Task: R2L-LIVE-LADDER — the live lesson (/admin/live) helps kids REMEMBER the story: a fixed 6-step ladder (last time → guess → listen → understand → remember → tell; the game inside each step still changes every lesson) + 9 new meaning games (Yesterday's story, Picture walk, Listen with stops, Stand up if true, Before or after?, Disappearing story, Story map, What's missing?, Silent pictures). Plan: `~/.claude/plans/async-scribbling-spark-of-1029c931-912a-4e38-8a35-5ed0f4acf045.md`.
+- Phương's OK: 2026-12-24 — "kids do not remember the story at all, I want them to remember the content, not word by word"; then "ladder order, all 9 games, English only, draw pictures first"; "class is 60 minutes max"; plan approved 2026-12-24; on drawings A0–A11: "ok, keep What's missing as is, go ahead and build" (2026-12-24).
+- Files: spec `_ops/specs/SPEC_R2L_LIVE_LADDER.md` §7 — Lane M first (Mark, `mark-storymap`: src/lib/osad-games/storymap.mjs new, functions/lib/read2lead/osad-games.mjs GAME_ASSETS += map.json, scripts/osad/prep-map.mjs new, tests/osad-storymap.test.mjs new); then Lane S cut from that main (Steve, `steve-ladder`: osad-live.ts, live-mix.mjs, src/scripts/live-games/{recall,walk,stops,truefalse,beforeafter,disappear,map,missing,silent}.ts new, osad-live.css, live.astro if needed, tests/osad-live-mix.test.mjs (+osad-live-ladder.test.mjs), scripts/osad/live-e2e.mjs). Elon writes 180 story maps in ~/work/onestory-data/games/content/map/. Drawings: _ops/outbox/osad-live-ladder/shots/.
+- Done when: spec §8 L1–L7; ladder tests (500 rolls), every new game e2e with 4 teams + solo, screens match pictures at 1280/1366, Buffet approves each lane, release only on his "deploy to production".
+- Token budget: Steve drawings ~150k; build Steve ~350k, Mark ~120k, Buffet ~150k (Max plan, not metered). Runtime cost: none (map upload = free R2 write, no new voice).
+- Status: active
+- Status notes:
+  - 2026-12-24 pictures approved ("ok, keep What's missing as is, go ahead and build"); spec written; Lane M (Mark) started. Review page (private): https://claude.ai/artifact/DtyiL9srTuP5hVNxNvMB48.
+
+## Previous task — R2L-RETELL-LADDER (released 2026-12-23)
+
 - Task: R2L-RETELL-LADDER — help on the film screen (station 5) so kids can retell: per picture 2–3 key words + a "First… / Then… / In the end…" starter while filming, and a "🔊 Nghe mẫu" example retell (one easy sentence per picture, written by Elon by hand, computer voice) before filming. Part 2 of the 2026-12-22 plan (Wake for every class already done in R2L-SPEAK-FAIR).
 - Phương's OK: 2026-12-22 — plan approved (Part 2: pictures first; key words visible while filming; computer voice for the example); "OK it works go ahead" after the live-mix release; on drawings R1–R6: "ok, go ahead and build".
 - Files: spec `_ops/specs/SPEC_R2L_RETELL_LADDER.md` §4 (Mark, lane `mark-retell`: src/lib/osad-games/retell.mjs, functions/lib/read2lead/osad-games.mjs GAME_ASSETS, scripts/osad/prep-retell.mjs, tests/osad-retell.test.mjs) then §5 (Steve, lane `steve-retell` after M merges: read2lead-homework.ts, osad-homework-wake.ts if needed, osad-wake.css, UI tests, homework-e2e.mjs).
