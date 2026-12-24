@@ -30,6 +30,7 @@ export const GAME_ASSETS = Object.freeze({
   'a85.mp3': 'audio/mpeg',
   'pic.jpg': 'image/jpeg',
   'retell.json': 'application/json',
+  'map.json': 'application/json',
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`r${i + 1}.mp3`, 'audio/mpeg'])),
 });
 export const isGameAssetName = (name) => Object.prototype.hasOwnProperty.call(GAME_ASSETS, String(name));
