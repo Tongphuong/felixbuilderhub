@@ -1,6 +1,15 @@
 # Release — Read2Lead
 
-## Current release — R2L-RETELL-LADDER (2026-12-23)
+## Current release — R2L-LIVE-LADDER (prepared 2026-12-24, NOT released)
+
+- Task: R2L-LIVE-LADDER
+- Buffet approved: lane M ecd50c37 (no MUST/SHOULD); lane S ddee28c3 round 2 (no findings; round 1 ef0d444f approve + 3 SHOULD, all fixed); release check of main 7a7e0fd6 (see below)
+- Phương said deploy: NOT YET — waiting for his "deploy to production"
+- Rollback: Worker read2lead-story-private-preview back to 76c626a4-c1f0-4735-8a72-ae7367a5a06d (`npx wrangler@4.129.0 versions deploy 76c626a4-c1f0-4735-8a72-ae7367a5a06d@100% --config ~/work/r2l-candidates/retell-rc1/wrangler.release.json -y`); Pages back to deployment 0d6a5a82 (main 6fae2750) in the Cloudflare dashboard. The 180 new R2 files osad/games/<KEY>/map.json are harmless when left: the old screen never asks for them.
+- Candidate: ~/work/r2l-candidates/ladder-rc1 (code 7a7e0fd6; base retell-rc1 = live Worker 76c626a4, manifest sha checked; changed assets = live screen css + js only; sourceChanged functions/lib/read2lead/osad-games.mjs (map.json game asset); protected files 2092 verified). Rehearsal PASS (smoke, outbound 0; new live chunk 200 and holds the new rounds). On main: npm test 5038 / 5034 pass / 0 fail / 4 skipped; live-e2e 34 team + 20 solo PASS.
+- Release steps (only after his words): 1) push main → Pages; 2) wrangler versions upload + deploy ladder-rc1; 3) `node scripts/osad/prep-map.mjs --src ~/work/onestory-data/games/content/map --out ~/work/r2l-candidates/ladder-maps --all --upload --apply --bucket felixbuilderhub-read2lead` (180 map.json, free); 4) probes: new live chunk 200 on Pages, /admin/live 401 unauth, one map.json readable through the game route. Cost: USD 0.
+
+## Previous release — R2L-RETELL-LADDER (2026-12-23)
 
 - Task: R2L-RETELL-LADDER
 - Buffet approved: 6fae2750 — flake fix, test-only (report /tmp/claude-1000/s/344891575763/scratchpad/buffet-retell-fix.md); before it lane S 69c0cb09 round 2 (buffet-retell-s2.md; round 1 rejected: voice not stopped on pick/hide/leave, fixed) and lane M e8def95a (buffet-retell-m.md)
