@@ -24,6 +24,15 @@
 
 ## Current task
 
+- Task: R2L-TEST-ROBOTS — make two flaky browser test robots reliable (test files only, app unchanged): live-e2e whole-lesson walk taps every 60 ms vs the 350 ms step-7 tap lock; self-read-e2e checks the "Dừng" label before it updates.
+- Phương's OK: 2026-12-25 — "ok, fix the test robots"; plan approved 2026-12-25 (plan mode).
+- Files: scripts/osad/live-e2e.mjs (advance ~l.1247: 450 ms gap, pin step 7 = seat via window.__lineup; any other step-7 60 ms tap loop), scripts/osad/self-read-e2e.mjs (l.511, l.584: wait for "Dừng" then check). Lane mark-robots (Mark); brief _ops/outbox/r2l-test-robots/BRIEF-mark-robots.md.
+- Done when: live-e2e 3 full runs PASS in a row; self-read-e2e 3 full runs PASS in a row; npm test 0 fail; Buffet approves; merged on local main (no push: goes out with the next release).
+- Token budget: Mark ~60k, Buffet ~80k (Max plan, not metered). Runtime cost: none.
+- Status: active — lane mark-robots started 2026-12-25.
+
+## Previous task — R2L-LIVE-MAKE (released 2026-12-25)
+
 - Task: R2L-LIVE-MAKE — step 7 "Make it yours" (Tự nói) on the live lesson (/admin/live), after Tell: kids make their own English, not only retell. Pool of 5 (dice picks one, "⇄ Đổi" swaps): Me too! · What if? · Question maker · New ending · Hot seat; every game shows an English sentence starter. Lesson 49 min (45 first lesson, 57 with the extra Understand game). Plan: `~/.claude/plans/async-scribbling-spark-of-1029c931-912a-4e38-8a35-5ed0f4acf045.md`.
 - Phương's OK: 2026-12-24 — "I also want the kids to be able to produce language, not just memorize the story, how can we do that?" → "finish the ladder first, then all 4 games plus Hot seat"; 2026-12-25 "yes, write the step-7 plan"; plan approved 2026-12-25; on pictures M0–M6 (2026-12-25): "ok, go ahead and build".
 - Files: step 1 pictures only in `_ops/outbox/osad-live-make/` (Steve, no product code). Build later: Lane M (Mark) src/lib/osad-games/talk.mjs new, functions/lib/read2lead/osad-games.mjs GAME_ASSETS += talk.json, scripts/osad/prep-talk.mjs new, tests/osad-talk.test.mjs new; Lane S (Steve) src/lib/osad-games/live-mix.mjs (step 7), src/scripts/live-games/{metoo,whatif,qmaker,ending,seat}.ts new, src/scripts/osad-live.ts, src/styles/osad-live.css, tests/osad-live-mix.test.mjs, scripts/osad/live-e2e.mjs (+ last English labels on end screen / old Listen round to Vietnamese); content (Elon) ~/work/onestory-data/games/content/talk/ (180 stories, by hand).
