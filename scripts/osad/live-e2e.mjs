@@ -1243,8 +1243,12 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   assert.match(await page.locator('.panel >> nth=1').innerText(), /· 8 bước/, 'the header says the real row count');
   assert.match(await cleanText(page, '.mk-tot'), /≈ 57 phút/); assert.ok(ladderLegal(ladderOf(s)));
   await shotSetup(page, 'M0b-setup8');
+  // The walk below must not depend on the dice: after the setup checks, ⇄ Đổi step 7 (the last row) until it is Ghế nóng, the game that needs the most taps.
+  for (let i = 0; i < 10 && (await st(page)).lineup.at(-1) !== 'seat'; i++) await page.locator('#lineup button.swap').last().click();
+  assert.deepEqual((await st(page)).lineup, [...s.lineup.slice(0, -1), 'seat'], 'only step 7 is pinned (to seat)');
   await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
-  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"], [data-act="mp-next"], [data-act="mt-next"], [data-act="wi-next"], [data-act="qm-next"], [data-act="se-next"], [data-act="en-vote"], [data-act="en-real"]').first().click(); await sleep(60); } };
+  // 450 ms between taps: step 7 ignores a tap within 350 ms of the last one.
+  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"], [data-act="mp-next"], [data-act="mt-next"], [data-act="wi-next"], [data-act="qm-next"], [data-act="se-next"], [data-act="en-vote"], [data-act="en-real"]').first().click(); await sleep(450); } };
   for (let i = 1; i < 8; i++) await advance();
   assert.equal((await st(page)).round, 8);
   await advance(); await page.waitForFunction(() => window.__state().stage === 'end');
