@@ -1,10 +1,10 @@
 # Release — Read2Lead
 
-## Current release — R2L-LIVE-LADDER (prepared 2026-12-24, NOT released)
+## Current release — R2L-LIVE-LADDER (prepared 2026-12-24, released 2026-12-25)
 
 - Task: R2L-LIVE-LADDER
 - Buffet approved: 48f2662e — fix round 2, no findings (ledger tip-48f2662e…); before it lane S ddee28c3 round 2 (no findings; round 1 ef0d444f approve + 3 SHOULD, all fixed) and lane M ecd50c37 (no MUST/SHOULD); release check of main 370d45cd approved (carries over: only fix 2 + docs since)
-- Phương said deploy: NOT YET — waiting for his "deploy to production"
+- Phương said deploy: 2026-12-25, "deploy to production"
 - Rollback: Worker read2lead-story-private-preview back to 76c626a4-c1f0-4735-8a72-ae7367a5a06d (`npx wrangler@4.129.0 versions deploy 76c626a4-c1f0-4735-8a72-ae7367a5a06d@100% --config ~/work/r2l-candidates/retell-rc1/wrangler.release.json -y`); Pages back to the deployment live now, 8e948aea-848c-45ad-a4b9-bd1670661a3c (commit d3e5406; its code is identical to 6fae2750 and 0d6a5a82, only .founder-os docs differ), in the Cloudflare dashboard. The 180 new R2 files osad/games/<KEY>/map.json are harmless when left: the old screen never asks for them.
 - Candidate: ~/work/r2l-candidates/ladder-rc2 (code 48f2662e; base retell-rc1 = live Worker 76c626a4, manifest sha checked; changed assets = live screen css + js only; sourceChanged functions/lib/read2lead/osad-games.mjs (map.json game asset); protected files 2092 verified). Rehearsal PASS (smoke, outbound 0; new live chunk 200 and holds the new rounds). On main: npm test 5038 / 5034 pass / 0 fail / 4 skipped; live-e2e 34 team + 20 solo PASS (on 48f2662e: same; rehearsal of ladder-rc2 PASS, outbound 0). ladder-rc1 is superseded, do not upload it.
 - Release steps (only after his words): 1) push main → Pages; 2) wrangler versions upload + deploy ladder-rc2; 3) `node scripts/osad/prep-map.mjs --src ~/work/onestory-data/games/content/map --out ~/work/r2l-candidates/ladder-maps --all --upload --apply --bucket felixbuilderhub-read2lead` (180 map.json, free); 4) probes: new live chunk 200 on Pages, /admin/live 401 unauth, one map.json readable through the game route. Cost: USD 0.
