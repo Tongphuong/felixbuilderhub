@@ -270,6 +270,8 @@ const HOMEWORDS = /bài tập|bài về nhà|homework|đường truyện|thầy 
 const rowsOf = page => page.$$eval('#path-rows .st', r => r.map(x => ({ id: x.dataset.station, state: x.dataset.state, tag: x.tagName, href: x.getAttribute('href'), btn: (x.querySelector('.btn') || {}).textContent || '', stars: x.querySelectorAll('.play-stars').length, gem: (x.querySelector('.st-gem') || {}).textContent || '' })));
 const states = async page => (await rowsOf(page)).map(r => r.state).join(',');
 const audioSrc = page => page.evaluate(() => (document.getElementById('story-audio').getAttribute('src') || ''));
+// The button label follows the audio events a moment after the sound starts, so wait for both.
+const playingLabel = page => page.waitForFunction(() => !document.getElementById('story-audio').paused && document.getElementById('path-listen-label').textContent === 'Dừng', null, { timeout: 5000 });
 // a real listen to the end at 4x (so a whole story takes about 3.5 s and the page counts the played seconds the way it does for a child)
 async function listenAll(page, rate = 4) {
   await page.evaluate(r => { const a = document.getElementById('story-audio'); a.playbackRate = r; }, rate);
@@ -508,7 +510,7 @@ try {
     const sv = makeSv(); const h = await newPage(browser, base, sv, { season: XMAS });
     await openPath(h);
     const lab = () => h.page.$eval('#path-listen-label', e => e.textContent);
-    await h.page.click('#path-listen'); await h.page.waitForFunction(() => !document.getElementById('story-audio').paused);
+    await h.page.click('#path-listen'); await playingLabel(h.page);
     assert.match(await audioSrc(h.page), /name=a85\.mp3/, 'Chậm (a85) is the default'); assert.equal(await lab(), 'Dừng');
     assert.equal(h.reqs.filter(r => /a85/.test(r.q)).length, 1, 'the slow file is asked for once');
     await h.page.evaluate(() => { document.getElementById('story-audio').currentTime = 5; }); await sleep(500);
@@ -581,7 +583,7 @@ try {
     assert.equal((await rowsOf(h.page))[0].gem.trim(), '+10💎 ✓', 'after the claim is paid, station 1 shows +10💎');
     ok('failed claim: "Thử lại" is visible and enabled, station 2 opens anyway, the retry pays');
     // leaving stops the sound
-    await h.page.evaluate(() => { document.getElementById('story-audio').currentTime = 0; }); await h.page.click('#path-listen'); await h.page.waitForFunction(() => !document.getElementById('story-audio').paused);
+    await h.page.evaluate(() => { document.getElementById('story-audio').currentTime = 0; }); await h.page.click('#path-listen'); await playingLabel(h.page);
     await h.page.click('#path-back'); await h.page.waitForSelector('#catalogue:not([hidden])');
     assert.deepEqual(await h.page.evaluate(() => { const a = document.getElementById('story-audio'); return [a.paused, a.getAttribute('src')]; }), [true, null], 'leaving the story stops the sound');
     noErrors(h, 'claim'); await h.context.close();
