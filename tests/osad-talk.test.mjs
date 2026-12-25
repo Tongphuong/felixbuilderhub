@@ -29,6 +29,7 @@ test('parseTalk accepts the spec example, vi set, 1 and 2 gaps', () => {
   j.seat.who = 'the boy';
   assert.equal(parseTalk(j).seat.vi, 'bạn nhỏ trong truyện');
   assert.deepEqual(parseTalk(good()).metoo.map((m) => m.frame.split('___').length - 1), [2, 1]);
+  assert.equal(TALK_LIMITS.metooCount, 2);
 });
 
 test('parseTalk trims, ignores extra keys, returns vi "" when missing', () => {
@@ -41,14 +42,38 @@ test('parseTalk trims, ignores extra keys, returns vi "" when missing', () => {
   assert.deepEqual(parseTalk(j), entry());
 });
 
-test('parseTalk length limits', () => {
-  assert.ok(bad((j) => { j.seat.who = 'x'.repeat(30); }), 'who 30');
-  assert.ok(bad((j) => { j.seat.vi = 'x'.repeat(40); }), 'vi 40');
-  assert.equal(bad((j) => { j.seat.vi = 'x'.repeat(41); }), null, 'vi 41');
-  assert.equal(bad((j) => { j.metoo[0] = { frame: 'I ___.', example: 'I run.' }; }), null, 'frame 6');
-  assert.equal(bad((j) => { j.whatif[0] = `What if ${'x'.repeat(62)}?`; }), null, 'whatif 71');
-  assert.equal(bad((j) => { j.seat.qs[0] = `${'x'.repeat(60)}?`; }), null, 'q 61');
-  assert.equal(TALK_LIMITS.metooCount, 2);
+// Both sides of every limit in spec §3. n = the trimmed length; every other field stays valid.
+const frameOf = (n) => { const head = 'a'.repeat(n - 5); return { frame: `${head} ___.`, example: `${head} go.` }; };
+const BOUNDS = [
+  ['frame 8/7', (s) => (j) => { j.metoo[0] = s; }, { frame: 'I ___ a.', example: 'I run a.' }, { frame: 'We ___.', example: 'We run.' }],
+  ['frame 60/61', (s) => (j) => { j.metoo[0] = s; }, frameOf(60), frameOf(61)],
+  // 2 gaps is the only way to a 4-character example; 3 characters cannot fit any 8-character frame.
+  ['example 4/3', (s) => (j) => { j.metoo[0] = { frame: '___ ___.', example: s }; }, 'a a.', 'aa.'],
+  ['example 60/61', (s) => (j) => { j.metoo[0] = { frame: 'I like ___.', example: s }; }, `I like ${'a'.repeat(52)}.`, `I like ${'a'.repeat(53)}.`],
+  ['whatif 10/9', (s) => (j) => { j.whatif[0] = s; }, 'What if x?', 'What if ?'],
+  ['whatif 70/71', (s) => (j) => { j.whatif[0] = s; }, `What if ${'x'.repeat(61)}?`, `What if ${'x'.repeat(62)}?`],
+  ['who 1/blank', (s) => (j) => { j.seat.who = s; }, 'x', ' '],
+  ['who 30/31', (s) => (j) => { j.seat.who = s; }, 'x'.repeat(30), 'x'.repeat(31)],
+  ['vi 40/41', (s) => (j) => { j.seat.vi = s; }, 'x'.repeat(40), 'x'.repeat(41)],
+  ['q 6/5', (s) => (j) => { j.seat.qs[0] = s; }, 'xxxxx?', 'xxxx?'],
+  ['q 60/61', (s) => (j) => { j.seat.qs[0] = s; }, `${'x'.repeat(59)}?`, `${'x'.repeat(60)}?`],
+  ['gaps 1/0', (s) => (j) => { j.metoo[0] = s; }, { frame: 'I like ___.', example: 'I like cats.' }, { frame: 'I like cats.', example: 'I like cats.' }],
+  ['gaps 2/3', (s) => (j) => { j.metoo[0] = s; }, { frame: 'My ___ likes ___.', example: 'My mom likes cats.' }, { frame: '___ likes ___ and ___.', example: 'Mom likes cats and dogs.' }],
+  ['gap words 1/0', (s) => (j) => { j.metoo[0] = { frame: 'I like ___.', example: s }; }, 'I like cats.', 'I like .'],
+  ['gap words 3/4', (s) => (j) => { j.metoo[0] = { frame: 'I like ___.', example: s }; }, 'I like big black cats.', 'I like very big black cats.'],
+];
+
+test('parseTalk length limits, both sides', () => {
+  for (const [name, set, ok, over] of BOUNDS) {
+    assert.ok(bad(set(ok)), `${name}: accept`);
+    assert.equal(bad(set(over)), null, `${name}: reject`);
+  }
+});
+
+// Pins the two floors no talk.json can reach (example 3, 0 gaps): other rules refuse those first.
+test('TALK_LIMITS floors for example and gaps', () => {
+  assert.equal(TALK_LIMITS.example[0], 4);
+  assert.equal(TALK_LIMITS.gaps[0], 1);
 });
 
 test('parseTalk rejects bad files', () => {
