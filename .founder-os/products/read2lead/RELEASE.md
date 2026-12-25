@@ -1,6 +1,15 @@
 # Release — Read2Lead
 
-## Current release — R2L-LIVE-LADDER (prepared 2026-12-24, released 2026-12-25)
+## Current release — R2L-LIVE-MAKE (prepared 2026-12-25, NOT released)
+
+- Task: R2L-LIVE-MAKE
+- Buffet approved: 5e159dcf — lane S round 2, no MUST/SHOULD (2 NITs: pay-button lock across teams; long team names on the podium); before it lane S round 1 3ab6477e (approve + SHOULD double-tap lock, fixed), lane M b9e85f5e (approve, SHOULD test limits → 97f942ed approve, no findings)
+- Phương said deploy: NOT YET — waiting for his "deploy to production"
+- Rollback: Worker read2lead-story-private-preview back to 3306d857-4e0f-4c26-8686-81735e1f51eb (`npx wrangler@4.129.0 versions deploy 3306d857-4e0f-4c26-8686-81735e1f51eb@100% --config ~/work/r2l-candidates/ladder-rc2/wrangler.release.json -y`); Pages back to deployment a8cecd88-ffe9-468a-8d33-2450aaf7c877 (main f4bfb086) in the Cloudflare dashboard. The 180 new R2 files osad/games/<KEY>/talk.json are harmless when left: the old screen never asks for them.
+- Candidate: ~/work/r2l-candidates/make-rc1 (repo 6d42bdbc, code = merge 392f192c; base ladder-rc2 = live Worker 3306d857; --full-verify PASS; protected files 2092 verified; sourceChanged functions/lib/read2lead/osad-games.mjs (talk.json game asset); changed assets = live screen css/js plus homework/home chunks renamed only because the shared engine chunk lost two live-only English helpers (tree-shaken; homework code unchanged); unshipped pages allowed as in ladder-rc2). Rehearsal PASS (smoke, 5 assets byte-identical, outbound 0). On main: npm test 5057 / 5053 pass / 0 fail / 4 skipped; astro build OK; live-e2e 44 team + 20 solo PASS. 180 talk.json prepared in ~/work/r2l-candidates/make-talk (dry run; check_talk.py 180/0).
+- Release steps (only after his words): 1) push main → Pages; 2) `npx wrangler@4.129.0 versions upload --config ~/work/r2l-candidates/make-rc1/wrangler.release.json --message "R2L 6d42bdbc R2L-LIVE-MAKE"` + deploy @100%; 3) `node scripts/osad/prep-talk.mjs --src ~/work/onestory-data/games/content/talk --out ~/work/r2l-candidates/make-talk-up --all --upload --apply --bucket felixbuilderhub-read2lead` (180 talk.json, free); 4) probes: new live chunk 200 on Pages and holds "Tự nói"/"Ghế nóng", /admin/live 401 unauth, talk route 401 unauth, read back 3 talk.json, / and /read2lead/ 200. Cost: USD 0.
+
+## Previous release — R2L-LIVE-LADDER (prepared 2026-12-24, released 2026-12-25)
 
 - Task: R2L-LIVE-LADDER
 - Buffet approved: 48f2662e — fix round 2, no findings (ledger tip-48f2662e…); before it lane S ddee28c3 round 2 (no findings; round 1 ef0d444f approve + 3 SHOULD, all fixed) and lane M ecd50c37 (no MUST/SHOULD); release check of main 370d45cd approved (carries over: only fix 2 + docs since)
