@@ -29,7 +29,7 @@
 - Files: scripts/osad/live-e2e.mjs (advance ~l.1247: 450 ms gap, pin step 7 = seat via window.__lineup; any other step-7 60 ms tap loop), scripts/osad/self-read-e2e.mjs (l.511, l.584: wait for "Dừng" then check). Lane mark-robots (Mark); brief _ops/outbox/r2l-test-robots/BRIEF-mark-robots.md.
 - Done when: live-e2e 3 full runs PASS in a row; self-read-e2e 3 full runs PASS in a row; npm test 0 fail; Buffet approves; merged on local main (no push: goes out with the next release).
 - Token budget: Mark ~60k, Buffet ~80k (Max plan, not metered). Runtime cost: none.
-- Status: active — lane mark-robots started 2026-12-25.
+- Status: done 2026-12-26 — merged on local main 4db2c396 (Buffet approve 8f80d806; live-e2e 3/3, self-read-e2e 3/3 ~1100 s each, npm 5057/0 fail). Not pushed: goes out with the next release. Follow-ups noted (not started): self-read listenAll timeout seen once (l.279 from l.899); B10 sampler loop can hang a failed run (stop it in a finally); self-read needs a time limit above 1100 s.
 
 ## Previous task — R2L-LIVE-MAKE (released 2026-12-25)
 
