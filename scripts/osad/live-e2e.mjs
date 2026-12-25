@@ -1349,14 +1349,16 @@ const MAKE_LADDER = [{ step: 'listen', id: 'listen' }, ...['metoo', 'whatif', 'q
 const shotBoth = async (page, dir, name) => {
   for (const [w, h] of [[1024, 768], [1366, 768], [1280, 720]]) { await page.setViewportSize({ width: w, height: h }); await sleep(180); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); }
 };
+// legitimate taps are further apart than the 0.35 s double-tap lock
+const slow = async (page, act, extra = '') => { await sleep(380); await click(page, act, extra); };
 const off = (page, sel) => page.locator(sel).isDisabled();
-const goOn = async (page, id) => { await click(page, 'next-round'); await page.waitForFunction(i => window.__state().rid === i, id); };
+const goOn = async (page, id) => { await slow(page, 'next-round'); await page.waitForFunction(i => window.__state().rid === i, id); };
 async function makeRounds(browser, assets, base, ok, dir, n) {
   FILES.retell = FILES.map = FILES.clips = FILES.talk = true; FILES.failKey = '';
   const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER, init: fixNow });
   const solo = n === 1, dir2 = dir, tag = solo ? 'solo' : n + 'teams';
   if (solo) await startSolo(page, base, { name: 'Minh' });
-  else { await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); await click(page, 'teams-n', `[data-n="${n}"]`); await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1); }
+  else { await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); await slow(page, 'teams-n', `[data-n="${n}"]`); await slow(page, 'start'); await page.waitForFunction(() => window.__state().round === 1); }
   await context.setOffline(true);
   const shot = name => shotBoth(page, dir2, `${name}-${tag}`);
   const total = async () => (await sc(page)).reduce((a, b) => a + b, 0);
@@ -1372,22 +1374,22 @@ async function makeRounds(browser, assets, base, ok, dir, n) {
   assert.equal(await hdrText(page), 'Vòng 2 · Tự nói · Mình cũng vậy!');
   assert.equal(await page.locator('.mk-bl').count(), 2); assert.equal(await page.locator('.ld-model').count(), 0);
   await shot('M1-metoo');
-  await click(page, 'mt-ex'); assert.deepEqual(await page.locator('.mk-ex u').allInnerTexts(), ['mom', 'cats']); assert.match(await cleanText(page, '[data-act="mt-ex"]'), /Ẩn ví dụ/);
+  await slow(page, 'mt-ex'); assert.deepEqual(await page.locator('.mk-ex u').allInnerTexts(), ['mom', 'cats']); assert.match(await cleanText(page, '[data-act="mt-ex"]'), /Ẩn ví dụ/);
   await shot('M1b-metoo');
   let t = await total();
-  await click(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 10); assert.ok(await off(page, '[data-act="mt-team"][data-t="0"]'), 'once per starter');
+  await slow(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 10); assert.ok(await off(page, '[data-act="mt-team"][data-t="0"]'), 'once per starter');
   await page.keyboard.press('1'); assert.equal(await total(), t + 10);
-  await click(page, 'mt-again'); assert.equal(await total(), t + 10, 'Thử lại gives and takes nothing'); await solo0('metoo');
-  await click(page, 'mt-next'); assert.equal(await page.locator('.mk-bl').count(), 1); assert.equal(await page.locator('.ld-model').count(), 0);
-  await click(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 20, 'the second starter pays again');
+  await slow(page, 'mt-again'); assert.equal(await total(), t + 10, 'Thử lại gives and takes nothing'); await solo0('metoo');
+  await slow(page, 'mt-next'); assert.equal(await page.locator('.mk-bl').count(), 1); assert.equal(await page.locator('.ld-model').count(), 0);
+  await slow(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 20, 'the second starter pays again');
   assert.equal(await page.locator('[data-act="mt-next"]').count(), 0);
 
   // ---- whatif (M2)
   await goOn(page, 'whatif'); t = await total();
   assert.equal(await page.locator('.mk-big').innerText(), TALK.whatif[0]); assert.match(await page.locator('.mk-side .cap2').innerText(), /Tranh 3/);
-  await click(page, 'wi-team', '[data-t="0"]'); await click(page, 'wi-team', '[data-t="0"]').catch(() => {});
+  await slow(page, 'wi-team', '[data-t="0"]'); await slow(page, 'wi-team', '[data-t="0"]').catch(() => {});
   assert.equal(await total(), t + 10); await shot('M2-whatif'); await solo0('whatif');
-  await click(page, 'wi-next'); assert.equal(await page.locator('.mk-big').innerText(), TALK.whatif[1]); assert.match(await page.locator('.mk-side .cap2').innerText(), /Tranh 5/);
+  await slow(page, 'wi-next'); assert.equal(await page.locator('.mk-big').innerText(), TALK.whatif[1]); assert.match(await page.locator('.mk-side .cap2').innerText(), /Tranh 5/);
   assert.equal(await off(page, '[data-act="wi-team"][data-t="0"]'), false);
 
   // ---- qmaker (M3)
@@ -1399,11 +1401,11 @@ async function makeRounds(browser, assets, base, ok, dir, n) {
     if (solo) assert.match(line, /Con hỏi ➜ Coach Felix trả lời/); else assert.ok(line.includes(`${names[k % n]} hỏi`) && line.includes(`${names[(k + 1) % n]} trả lời`), line);
     if (k === 0) await shot('M3-qmaker');
     const before = await total();
-    await click(page, 'qm-ask'); assert.ok(await off(page, '[data-act="qm-ask"]'), 'asking pays once a turn');
-    if (!solo) { await click(page, 'qm-ans'); assert.ok(await off(page, '[data-act="qm-ans"]')); }
+    await slow(page, 'qm-ask'); assert.ok(await off(page, '[data-act="qm-ask"]'), 'asking pays once a turn');
+    if (!solo) { await slow(page, 'qm-ans'); assert.ok(await off(page, '[data-act="qm-ans"]')); }
     assert.equal(await total(), before + (solo ? 10 : 20));
     await solo0('qmaker');
-    if (k < turns - 1) await click(page, 'qm-next');
+    if (k < turns - 1) await slow(page, 'qm-next');
   }
   assert.equal(await page.locator('[data-act="qm-next"]').count(), 0, turns + ' turns, then the next round');
 
@@ -1412,21 +1414,21 @@ async function makeRounds(browser, assets, base, ok, dir, n) {
   assert.equal(await page.locator('.ld-pics .ld-pic').count(), 5); assert.equal(await page.locator('.ld-pics .ld-pic.slot').count(), 1);
   assert.ok(!(await page.locator('#app').innerText()).includes(RETELL.lines[4].say), 'the real ending is not shown yet');
   await shot('M4-ending');
-  for (let i = 0; i < n; i++) { await click(page, 'en-team', `[data-t="${i}"]`); assert.ok(await off(page, `[data-act="en-team"][data-t="${i}"]`)); }
+  for (let i = 0; i < n; i++) { await slow(page, 'en-team', `[data-t="${i}"]`); assert.ok(await off(page, `[data-act="en-team"][data-t="${i}"]`)); }
   assert.equal(await total(), t + 10 * n); await solo0('ending');
   if (!solo) {
-    await click(page, 'en-vote'); assert.equal(await page.locator('.mk-vote .v').count(), n); assert.match(await page.locator('.mk-title').innerText(), /Cả lớp bình chọn — giơ tay![\s\S]*Không bầu cho đội mình/);
+    await slow(page, 'en-vote'); assert.equal(await page.locator('.mk-vote .v').count(), n); assert.match(await page.locator('.mk-title').innerText(), /Cả lớp bình chọn — giơ tay![\s\S]*Không bầu cho đội mình/);
     await shot('M4b-vote');
     const before = await sc(page);
-    await click(page, 'en-win', '[data-t="1"]');
+    await slow(page, 'en-win', '[data-t="1"]');
     await page.keyboard.press('1'); await page.keyboard.press('2');
     assert.deepEqual(await sc(page), before.map((v, i) => v + (i === 1 ? 10 : 0)), 'exactly one vote tap');
     assert.equal(await page.locator('.mk-vote .v.win').count(), 1); assert.equal(await page.locator('.mk-vote .v:disabled').count(), n);
     await shot('M4b-vote-done');
   } else assert.equal(await page.locator('[data-act="en-vote"]').count(), 0, 'one kid: no vote');
-  await click(page, 'en-real');
+  await slow(page, 'en-real');
   assert.equal(await page.locator('.mk-real').innerText(), RETELL.lines[4].say); assert.match(await page.locator('.ld-card').innerText(), /Kết thúc trong truyện/);
-  await click(page, 'en-hear'); await shot('M4c-real');
+  await slow(page, 'en-hear'); await shot('M4c-real');
 
   // ---- seat (M5, M5b, M6)
   await goOn(page, 'seat'); t = await total();
@@ -1437,27 +1439,27 @@ async function makeRounds(browser, assets, base, ok, dir, n) {
     await shot('M6-seat');
     for (let k = 0; k < 3; k++) {
       assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[k]);
-      await click(page, 'se-ans'); assert.ok(await off(page, '[data-act="se-ans"]')); assert.equal(await total(), t + 10 * (k + 1)); await solo0('seat');
-      if (k < 2) await click(page, 'se-next');
+      await slow(page, 'se-ans'); assert.ok(await off(page, '[data-act="se-ans"]')); assert.equal(await total(), t + 10 * (k + 1)); await solo0('seat');
+      if (k < 2) await slow(page, 'se-next');
     }
     assert.equal(await page.locator('[data-act="se-next"]').count(), 0);
-    await click(page, 'se-other'); assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[0]);
+    await slow(page, 'se-other'); assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[0]);
   } else {
     for (let seat = 0; seat < n; seat++) {
       assert.match(await page.locator('.mk-char .fire').innerText(), new RegExp(names[seat]));
       assert.match(await cleanText(page, '.mk-char .nm'), /Bạn là Pip/); assert.match(await cleanText(page, '.mk-askq'), /Ask Pip a question!/);
-      if (!seat) { await shot('M5-seat'); await click(page, 'se-hint'); assert.equal(await page.locator('.mk-qh').count(), 3); await shot('M5b-seat'); }
+      if (!seat) { await shot('M5-seat'); await slow(page, 'se-hint'); assert.equal(await page.locator('.mk-qh').count(), 3); await shot('M5b-seat'); }
       const before = await total(), askers = [];
-      for (let i = 0; i < 3; i++) { askers.push(+(await page.locator('[data-act="se-ask"]').getAttribute('data-t'))); await click(page, 'se-ask'); await click(page, 'se-ans'); }
+      for (let i = 0; i < 3; i++) { askers.push(+(await page.locator('[data-act="se-ask"]').getAttribute('data-t'))); await slow(page, 'se-ask'); await slow(page, 'se-ans'); }
       assert.ok(!askers.includes(seat), 'the seated team never asks itself: ' + askers);
       if (n > 2) assert.ok(new Set(askers).size > 1, 'the asking team rotates');
       assert.ok(await off(page, '[data-act="se-ask"]') && await off(page, '[data-act="se-ans"]'), '3 times each per seat');
       assert.equal(await total(), before + 60);
-      if (seat < n - 1) await click(page, 'se-next');
+      if (seat < n - 1) await slow(page, 'se-next');
     }
     assert.equal(await page.locator('[data-act="se-next"]').count(), 0);
   }
-  await click(page, 'next-round');
+  await slow(page, 'next-round');
   await page.waitForFunction(() => window.__state().stage === 'end');
   const end = await page.locator('#app').innerText();
   assert.match(end, solo ? /đã học xong!/ : /lớp đã học xong!/); assert.match(end, /Điểm không được lưu — Coach Felix tặng 💎 bằng tay nhé\./); assert.match(end, /Truyện khác/);
@@ -1467,6 +1469,71 @@ async function makeRounds(browser, assets, base, ok, dir, n) {
   ok(`K3 step 7, ${solo ? '1 child' : n + ' teams'}: metoo, whatif, qmaker, ending, seat play to the end screen; each prompt pays once; end + Listen labels in Vietnamese`);
   await context.close();
 }
+// Two real clicks at the same spot, 90 ms apart: whatever appears under the finger must not be pressed.
+async function doubleTap(page, sel) {
+  await sleep(380);
+  let b = null;
+  for (let i = 0; i < 20 && !b; i++) { b = await page.locator(sel).first().boundingBox(); if (!b) await sleep(100); } // (the Listen round redraws as it starts)
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(90);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(60);
+}
+async function makeDoubleTap(browser, assets, base, ok, n) {
+  FILES.retell = FILES.map = FILES.clips = FILES.talk = true; FILES.failKey = '';
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
+  if (n === 1) await startSolo(page, base, { name: 'Minh' }); else await startedPage(page, base);
+  const sub = async () => (await st(page)).sub, rid = async () => (await st(page)).rid, total = async () => (await sc(page)).reduce((x, y) => x + y, 0);
+  let t;
+  await doubleTap(page, '[data-act="next-round"]'); // into metoo: its "Câu tiếp" sits where "Vòng tiếp" was
+  assert.equal(await rid(), 'metoo'); assert.equal((await sub()).k, 0, 'entering by double tap stays on prompt 1');
+  t = await total(); await doubleTap(page, '[data-act="mt-team"]'); assert.equal(await total(), t + 10);
+  await doubleTap(page, '[data-act="mt-next"]'); assert.equal(await rid(), 'metoo'); assert.equal((await sub()).k, 1, 'metoo: one step');
+  await slow(page, 'next-round');
+  await doubleTap(page, '[data-act="wi-next"]'); assert.equal(await rid(), 'whatif'); assert.equal((await sub()).k, 1, 'whatif: one step');
+  await slow(page, 'next-round');
+  t = await total(); await doubleTap(page, '[data-act="qm-ask"]'); assert.equal(await total(), t + 10);
+  await doubleTap(page, '[data-act="qm-next"]'); assert.equal((await sub()).k, 1, 'qmaker: one turn');
+  while (await page.locator('[data-act="qm-next"]').count()) await slow(page, 'qm-next');
+  await slow(page, 'next-round');
+  t = await total(); await doubleTap(page, '[data-act="en-team"]'); assert.equal(await total(), t + 10);
+  if (n > 1) {
+    await doubleTap(page, '[data-act="en-vote"]'); assert.equal((await sub()).stage, 'vote', 'ending: the vote is not skipped');
+    t = await total(); await doubleTap(page, '[data-act="en-win"][data-t="1"]'); assert.equal(await total(), t + 10);
+  }
+  await doubleTap(page, '[data-act="en-real"]'); assert.equal(await rid(), 'ending'); assert.equal((await sub()).stage, 'real', 'ending: the real ending stays');
+  await slow(page, 'next-round');
+  t = await total();
+  if (n > 1) {
+    await doubleTap(page, '[data-act="se-ask"]'); assert.equal(await total(), t + 10, 'seat: one team is paid although the asker rotates'); assert.equal((await sub()).asked, 1);
+    await doubleTap(page, '[data-act="se-ans"]'); assert.equal(await total(), t + 20); assert.equal((await sub()).answered, 1);
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 1, 'seat: one seat');
+    for (let i = 2; i < n - 1; i++) await slow(page, 'se-next');
+    if (n > 2) await doubleTap(page, '[data-act="se-next"]');
+    assert.equal(await rid(), 'seat'); assert.equal((await sub()).k, n - 1, 'the last seat is not skipped');
+  } else {
+    await doubleTap(page, '[data-act="se-ans"]'); assert.equal(await total(), t + 10);
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 1, 'solo seat: one question');
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 2);
+  }
+  assert.equal((await st(page)).stage, 'game', 'no double tap ended the lesson');
+  assert.deepEqual(errors, []);
+  ok(`Double tap (90 ms), ${n === 1 ? '1 child' : n + ' teams'}: one step / one payment on every step 7 button`);
+  await context.close();
+}
+// Everybody level at the end: the tied teams are named.
+async function tieTitle(browser, assets, base, ok, dir) {
+  for (const [n, want] of [[2, /^Sun và Sky hoà!$/], [4, /^Sun, Sky, Leaf và Berry hoà!$/]]) {
+    const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
+    await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', `[data-n="${n}"]`); await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    await page.evaluate(() => { const g = JSON.parse(sessionStorage.getItem('osad-live-v1')); g.stage = 'end'; sessionStorage.setItem('osad-live-v1', JSON.stringify(g)); });
+    await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(page, 'resume'); await sleep(250);
+    assert.match(await page.locator('.stage.end h1').innerText(), want);
+    await layoutCheck(page, `tie ${n}`); if (dir) await page.screenshot({ path: path.join(dir, `end-tie-${n}teams-1280x720.png`) });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  ok('A tie of all teams names them: "Sun và Sky hoà!"');
+}
 async function makeFiles(browser, assets, base, ok, dir) {
   // K5: talk.json missing or bad -> Start works and step 7 is qmaker / ending
   for (const talk of [false, 'bad']) {
@@ -1475,10 +1542,10 @@ async function makeFiles(browser, assets, base, ok, dir) {
     await r.page.goto(base + '/admin/live');
     await r.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
     const make = async () => (await st(r.page)).lineup.at(-1), seen = new Set();
-    for (let i = 0; i < 20; i++) { await click(r.page, 'reroll'); seen.add(await make()); }
+    for (let i = 0; i < 20; i++) { await slow(r.page, 'reroll'); seen.add(await make()); }
     for (let i = 0; i < 6; i++) { await r.page.locator('#lineup button.swap').last().click(); seen.add(await make()); }
     assert.ok([...seen].every(id => ['qmaker', 'ending'].includes(id)), `talk ${talk}: ${[...seen]}`);
-    await click(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
+    await slow(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
     assert.deepEqual(r.errors, []);
     await r.context.close();
   }
@@ -1489,7 +1556,7 @@ async function makeFiles(browser, assets, base, ok, dir) {
   FILES.retell = false;
   const e = await newPage(browser, assets, base, { lineup: null, ladder: [{ step: 'make', id: 'ending' }] });
   await startedPage(e.page, base);
-  await click(e.page, 'en-vote'); await click(e.page, 'en-real');
+  await slow(e.page, 'en-vote'); await slow(e.page, 'en-real');
   assert.equal(await e.page.locator('.mk-real').count(), 0); assert.equal(await e.page.locator('[data-act="en-hear"]').count(), 0);
   assert.match(await e.page.locator('.ld-card').innerText(), /Kết thúc trong truyện/);
   await shotBoth(e.page, dir, 'M4c-no-retell');
@@ -1500,12 +1567,12 @@ async function makeFiles(browser, assets, base, ok, dir) {
   // a saved seat round, then talk.json is gone: the lesson moves on, no error
   const nf = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
   await startedPage(nf.page, base);
-  await gotoRound(nf.page, 'listen'); await goOn(nf.page, 'metoo'); await click(nf.page, 'mt-team', '[data-t="0"]');
-  await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(nf.page, 'resume'); await sleep(200);
+  await gotoRound(nf.page, 'listen'); await goOn(nf.page, 'metoo'); await slow(nf.page, 'mt-team', '[data-t="0"]');
+  await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(nf.page, 'resume'); await sleep(200);
   assert.ok(await nf.page.locator('[data-act="mt-team"][data-t="0"]').isDisabled(), 'a reload never pays twice');
   FILES.talk = false;
   try {
-    await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(nf.page, 'resume'); await sleep(400);
+    await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(nf.page, 'resume'); await sleep(400);
     assert.equal((await st(nf.page)).rid, 'qmaker'); assert.deepEqual(nf.errors, []);
   } finally { FILES.talk = true; }
   await nf.context.close();
@@ -1515,7 +1582,7 @@ async function makeFiles(browser, assets, base, ok, dir) {
   const six = [{ step: 'recall', id: 'recall' }, { step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }];
   const o = await newPage(browser, assets, base, { lineup: null, ladder: six, last: LAST_C1('L1_Jan_28') });
   await startedPage(o.page, base); await goOn(o.page, 'walk');
-  await o.page.reload(); await o.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(o.page, 'resume'); await sleep(200);
+  await o.page.reload(); await o.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(o.page, 'resume'); await sleep(200);
   assert.deepEqual((await st(o.page)).lineup, six.map(x => x.id)); assert.equal((await st(o.page)).rid, 'walk');
   assert.deepEqual(o.errors, []);
   await o.context.close();
@@ -1525,6 +1592,8 @@ async function make(browser, assets, base, ok, dir) {
   if (dir) fs.mkdirSync(dir, { recursive: true });
   for (const n of [4, 2, 1]) await makeRounds(browser, assets, base, ok, dir, n);
   await makeFiles(browser, assets, base, ok, dir);
+  for (const n of [4, 2, 1]) await makeDoubleTap(browser, assets, base, ok, n);
+  await tieTitle(browser, assets, base, ok, dir);
 }
 
 const shotRound = async (page, dir, name, label) => { await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, name + '.png') }); await layoutCheck(page, label || name); };

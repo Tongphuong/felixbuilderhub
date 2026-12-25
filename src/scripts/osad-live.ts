@@ -11,7 +11,7 @@ import { monsterSvg } from '../lib/osad-games/monster.mjs';
 import { createAudio } from '../lib/osad-games/audio.mjs';
 import {
   ROUND_INFO, LEGACY_LINEUP, LEGACY_NO, roundText, isPlayable, liveSoloAward, NEW_IDS, STEP_OF, STEPS, LESSON_MINUTES, stepName, availIds, truefalseItems,
-  chooseLadder, swapStep, withExtra, withoutExtra, ladderLegal, ladderMinutes, ladderNo, ladderIds, ladderSteps, isPlayableLadder, readLadderLast, writeLadderLast, LADDER_LAST_KEY,
+  MAKE_IDS, chooseLadder, swapStep, withExtra, withoutExtra, ladderLegal, ladderMinutes, ladderNo, ladderIds, ladderSteps, isPlayableLadder, readLadderLast, writeLadderLast, LADDER_LAST_KEY,
 } from '../lib/osad-games/live-mix.mjs';
 import { parseRetell } from '../lib/osad-games/retell.mjs';
 import { parseMap } from '../lib/osad-games/storymap.mjs';
@@ -531,6 +531,7 @@ function enterRound(slot: number) {
   G.round = slot;
   if (G.solo) G.den = CALM(); // the Monster calms down when a new round opens
   const id = rid(), r = RN();
+  if (MAKE_IDS.includes(id)) T.lockAt = performance.now();
   if (dataMissing(id)) { render(); return; }
   if (MODS[id]) { MODS[id].enter(); return; }
   if (r === 1) { G.r1 = { si: 0, state: 'pause' }; render(); T.timer = setTimeout(() => r1Play(0), 400); }
@@ -978,12 +979,19 @@ function r6Advance() {
   if (R.k >= T.np) R.done = true;
   render();
 }
-// Solo: one result per picture. A double tap would otherwise pay two pictures, so taps closer than 0.35 s are one tap.
+// A double tap would otherwise act twice (the next button appears under the same finger), so taps closer than 0.35 s are one tap.
+function tapLocked(): boolean {
+  const now = performance.now();
+  if (now - T.lockAt < 350) return true;
+  T.lockAt = now;
+  return false;
+}
+// The step 7 taps that never advance, change the stage or pay: a second one does no harm.
+const FREE_TAPS = ['mt-ex', 'se-hint', 'en-hear', 'mt-again', 'wi-again', 'qm-again', 'en-again', 'se-again'];
+// Solo: one result per picture (the tap lock above).
 function r6Solo(result: string) {
   if (!G.solo || RN() !== 6 || G.r6.done) return;
-  const now = performance.now();
-  if (now - T.lockAt < 350) return;
-  T.lockAt = now;
+  if (tapLocked()) return;
   soloStep(6, result, true);
   r6Advance();
 }
@@ -1015,8 +1023,9 @@ function slotNote(note: string) {
 // The end screen titles (the engine's are English).
 function teamsTitle(rows: any[]) {
   const w = rows.filter(r => r.place === 1).map(r => r.name);
-  if (w.length > 1 && w.length === rows.length) return 'Hoà rồi!';
-  return `Đội ${w.length > 1 ? `${w.slice(0, -1).join(', ')} và ${w[w.length - 1]}` : w[0]} thắng!`;
+  const list = w.length > 1 ? `${w.slice(0, -1).join(', ')} và ${w[w.length - 1]}` : w[0];
+  if (w.length > 1 && w.length === rows.length) return `${list} hoà!`; // everybody is level (the title wraps, so long names fit)
+  return `Đội ${list} thắng!`;
 }
 const soloTitle = (kind: string) => (kind === 'kid' ? G.names[0] + ' thắng Quái vật!' : kind === 'monster' ? 'Quái vật thắng lần này!' : 'Hoà rồi!');
 function renderEndSolo() {
@@ -1152,7 +1161,7 @@ function act(name: string, el: HTMLElement) {
     case 'again': { const g = G; G = { ...g, stage: 'game', seed: (Date.now() % 900000) + 1, scores: Array(g.n).fill(0), turn: 0, listened: 0, tilesUsed: [], tileRes: {}, rec: { quizWrong: {} }, r4: undefined, ...(g.solo ? { den: CALM() } : {}) }; enterRound(1); break; }
     case 'new-story': dropGame(); break;
     // shared
-    case 'next-round': nextRound(); break;
+    case 'next-round': if (MAKE_IDS.includes(rid()) && tapLocked()) break; nextRound(); break;
     case 'team': onTeam(+(d.t as string)); break;
     // setup: the line-up
     case 'swap': { const i = +(d.i as string), n = swapStep(SU.ladder, i, newSeed(), availNow()); SU.note = n[i] && n[i].id === SU.ladder[i].id ? 'Bước này chỉ có một trò thôi nhé.' : ''; SU.ladder = n; render(); break; }
@@ -1196,7 +1205,7 @@ function act(name: string, el: HTMLElement) {
     case 'r6-hint': r6Hint(); break;
     case 'r6-award': if (G.solo) r6Solo(+(d.p as string) === 5 ? 'hint' : 'right'); else if (!G.r6.done) { G.scores = applyAward(G.scores, G.turn, +(d.p as string)); T.bump = G.turn; audio.ding(3); r6Advance(); } break;
     case 'r6-skip': if (G.solo) r6Solo('skip'); else if (!G.r6.done) r6Advance(); break;
-    default: { const m = MODS[MOD_PREFIX[name.split('-')[0]]]; if (m && G && G.stage === 'game' && MODS[rid()] === m) m.act(name, el); }
+    default: { const m = MODS[MOD_PREFIX[name.split('-')[0]]]; if (m && G && G.stage === 'game' && MODS[rid()] === m) { if (MAKE_IDS.includes(rid()) && !FREE_TAPS.includes(name) && tapLocked()) break; m.act(name, el); } }
   }
 }
 
