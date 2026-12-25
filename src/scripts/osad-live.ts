@@ -4,7 +4,7 @@
 // the pack JSON, both recordings (decoded) and the picture (a blob URL) are fully loaded before Start is enabled.
 import {
   SURPRISE_INFO, buildUnits, unitIndexOf, panelCount, panelPosition, shuffleSeeded, mixSeed, answerOrder, tileBoard, nextTurn, applyAward,
-  applySurprise, surpriseNote, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, winnerTitle, missedList,
+  applySurprise, fixModel, fixRender, fixMarkFound, fixErrIn, echoGap, podium, missedList,
   SOLO_SURPRISE_INFO, soloSetTap, soloBumpSide, soloAward, soloName, soloResult, soloHeights, soloAnswer2, soloCloseSet,
 } from '../lib/osad-games/engine.mjs';
 import { monsterSvg } from '../lib/osad-games/monster.mjs';
@@ -48,6 +48,19 @@ const app = document.getElementById('app') as HTMLElement;
 const audio = createAudio({ win: window });
 const win = window as any;
 
+// The surprise cards and their result line in Vietnamese (the engine's are English).
+const SP_NAME: Record<string, string> = { double: 'Nhân đôi!', steal5: 'Lấy 5!', give5: 'Tặng 5!', swap: 'Đổi điểm!' };
+function viNote(before: number[], after: number[], team: number, kind: string, target: number, names: string[]) {
+  const n = (i: number) => (G && G.solo && i === 1 ? 'Quái vật' : names[i] ?? `Đội ${i + 1}`);
+  if (kind === 'double') return after[team] > before[team] ? `${n(team)}: ${before[team]} → ${after[team]}` : `${n(team)} giữ nguyên ${before[team]} điểm`;
+  const moved = Math.abs(after[team] - before[team]);
+  if (kind === 'steal5') return moved ? `${n(team)} lấy ${moved} điểm của ${n(target)}` : `${n(target)} chưa có điểm để lấy`;
+  if (kind === 'give5') return moved ? `${n(team)} tặng ${moved} điểm cho ${n(target)}` : `${n(team)} chưa có điểm để tặng`;
+  return `${n(team)} và ${n(target)} đổi điểm cho nhau`;
+}
+// No name typed: the engine says "Player", the screen says "Bạn nhỏ".
+const kidName = (raw: string) => { const s = soloName(raw); return s === 'Player' && String(raw ?? '').trim() !== 'Player' ? 'Bạn nhỏ' : s; };
+
 // ---------- storage: never throws ----------
 let mem: string | null = null;
 const storeGet = (): string | null => { try { return window.sessionStorage.getItem(STORE_KEY); } catch (e) { return mem; } };
@@ -71,7 +84,7 @@ const stopAll = () => { audio.stop(); clearT(); };
 const persist = () => { if (G) storeSet(JSON.stringify(G)); };
 
 win.__state = () => ({
-  stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.teamsN === 1 ? [soloName(SU.kid)] : SU.names.slice(0, SU.teamsN),
+  stage: G ? G.stage : 'setup', round: G ? G.round : 0, scores: G ? [...G.scores] : [], teams: G ? [...G.names] : SU.teamsN === 1 ? [kidName(SU.kid)] : SU.names.slice(0, SU.teamsN),
   turn: G ? G.turn : 0, tilesUsed: G ? [...G.tilesUsed] : [], found: foundNow(), listened: G ? G.listened : 0, ready: SU.load.state === 'ready',
   solo: G ? !!G.solo : SU.teamsN === 1, mood: G && G.solo && G.den ? G.den.m : 'calm',
   lineup: G ? [...G.lineup] : SU.ladder ? ladderIds(SU.ladder) : [], steps: G ? [...(G.steps || [])] : SU.ladder ? ladderSteps(SU.ladder) : [], rid: G && G.lineup ? G.lineup[G.round - 1] || '' : '',
@@ -86,7 +99,6 @@ function roundSub() {
 }
 // ---------- the line-up: which round is in which slot (G.lineup, 6 round ids) ----------
 const rid = (): string => G.lineup[G.round - 1];
-const MONSTER_IDS = ['order', 'ghost', 'voices', 'lie', 'battle', ...NEW_IDS]; // the solo screens that call the Monster "Quái vật"
 // The finished "Bản đồ truyện" stays on screen in the retell round when the map round was played earlier in this lesson.
 const mapDone = (): boolean => !!(T.map && G && G.lineup.includes('map') && G.lineup.indexOf('map') < G.round - 1);
 // The line under the round name that changes when ONE kid plays an old round (the other rounds' lines are in live-mix.mjs).
@@ -114,11 +126,11 @@ function roundBox() {
 const hdr = (right: string) => `<div class="bar">${roundBox()}<span class="grow"></span>${right}</div>`;
 // The score chips. `turn` = the team whose turn it is (-1 = nobody).
 function chips(turn: number) {
-  if (G.solo) return soloChips(MONSTER_IDS.includes(rid()) ? 'Quái vật' : 'Monster');
+  if (G.solo) return soloChips('Quái vật');
   return `<div class="teams" id="teams">${G.names.map((_: string, i: number) => teamChip(i, (turn === i ? ' turn' : '') + (T.bump === i ? ' bump' : ''))).join('')}</div>`;
 }
 function bar(_r?: number) {
-  if (G.solo) return hdr(soloChips(MONSTER_IDS.includes(rid()) ? 'Quái vật' : 'Monster'));
+  if (G.solo) return hdr(soloChips('Quái vật'));
   const r = RN();
   return hdr(chips(r === 3 || r === 6 ? G.turn : -1));
 }
@@ -154,7 +166,7 @@ function lightChunks(t: number) {
     el.className = 'ck ' + (t === -1 || t >= e ? 'done' : t >= s ? 'on' : 'todo');
   });
 }
-const speedBtns = () => `<span class="speed"><button class="${G.fast ? '' : 'on'}" data-act="speed" data-v="slow">Slow</button><button class="${G.fast ? 'on' : ''}" data-act="speed" data-v="fast">Normal</button></span>`;
+const speedBtns = () => `<span class="speed"><button class="${G.fast ? '' : 'on'}" data-act="speed" data-v="slow">Chậm</button><button class="${G.fast ? 'on' : ''}" data-act="speed" data-v="fast">Thường</button></span>`;
 const timerBar = (sec: number, force = false) => (G.opts.timer || force ? `<div class="tbox" aria-hidden="true"><i style="--dur:${sec}s"></i></div>` : '');
 
 // ---------- solo: one kid against the Monster (side 0 = the kid, side 1 = the Monster) ----------
@@ -171,8 +183,8 @@ function soloChips(label: string, monsterPts = true) {
 function denHtml() {
   const d = G.den || CALM();
   let say = '';
-  if (d.m === 'yum') say = `<div class="say up" role="status">Yum! +${d.p}${DEN_LINE[d.w] ? `<small>${DEN_LINE[d.w]}</small>` : ''}</div>`;
-  else if (d.m === 'ouch') say = `<div class="say dn" role="status">Ouch!<small>${esc(G.names[0])} +${d.p}</small></div>`;
+  if (d.m === 'yum') say = `<div class="say up" role="status">Măm măm! +${d.p}${DEN_LINE[d.w] ? `<small>${DEN_LINE[d.w]}</small>` : ''}</div>`;
+  else if (d.m === 'ouch') say = `<div class="say dn" role="status">Ui da!<small>${esc(G.names[0])} +${d.p}</small></div>`;
   return `<div class="den">${say}${monsterSvg(d.m, 'mon ' + d.m)}</div>`;
 }
 // Pay one result from the table. `den` = show the Monster's reaction (rounds 2, 3 and 6).
@@ -308,7 +320,7 @@ function renderSetup() {
   else if (L.state === 'error') ready = `<span class="ready err" role="alert">${esc(SU.error || MSG_LOAD)}</span><button class="btn" data-act="retry-load">Thử lại</button>`;
   const solo = SU.teamsN === 1;
   const teamRows = solo
-    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Player" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
+    ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Bạn nhỏ" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
     : `<div class="teams2x">${Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name"><input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('')}</div>`;
   app.innerHTML = `<div class="tv">
     <div class="bar"><h1>Lớp học trực tiếp</h1><span class="tip" style="margin-left:6px">Mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Quay lại</a>${cls}</div>
@@ -464,7 +476,7 @@ async function startGame() {
   const solo = SU.teamsN === 1;
   const n = solo ? 2 : SU.teamsN;
   G = {
-    v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: solo ? [soloName(SU.kid), 'Monster'] : SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
+    v: 1, stage: 'game', key: SU.sel, title: T.pack.title, n, names: solo ? [kidName(SU.kid), 'Quái vật'] : SU.names.slice(0, n).map((x: string, i: number) => (x || '').trim() || TEAMS[i].name),
     opts: { ...SU.opts }, seed: (Date.now() % 900000) + 1, lineup: ladderIds(SU.ladder), ...(SU.legacy ? {} : { steps: ladderSteps(SU.ladder) }), round: 0, scores: Array(n).fill(0), turn: 0, fast: false, hide: false, listened: 0,
     tilesUsed: [], tileRes: {}, rec: { quizWrong: {} },
     ...(solo ? { solo: true, den: CALM() } : {}),
@@ -595,18 +607,18 @@ function r2HtmlSolo() {
   const exit = done && last ? '' : '<button class="btn ghost" data-act="next-round">Vòng tiếp ▶</button>';
   const clock = G.opts.timer && !done ? `<div class="tbox${R.timing ? '' : ' idle'}" aria-hidden="true"><i style="--dur:10s"></i></div>` : '';
   return `<div class="stage solo2"><div class="lcol"><div class="pics" style="--np:${T.np}">${tiles}</div>${clock}
-    <div class="row"><button class="btn" data-act="r2-replay">🔊 Play again</button>${mid}${exit}${main}</div></div>${denHtml()}</div>`;
+    <div class="row"><button class="btn" data-act="r2-replay">🔊 Nghe lại</button>${mid}${exit}${main}</div></div>${denHtml()}</div>`;
 }
 function r2Html() {
   if (G.solo) return r2HtmlSolo();
   const R = G.r2, u = r2Unit(), panels = r2Panels(), total = R.queue.length;
   const tiles = panels.map((p: number, i: number) => panelTile(p, i + 1, R.revealed ? (p === u.si ? 'right' : 'faded') : '')).join('');
   const right = panels.indexOf(u.si) + 1;
-  const line = R.revealed ? `<span class="turn-say">✓ Picture ${right}</span>${esc(u.text)}` : `Which picture? <span class="vi">(${R.k + 1} / ${total}) · Bức tranh nào?</span>`;
+  const line = R.revealed ? `<span class="turn-say">✓ Tranh ${right}</span>${esc(u.text)}` : `Which picture? <span class="vi">(${R.k + 1} / ${total}) · Bức tranh nào?</span>`;
   const last = R.k >= total - 1;
   return `<div class="stage"><div class="panels" style="--np:${T.np}">${tiles}</div><div class="card line" id="line" style="font-size:${R.revealed ? 34 / 16 : 44 / 16}rem">${line}</div>${R.revealed || R.awarded >= 0 || !G.opts.timer ? '' : timerBar(10)}${dots(R.k, total)}</div>
-    <div class="ctl"><button class="btn" data-act="r2-replay">🔊 Replay</button><button class="btn" data-act="r2-reveal"${R.revealed ? ' disabled' : ''}>👁 Reveal</button>${teamBtns('team', [], R.awarded)}
-    <button class="btn" data-act="r2-next"${last ? ' disabled' : ''}>${R.awarded >= 0 || R.revealed ? 'Next' : 'Nobody'} ▶</button><span class="grow"></span><span class="tip">Tap the team that answered first: +10 · Chạm đội trả lời đúng trước</span>${nextBtn()}</div>`;
+    <div class="ctl"><button class="btn" data-act="r2-replay">🔊 Nghe lại</button><button class="btn" data-act="r2-reveal"${R.revealed ? ' disabled' : ''}>👁 Hiện đáp án</button>${teamBtns('team', [], R.awarded)}
+    <button class="btn" data-act="r2-next"${last ? ' disabled' : ''}>${R.awarded >= 0 || R.revealed ? 'Câu tiếp' : 'Không đội nào'} ▶</button><span class="grow"></span><span class="tip">Chạm đội trả lời đúng trước: +10</span>${nextBtn()}</div>`;
 }
 function r2Play() {
   const u = r2Unit();
@@ -653,13 +665,13 @@ function r3HtmlSolo() {
   const tiles = b.map((t: any) => {
     const res = G.tileRes[t.no];
     if (res) {
-      if (res.k === 'sp') { const inf = (SURPRISE_INFO as any)[res.sp]; return `<button class="tile sp" disabled>${inf.icon}<br><small>${inf.en}</small></button>`; }
+      if (res.k === 'sp') { const inf = (SURPRISE_INFO as any)[res.sp]; return `<button class="tile sp" disabled>${inf.icon}<br><small>${SP_NAME[res.sp]}</small></button>`; }
       return `<button class="tile ${res.k}" disabled>${res.k === 'ok' ? '✓' : '✗ 👾'}</button>`;
     }
     return `<button class="tile" data-act="tile" data-no="${t.no}"${R.open ? ' tabindex="-1"' : ''}>${t.no}</button>`;
   }).join('');
   const nq = quiz().length;
-  const tip = `${b.length} tiles: ${nq} questions${G.opts.surprises ? ' + 4 surprises (×2 · steal 5 · give 5 · swap)' : ''}. · ${nq} câu hỏi${G.opts.surprises ? ' + 4 ô bất ngờ' : ''}`;
+  const tip = `${b.length} ô: ${nq} câu hỏi${G.opts.surprises ? ' + 4 ô bất ngờ (×2 · lấy 5 · tặng 5 · đổi điểm)' : ''}.`;
   return `<div class="stage solo2"><div class="main"><div class="board${R.open ? ' dimmed' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${tiles}</div>${R.open ? r3OverlaySolo(b[R.open - 1]) : ''}</div>${denHtml()}</div>
     <div class="ctl">${R.open ? '' : `<span class="tip">${tip}</span><span class="grow"></span>${nextBtn()}`}</div>`;
 }
@@ -667,7 +679,7 @@ function r3OverlaySolo(tile: any) {
   const R = G.r3;
   if (tile.kind === 'sp') {
     const inf = (SOLO_SURPRISE_INFO as any)[tile.sp];
-    return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${inf.en}</b><span>${inf.vi}</span></div></div><p class="note-big">${esc(R.note)}</p><div class="who"><span class="grow"></span><button class="btn sun" data-act="r3-ok">OK ▶</button></div></div>`;
+    return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${SP_NAME[tile.sp]}</b><span>${inf.vi}</span></div></div><p class="note-big">${esc(R.note)}</p><div class="who"><span class="grow"></span><button class="btn sun" data-act="r3-ok">OK ▶</button></div></div>`;
   }
   const q = quiz()[tile.qi], decided = R.phase === 'done';
   const order = answerOrder(q.a, mixSeed(G.seed, 'answers', tile.qi));
@@ -676,7 +688,7 @@ function r3OverlaySolo(tile: any) {
     return `<button class="a${cls}" data-act="r3-pick" data-i="${i}"${decided || bad ? ' disabled' : ''}><b>${'ABCD'[i]}</b>${esc(a.text)}</button>`;
   }).join('');
   return `<div class="card q"><div class="qhead"><span class="qno">${tile.no}</span><span class="qtxt">${esc(q.q)}</span></div><div class="ans">${answers}</div>${G.opts.timer && R.phase === 'ask' ? timerBar(30) : ''}
-    <div class="who"><button class="btn" data-act="r3-play">🔊 Play the sentence</button>${R.msg ? `<span class="again" role="status">${esc(R.msg)}</span>` : ''}<span class="grow"></span>${decided ? '<button class="btn sun" data-act="r3-back">Back to the tiles ▶</button>' : ''}</div></div>`;
+    <div class="who"><button class="btn" data-act="r3-play">🔊 Nghe câu</button>${R.msg ? `<span class="again" role="status">${esc(R.msg)}</span>` : ''}<span class="grow"></span>${decided ? '<button class="btn sun" data-act="r3-back">Về bảng ô ▶</button>' : ''}</div></div>`;
 }
 function r3Html() {
   if (G.solo) return r3HtmlSolo();
@@ -684,38 +696,38 @@ function r3Html() {
   const tiles = b.map((t: any) => {
     const res = G.tileRes[t.no];
     if (res) {
-      if (res.k === 'sp') { const inf = (SURPRISE_INFO as any)[res.sp]; return `<button class="tile sp" disabled>${inf.icon}<br><small>${inf.en}</small></button>`; }
+      if (res.k === 'sp') { const inf = (SURPRISE_INFO as any)[res.sp]; return `<button class="tile sp" disabled>${inf.icon}<br><small>${SP_NAME[res.sp]}</small></button>`; }
       return `<button class="tile ${res.k}" disabled>${res.k === 'ok' ? '✓' : '✗'} ${esc(G.names[res.team])}</button>`;
     }
     return `<button class="tile" data-act="tile" data-no="${t.no}"${R.open ? ' tabindex="-1"' : ''}>${t.no}</button>`;
   }).join('');
   const nq = quiz().length;
-  const tip = `${b.length} tiles: ${nq} questions${G.opts.surprises ? ' + 4 surprises (×2 · steal 5 · give 5 · swap)' : ''}. Wrong → another team may try. · ${nq} câu hỏi${G.opts.surprises ? ' + 4 ô bất ngờ' : ''}`;
+  const tip = `${b.length} ô: ${nq} câu hỏi${G.opts.surprises ? ' + 4 ô bất ngờ (×2 · lấy 5 · tặng 5 · đổi điểm)' : ''}. Chưa đúng thì đội khác được thử.`;
   return `<div class="stage rel"><div class="board${R.open ? ' dimmed' : ''}" style="grid-template-columns:repeat(${cols},1fr)">${tiles}</div>${R.open ? r3Overlay(b[R.open - 1]) : ''}</div>
     <div class="ctl"><span class="tip">${tip}</span><span class="grow"></span>${nextBtn()}</div>`;
 }
 function r3Overlay(tile: any) {
-  const R = G.r3, turnChip = `<span class="team t${G.turn + 1}"><i>${TEAMS[G.turn].icon}</i>${esc(G.names[G.turn])}'s turn</span>`;
+  const R = G.r3, turnChip = `<span class="team t${G.turn + 1}"><i>${TEAMS[G.turn].icon}</i>${esc(G.names[G.turn])} · đến lượt</span>`;
   if (tile.kind === 'sp') {
     const inf = (SURPRISE_INFO as any)[tile.sp];
     const body = R.phase === 'sp-target'
-      ? `<div class="label">Which team? · Chọn đội</div><div class="who">${teamBtns('team', [G.turn])}</div>`
+      ? `<div class="label">Chọn đội</div><div class="who">${teamBtns('team', [G.turn])}</div>`
       : `<p class="note-big">${esc(R.note)}</p><div class="who"><span class="grow"></span><button class="btn sun" data-act="r3-ok">OK ▶</button></div>`;
-    return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${inf.en}</b><span>${inf.vi}</span></div><span class="grow"></span>${turnChip}</div>${body}</div>`;
+    return `<div class="card q"><div class="sp-big"><span class="ico">${inf.icon}</span><div><b>${SP_NAME[tile.sp]}</b><span>${inf.vi}</span></div><span class="grow"></span>${turnChip}</div>${body}</div>`;
   }
   const q = quiz()[tile.qi];
   const order = answerOrder(q.a, mixSeed(G.seed, 'answers', tile.qi));
   const answers = order.map((a: any, i: number) => `<div class="a${R.showAns && a.correct ? ' right' : ''}"><b>${'ABCD'[i]}</b>${esc(a.text)}</div>`).join('');
   const head = `<div class="qhead"><span class="qno">${tile.no}</span><span class="qtxt">${esc(q.q)}</span>${turnChip}</div><div class="ans">${answers}</div>`;
-  const common = `<button class="btn" data-act="r3-play">🔊 Play the sentence</button><button class="btn" data-act="r3-show">👁 ${R.showAns ? 'Hide answer' : 'Show answer'}</button>`;
+  const common = `<button class="btn" data-act="r3-play">🔊 Nghe câu</button><button class="btn" data-act="r3-show">👁 ${R.showAns ? 'Ẩn đáp án' : 'Hiện đáp án'}</button>`;
   let foot: string;
   if (R.phase === 'retry') {
     const tryTeam = R.retry >= 0;
     foot = `<div class="who">${common}<span class="grow"></span>${tryTeam
-      ? `<span class="tip" style="color:var(--ink);text-shadow:none">${esc(G.names[R.retry])} (+5) →</span><button class="btn ok" data-act="r3-right">✓ Right +5 <span class="key">R</span></button><button class="btn bad" data-act="r3-wrong">✗ Wrong <span class="key">W</span></button>`
-      : `<span class="vi">Another team can try for +5 · Đội khác thử nhé:</span>${teamBtns('team', R.tried)}<button class="btn" data-act="r3-nobody">Nobody ▶</button>`}</div>`;
+      ? `<span class="tip" style="color:var(--ink);text-shadow:none">${esc(G.names[R.retry])} (+5) →</span><button class="btn ok" data-act="r3-right">✓ Đúng +5 <span class="key">R</span></button><button class="btn bad" data-act="r3-wrong">✗ Chưa đúng <span class="key">W</span></button>`
+      : `<span class="vi">Đội khác thử nhé (+5):</span>${teamBtns('team', R.tried)}<button class="btn" data-act="r3-nobody">Không đội nào ▶</button>`}</div>`;
   } else {
-    foot = `<div class="who">${common}<span class="grow"></span><button class="btn ok" data-act="r3-right">✓ Right +10 <span class="key">R</span></button><button class="btn bad" data-act="r3-wrong">✗ Wrong <span class="key">W</span></button></div>`;
+    foot = `<div class="who">${common}<span class="grow"></span><button class="btn ok" data-act="r3-right">✓ Đúng +10 <span class="key">R</span></button><button class="btn bad" data-act="r3-wrong">✗ Chưa đúng <span class="key">W</span></button></div>`;
   }
   return `<div class="card q">${head}${G.opts.timer && R.phase === 'ask' ? timerBar(30) : ''}${foot}</div>`;
 }
@@ -735,7 +747,7 @@ function r3Open(no: number) {
 function applySp(kind: string, target: any) {
   const before = G.scores, after = applySurprise(before, G.turn, kind, target);
   G.scores = after;
-  G.r3.note = surpriseNote(before, after, G.turn, kind, target, G.names);
+  G.r3.note = viNote(before, after, G.turn, kind, target, G.names);
   G.r3.phase = 'sp-done';
   T.bump = G.solo ? soloBumpSide(before, after) : G.turn; // solo: the chip of the side that gained (the Monster when the kid gives points)
   audio.ding(2);
@@ -822,26 +834,26 @@ function r4Html() {
   const errIdx = R.stopped ? fixErrIn(m, R.si) : -1;
   let box: string;
   if (closed) {
-    const p = R.paid[R.set], found = `<div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
-    box = p.n > 0 ? `<div class="verdict yum" role="status"><b>Yum! +${5 * p.n}</b><span>Còn ${p.n} chữ sai chưa bắt được</span></div>${found}`
-      : m.found >= m.errs.length ? `<div class="verdict ouch" role="status"><b>Ouch!</b><span>Bắt hết chữ sai rồi!</span></div>${found}`
+    const p = R.paid[R.set], found = `<div class="found">Chữ sai đã tìm: <b>${m.found}</b> / ${m.errs.length}</div>`;
+    box = p.n > 0 ? `<div class="verdict yum" role="status"><b>Măm măm! +${5 * p.n}</b><span>Còn ${p.n} chữ sai chưa bắt được</span></div>${found}`
+      : m.found >= m.errs.length ? `<div class="verdict ouch" role="status"><b>Ui da!</b><span>Bắt hết chữ sai rồi!</span></div>${found}`
         : `<div class="verdict" role="status"><span>Bộ này đã xong</span></div>${found}`;
   } else if (!R.stopped) {
-    box = `<div class="label">Hô “Stop!” khi thấy chữ sai · Call “Stop!”</div><div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
+    box = `<div class="label">Hô “Stop!” khi thấy chữ sai</div><div class="found">Chữ sai đã tìm: <b>${m.found}</b> / ${m.errs.length}</div>`;
   } else if (errIdx < 0) {
-    box = `<div class="msg good" role="status">Câu này không còn chữ sai · Nothing wrong here</div><div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
+    box = `<div class="msg good" role="status">Câu này không còn chữ sai</div><div class="found">Chữ sai đã tìm: <b>${m.found}</b> / ${m.errs.length}</div>`;
   } else {
     const e = m.errs[errIdx], opts = shuffleSeeded(e.opts, mixSeed(G.seed, 'fixopts' + R.set, errIdx));
-    box = `${G.solo ? '' : `<div class="label">Which team stopped first? · Đội nào hô trước?</div><div class="teams2">${teamBtns('team', [], R.team)}</div>
-      `}<div class="label">The right word is… · Chữ đúng là…</div><div class="opts4">${opts.map((o: string) => `<button class="o${R.wrong.includes(o) ? ' wrong' : ''}" data-act="r4-opt" data-o="${esc(o)}"${R.wrong.includes(o) ? ' disabled' : ''}>${esc(o)}</button>`).join('')}</div>
-      ${R.msg ? `<div class="msg" role="alert">${esc(R.msg)}</div>` : ''}<div class="found">Wrong words found: <b>${m.found}</b> / ${m.errs.length}</div>`;
+    box = `${G.solo ? '' : `<div class="label">Đội nào hô trước?</div><div class="teams2">${teamBtns('team', [], R.team)}</div>
+      `}<div class="label">Chữ đúng là…</div><div class="opts4">${opts.map((o: string) => `<button class="o${R.wrong.includes(o) ? ' wrong' : ''}" data-act="r4-opt" data-o="${esc(o)}"${R.wrong.includes(o) ? ' disabled' : ''}>${esc(o)}</button>`).join('')}</div>
+      ${R.msg ? `<div class="msg" role="alert">${esc(R.msg)}</div>` : ''}<div class="found">Chữ sai đã tìm: <b>${m.found}</b> / ${m.errs.length}</div>`;
   }
-  const sub = R.stopped ? 'the voice paused on this sentence · đã dừng ở câu này' : 'bấm khi nghe thấy chữ sai · press when you hear it';
+  const sub = R.stopped ? 'đã dừng ở câu này' : 'bấm khi nghe thấy chữ sai';
   const done = m.found >= m.errs.length;
   return `<div class="stage two"><div class="card text" id="fixtext">${text}</div><div class="side"><button class="stop${R.stopped ? '' : ' idle'}" data-act="stop" aria-label="Stop"${closed ? ' disabled' : ''}> STOP!<small>${sub}</small></button><div class="card box">${box}</div></div></div>
-    <div class="ctl"><button class="btn" data-act="r4-again">🔊 Play again</button><button class="btn sun" data-act="r4-keep"${R.finished && !R.stopped ? ' disabled' : ''}>▶ Đọc tiếp</button>
-    <span class="setsw"><button class="${R.set === 0 ? 'on' : ''}" data-act="r4-set" data-v="0">Set 1</button><button class="${R.set === 1 ? 'on' : ''}" data-act="r4-set" data-v="1">Set 2 · second play</button></span>
-    <span class="tip">${done ? 'Tìm đủ rồi! All found! 🎉' : `The voice reads the REAL story; the screen shows ${m.errs.length} wrong words. · Giọng đọc truyện đúng, màn hình có ${m.errs.length} chữ sai.`}</span><span class="grow"></span>${nextBtn()}</div>`;
+    <div class="ctl"><button class="btn" data-act="r4-again">🔊 Nghe lại</button><button class="btn sun" data-act="r4-keep"${R.finished && !R.stopped ? ' disabled' : ''}>▶ Đọc tiếp</button>
+    <span class="setsw"><button class="${R.set === 0 ? 'on' : ''}" data-act="r4-set" data-v="0">Bộ 1</button><button class="${R.set === 1 ? 'on' : ''}" data-act="r4-set" data-v="1">Bộ 2 · nghe lần hai</button></span>
+    <span class="tip">${done ? 'Tìm đủ rồi! 🎉' : `Giọng đọc truyện đúng, màn hình có ${m.errs.length} chữ sai.`}</span><span class="grow"></span>${nextBtn()}</div>`;
 }
 function r4Read(si: number) {
   stopAll();
@@ -879,7 +891,7 @@ function r4Opt(word: string) {
   const R = G.r4, m = r4Model(), ei = fixErrIn(m, R.si);
   if (ei < 0) return;
   if (G.solo && R.paid[R.set]) return;
-  if (!G.solo && R.team < 0) { R.msg = 'Chọn đội trước nhé · Pick a team first'; render(); return; }
+  if (!G.solo && R.team < 0) { R.msg = 'Chọn đội trước nhé'; render(); return; }
   if (word === m.errs[ei].word) {
     if (G.solo) { G.scores = soloAward(G.scores, 4, 'fixed'); T.bump = 0; } else {
     G.scores = applyAward(G.scores, R.team, 10);
@@ -907,11 +919,11 @@ function r5Html() {
   let line: string;
   if (R.phase === 'gap') line = `<span class="turn-say">Your turn! <span class="vi">· ${G.solo ? 'Đến lượt con!' : 'Đến lượt các con!'}</span></span>${esc(s.text)}`;
   else if (R.phase === 'play') line = chunksHtml(s, 'todo');
-  else line = `${R.phase === 'idle' && si >= n - 1 ? '<span class="turn-say">✓ Hết truyện · End of story</span>' : ''}${esc(s.text)}`;
-  const pbtn = R.phase === 'play' || R.phase === 'gap' ? '❚❚ Pause' : '▶ Play';
+  else line = `${R.phase === 'idle' && si >= n - 1 ? '<span class="turn-say">✓ Hết truyện</span>' : ''}${esc(s.text)}`;
+  const pbtn = R.phase === 'play' || R.phase === 'gap' ? '❚❚ Tạm dừng' : '▶ Phát';
   return `<div class="stage">${picBox(s.si)}<div class="card line" id="line">${line}</div>${R.phase === 'gap' ? timerBar(+gapSec.toFixed(2), true) : ''}${dots(si, n)}</div>
     <div class="ctl"><button class="btn" data-act="prev" aria-label="Câu trước">⏮ <span class="key">←</span></button><button class="btn sun" data-act="pause">${pbtn} <span class="key">space</span></button><button class="btn" data-act="next" aria-label="Câu sau">⏭ <span class="key">→</span></button>
-    <button class="btn" data-act="r5-auto" aria-pressed="${R.auto}">Auto-advance: ${R.auto ? 'on' : 'off'}</button>${speedBtns()}${G.solo ? `<button class="btn tm t1" data-act="team" data-t="0"><i>☀</i>${esc(G.names[0])} +5</button>` : teamBtns('team').replace(/<span class="key">/g, '<span class="key">+5 ')}
+    <button class="btn" data-act="r5-auto" aria-pressed="${R.auto}">Tự chuyển: ${R.auto ? 'bật' : 'tắt'}</button>${speedBtns()}${G.solo ? `<button class="btn tm t1" data-act="team" data-t="0"><i>☀</i>${esc(G.names[0])} +5</button>` : teamBtns('team').replace(/<span class="key">/g, '<span class="key">+5 ')}
     <span class="grow"></span>${nextBtn()}</div>`;
 }
 function r5Go(si: number) {
@@ -938,7 +950,7 @@ const mapStrip = () => `<div class="ld-mstrip">${T.map.boxes.map((b: any) => map
 function r6HtmlSolo() {
   const R = G.r6, np = T.np, kid = esc(G.names[0]);
   if (R.done) {
-    return `<div class="stage solo2"><div class="lcol"><div class="card line" style="margin:auto;padding:2.5rem 3.75rem"><span class="turn-say">🎉 Retell finished!</span>${kid} kể rất hay · Great retelling!</div></div>${denHtml()}</div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
+    return `<div class="stage solo2"><div class="lcol"><div class="card line" style="margin:auto;padding:2.5rem 3.75rem"><span class="turn-say">🎉 Kể xong rồi!</span>${kid} kể rất hay!</div></div>${denHtml()}</div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
   }
   return `<div class="stage solo2"><div class="lcol"><div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
     <div class="card line" id="line"><span class="turn-say">${kid}, your turn!</span>Tell the story of this picture! <span class="vi">· Nhìn tranh, kể lại nhé!</span></div>${mapDone() ? mapStrip() : ''}${dots(R.k, np)}</div>${denHtml()}</div>
@@ -949,7 +961,7 @@ function r6Html() {
   if (G.solo) return r6HtmlSolo();
   const R = G.r6, np = T.np;
   if (R.done) {
-    return `<div class="stage"><div class="card line" style="margin:auto;padding:40px 60px"><span class="turn-say">🎉 Retell relay finished!</span>Cả lớp kể rất hay · Great retelling!</div></div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
+    return `<div class="stage"><div class="card line" style="margin:auto;padding:40px 60px"><span class="turn-say">🎉 Kể xong rồi!</span>Cả lớp kể rất hay!</div></div><div class="ctl"><span class="grow"></span>${nextBtn()}</div>`;
   }
   const t = G.turn;
   const inner = `<div class="panels single" style="--np:${np}">${panelTile(R.k, R.k + 1)}</div>
@@ -992,9 +1004,21 @@ function underline(text: string, word: string) {
 }
 // The missed list comes from the engine with fixed "Round 3 / Round 4" words; show where that round really was in today's line-up.
 const SLOT_OF: Record<string, string> = { '3': 'tiles', '4': 'fix' };
+// The engine's notes are English; the screen says them in Vietnamese with the real round number and name.
 function slotNote(note: string) {
-  return String(note).replace(/Round ([34])\b/, (m: string, n: string) => { const id = SLOT_OF[n], i = G.lineup.indexOf(id); return i < 0 ? m : `Vòng ${i + 1} · ${(ROUND_INFO as any)[id].name}`; });
+  return String(note)
+    .replace(/Round ([34])\b/, (m: string, n: string) => { const id = SLOT_OF[n], i = G.lineup.indexOf(id); return i < 0 ? `Vòng ${n}` : `Vòng ${i + 1} · ${(ROUND_INFO as any)[id].name}`; })
+    .replace('· answer: ', '· đáp án: ')
+    .replace(/· not found \(shown as "(.*)"\)$/, '· chưa ai tìm ra (màn hình ghi "$1")')
+    .replace(/· missed$/, '· chưa bắt được');
 }
+// The end screen titles (the engine's are English).
+function teamsTitle(rows: any[]) {
+  const w = rows.filter(r => r.place === 1).map(r => r.name);
+  if (w.length > 1 && w.length === rows.length) return 'Hoà rồi!';
+  return `Đội ${w.length > 1 ? `${w.slice(0, -1).join(', ')} và ${w[w.length - 1]}` : w[0]} thắng!`;
+}
+const soloTitle = (kind: string) => (kind === 'kid' ? G.names[0] + ' thắng Quái vật!' : kind === 'monster' ? 'Quái vật thắng lần này!' : 'Hoà rồi!');
 function renderEndSolo() {
   const kid = esc(G.names[0]), res = soloResult(G.scores, G.names[0]), H = soloHeights(G.scores), face = res.kind === 'kid' ? 'ouch' : res.kind === 'monster' ? 'yum' : 'calm';
   const quizList = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: [], sentences: T.pack.sentences });
@@ -1006,13 +1030,13 @@ function renderEndSolo() {
   });
   const miss = items.length ? items.join('') : '<div class="miss none"><div>Con trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = res.kind === 'kid' ? [['8%', '16%', 't1', 20], ['22%', '13%', 't4', -30], ['38%', '17%', 't3', 50], ['50%', '12%', '', -10], ['4%', '28%', '', 70], ['46%', '29%', 't1', 30]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('') : '';
-  const rematch = res.kind === 'kid' ? '' : '<button class="btn sun rematch" data-act="again">⚔ Rematch · Đấu lại</button>';
+  const rematch = res.kind === 'kid' ? '' : '<button class="btn sun rematch" data-act="again">⚔ Đấu lại</button>';
   const btns = res.kind === 'kid' ? '<button class="btn ghost" data-act="again">Chơi lại</button><button class="btn ghost" data-act="new-story">Truyện khác</button>' : '<button class="btn ghost" data-act="new-story">Truyện khác</button>';
   app.innerHTML = `<div class="tv">${conf}
     <div class="bar"><div class="round"><span class="no">${res.kind === 'kid' ? '🏆' : '🏁'}</span><div><b>${esc(G.title)} · con đã học xong!</b><small>Hết ${G.lineup.length} vòng</small></div></div><span class="grow"></span>${btns}</div>
-    <div class="stage end soloend"><div class="left"><h1>${esc(res.title)}</h1>${res.line ? `<p class="endline">${res.line}</p>` : ''}
+    <div class="stage end soloend"><div class="left"><h1>${esc(soloTitle(res.kind))}</h1>${res.line ? `<p class="endline">${res.line}</p>` : ''}
       <div class="duel"><div class="col">${res.kind === 'kid' ? '<span class="crown">👑</span>' : ''}<div class="step t1" style="height:${H.kid / 16}rem"><span class="nm">${kid}</span><span class="pts">${G.scores[0]}</span></div></div>
-      <div class="col">${monsterSvg(face, 'mon ' + face + (res.kind === 'kid' ? ' lose' : ''))}<div class="step mn" style="height:${H.mon / 16}rem"><span>Monster</span><span class="pts">${G.scores[1]}</span></div></div></div></div>
+      <div class="col">${monsterSvg(face, 'mon ' + face + (res.kind === 'kid' ? ' lose' : ''))}<div class="step mn" style="height:${H.mon / 16}rem"><span>Quái vật</span><span class="pts">${G.scores[1]}</span></div></div></div></div>
       <div class="card right-card">${rematch}<div class="label">Giảng lại</div>${miss}
       <div class="give">Điểm không được lưu — Coach Felix tặng 💎 bằng tay nhé.</div></div></div></div>`;
   app.querySelectorAll<HTMLElement>('.duel .step .nm').forEach(el => fitToWidth(el, 0.3));
@@ -1026,12 +1050,12 @@ function renderEnd() {
   const list = missedList({ quiz: quiz(), quizWrong: G.rec.quizWrong, fixModels: G.r4 ? G.r4.models : [], sentences: T.pack.sentences });
   const miss = list.length ? list.map((m: any) => {
     const txt = m.kind === 'fix' ? `“${underline(m.text, m.word)}”` : esc(m.text);
-    return `<div class="miss"><b>✗ ${m.n} team${m.n > 1 ? 's' : ''}</b><div>${txt}<small>${esc(slotNote(m.note))}</small></div></div>`;
+    return `<div class="miss"><b>✗ ${m.n} đội</b><div>${txt}<small>${esc(slotNote(m.note))}</small></div></div>`;
   }).join('') : '<div class="miss none"><div>Cả lớp trả lời tốt, không có câu nào cần giảng lại 🎉</div></div>';
   const conf = [['8%', '12%', 't1', 20], ['22%', '6%', 't4', -30], ['38%', '16%', 't3', 50], ['52%', '5%', '', -10], ['30%', '28%', 't2', 70]].map(([l, t, c, r]) => `<span class="conf ${c}" style="left:${l};top:${t};transform:rotate(${r}deg);${c ? '' : 'background:#fff'}"></span>`).join('');
   app.innerHTML = `<div class="tv">${conf}
     <div class="bar"><div class="round"><span class="no">🏆</span><div><b>${esc(G.title)} · lớp đã học xong!</b><small>Hết giờ chơi · ${G.lineup.length} vòng · đã nghe truyện ${G.listened} lần</small></div></div><span class="grow"></span><button class="btn ghost" data-act="again">Chơi lại</button><button class="btn ghost" data-act="new-story">Truyện khác</button></div>
-    <div class="stage end"><div class="left"><h1>${esc(winnerTitle(rows))}</h1><div class="pod">${pod}</div></div>
+    <div class="stage end"><div class="left"><h1>${esc(teamsTitle(rows))}</h1><div class="pod">${pod}</div></div>
       <div class="card right-card"><div class="label">Lần sau giảng lại</div>${miss}
       <div class="give">Điểm không được lưu — Coach Felix tặng 💎 bằng tay nhé.</div></div></div></div>`;
 }

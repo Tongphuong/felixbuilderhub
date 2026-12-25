@@ -249,7 +249,7 @@ async function ac6(browser, assets, base) {
       }
     } else {
       const label = await page.locator('.sp-big b').innerText();
-      const kind = { 'Double!': 'double', 'Steal 5!': 'steal5', 'Give 5!': 'give5', 'Swap!': 'swap' }[label];
+      const kind = { 'Nhân đôi!': 'double', 'Lấy 5!': 'steal5', 'Tặng 5!': 'give5', 'Đổi điểm!': 'swap' }[label];
       if (kind === 'double') scores = applySurprise(scores, turn, kind);
       else { const t = (turn + 1) % 4; await page.keyboard.press(String(t + 1)); scores = applySurprise(scores, turn, kind, t); }
       await click(page, 'r3-ok');
@@ -306,16 +306,16 @@ async function ac6(browser, assets, base) {
   await page.keyboard.press('r'); scores[t6] += 10; t6 = (t6 + 1) % 4; await expectScores(page, scores, 'retell +10');
   await click(page, 'r6-award', '[data-p="5"]'); scores[t6] += 5; t6 = (t6 + 1) % 4; await expectScores(page, scores, 'retell +5');
   for (let i = 0; i < 3; i++) await click(page, 'r6-skip');
-  await page.waitForSelector('.line:has-text("finished")');
+  await page.waitForSelector('.line:has-text("Kể xong rồi")');
   ok('Round 6: +10, +5, skip through all 5 pictures');
   await click(page, 'next-round');
   await page.waitForSelector('.stage.end');
   assert.equal((await st(page)).stage, 'end');
   const txt = await page.locator('.stage.end').innerText();
-  assert.match(txt, /wins!|win!/);
+  assert.match(txt, /Đội .+ thắng!|Hoà rồi!/);
   assert.match(txt, /Lần sau giảng lại/i);
-  assert.match(txt, /right 0|wrong|answer: right/, 'a missed question is listed');
-  assert.match(txt, /not found/, 'fix words nobody found are listed');
+  assert.match(txt, /right 0|wrong|đáp án: right/, 'a missed question is listed');
+  assert.match(txt, /chưa ai tìm ra/, 'fix words nobody found are listed');
   assert.match(txt, /Coach Felix tặng 💎 bằng tay/);
   const podiumScores = (await page.locator('.step .pts').allInnerTexts()).map(Number).sort((a, b) => b - a);
   assert.deepEqual(podiumScores, [...scores].sort((a, b) => b - a), 'podium shows the final scores');
@@ -510,7 +510,7 @@ async function soloMain(browser, assets, base, ok) {
   await context.setOffline(true);
   await click(page, 'speed', '[data-v="fast"]'); // normal speed for the voice: round 4 reaches its end sooner
   let s = await st(page);
-  assert.equal(s.solo, true); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.deepEqual(s.scores, [0, 0]); assert.equal(s.mood, 'calm');
+  assert.equal(s.solo, true); assert.deepEqual(s.teams, ['Minh', 'Quái vật']); assert.deepEqual(s.scores, [0, 0]); assert.equal(s.mood, 'calm');
   assert.ok((await page.locator('.team.t1.turn').count()) === 1 && (await page.locator('.team.mn').count()) === 1, 'top bar: the kid (marked) and the Monster');
   await noTeamWords(page, 'round 1');
   ok('Solo setup, Start with the network off; the bar shows the kid and the Monster');
@@ -522,7 +522,7 @@ async function soloMain(browser, assets, base, ok) {
   const pos0 = plan.rightPos(0), wrong0 = pos0 === 1 ? 2 : 1;
   await page.keyboard.press(String(wrong0)); sc = [0, 5];
   await expectScores(page, sc, 'wrong picture: Monster +5');
-  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+5 Sai rồi, quái vật được điểm/);
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Măm măm! \+5 Sai rồi, quái vật được điểm/);
   assert.equal(await page.locator('.pc.right').count(), 1); assert.equal(await page.locator('.pc.faded').count(), 1, 'the tapped one fades, the right one has the green frame');
   assert.equal(await page.locator('.pc.right.faded').count(), 0);
   await page.keyboard.press(String(pos0)); await page.keyboard.press(String(wrong0));
@@ -535,7 +535,7 @@ async function soloMain(browser, assets, base, ok) {
   const pos1 = plan.rightPos(1);
   await page.locator('.pc').nth(pos1 - 1).dblclick(); sc = [10, 5];
   await expectScores(page, sc, 'right picture +10, a double tap pays once');
-  assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ouch! Minh \+10/);
+  assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ui da! Minh \+10/);
   await click(page, 'r2-next');
   await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
   assert.match(await page.locator('[data-act="r2-skip"]').innerText(), /Bỏ qua/);
@@ -568,7 +568,7 @@ async function soloMain(browser, assets, base, ok) {
   await page.keyboard.press('a'); await page.keyboard.press('1'); await expectScores(page, sc, 'no points after the tile is decided');
   await page.evaluate(() => document.querySelectorAll('.a').forEach(x => x.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))));
   await expectScores(page, sc, 'raw taps after the tile is decided');
-  assert.match(await page.locator('[data-act="r3-back"]').innerText(), /Back to the tiles/);
+  assert.match(await page.locator('[data-act="r3-back"]').innerText(), /Về bảng ô/);
   await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
   assert.equal((await page.locator('.tile.ok').first().innerText()).trim(), '✓');
   // tile 2: first wrong gives one more chance
@@ -587,7 +587,7 @@ async function soloMain(browser, assets, base, ok) {
   await open(3);
   await page.locator('.a').nth(ws[0]).click(); await page.keyboard.press('abcd'[ws[1]]); sc = [35, 20];
   await expectScores(page, sc, 'wrong twice: Monster +10');
-  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+10 Sai 2 lần, quái vật được điểm/);
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Măm măm! \+10 Sai 2 lần, quái vật được điểm/);
   assert.equal(await page.locator('.a.right').count(), 1); assert.equal(await page.locator('.a.wrong').count(), 2);
   await page.keyboard.press('b'); await expectScores(page, sc, 'no more points after the tile is decided');
   await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
@@ -618,7 +618,7 @@ async function soloMain(browser, assets, base, ok) {
   await page.waitForSelector('.verdict', { timeout: 60000 });
   sc = [55, 30];
   await expectScores(page, sc, 'the voice reached the end: 2 missed words, Monster +10');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10\s+Còn 2 chữ sai chưa bắt được/);
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10\s+Còn 2 chữ sai chưa bắt được/);
   assert.equal(await page.locator('.fake').count(), 2); assert.equal(await page.locator('.fixed').count(), 3, 'the missed words are red with the right word beside them');
   assert.equal(await page.locator('.stop').isDisabled(), true, 'a closed set gives no more points');
   // reload on the closed set: nothing is paid again
@@ -631,7 +631,7 @@ async function soloMain(browser, assets, base, ok) {
   // the set that is already open is tapped again: nothing changes (it used to restart the set)
   await click(page, 'r4-set', '[data-v="0"]'); await sleep(900);
   await expectScores(page, sc, 'a tap on the open set pays nothing');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'the closed set is still shown closed');
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10/, 'the closed set is still shown closed');
   assert.equal(await page.locator('.stop').isDisabled(), true);
   // set 2: leave it after 3 sentences were read to their end (1 missed word in them), then back to set 1 and set 2 again
   await click(page, 'r4-set', '[data-v="1"]');
@@ -640,7 +640,7 @@ async function soloMain(browser, assets, base, ok) {
   await expectScores(page, sc, 'switching away pays the 1 missed word of set 2, once');
   await click(page, 'r4-set', '[data-v="1"]'); await sleep(900); await click(page, 'r4-set', '[data-v="0"]'); await sleep(300);
   await expectScores(page, sc, 'set switch there and back pays nothing more');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'set 1 shows its own closed box');
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10/, 'set 1 shows its own closed box');
   await click(page, 'next-round');
   await page.waitForFunction(() => window.__state().round === 5);
   await expectScores(page, sc, 'next round after two finished sets pays nothing more, and the new round shows the new score');
@@ -672,18 +672,18 @@ async function soloMain(browser, assets, base, ok) {
   await sleep(450); await page.locator('[data-act="r6-award"][data-p="10"]').dblclick(); sc = [90, 40];
   await expectScores(page, sc, 'a double tap pays one picture');
   await sleep(450); await page.keyboard.press('r'); sc = [100, 40]; await expectScores(page, sc, 'key R');
-  await page.waitForSelector('.line:has-text("finished")');
-  assert.match(await page.locator('.line').innerText(), /Retell finished!\s*Minh kể rất hay · Great retelling!/);
+  await page.waitForSelector('.line:has-text("Kể xong rồi")');
+  assert.match(await page.locator('.line').innerText(), /Kể xong rồi!\s*Minh kể rất hay!/);
   assert.equal(await page.locator('.den').count(), 1);
   await noTeamWords(page, 'round 6');
   ok('Round 5 (one button, +5) and round 6 (Retell, +10, +5 with a hint, skip = Monster +5, double tap pays once)');
   await click(page, 'next-round');
   await page.waitForSelector('.stage.end');
   assert.equal((await st(page)).stage, 'end');
-  assert.match(await page.locator('.stage.end h1').innerText(), /^Minh beats the Monster!$/);
+  assert.match(await page.locator('.stage.end h1').innerText(), /^Minh thắng Quái vật!$/);
   assert.equal(await page.locator('.crown').count(), 1); assert.equal(await page.locator('.conf').count() > 0, true, 'crown and confetti when the kid wins');
   assert.equal(await page.locator('.rematch').count(), 0);
-  assert.match(await page.locator('.right-card').innerText(), /Vòng 3 · Ô bí ẩn · answer/); assert.match(await page.locator('.right-card').innerText(), /Vòng 4 · Dừng lại! Sửa câu · missed/);
+  assert.match(await page.locator('.right-card').innerText(), /Vòng 3 · Ô bí ẩn · đáp án/); assert.match(await page.locator('.right-card').innerText(), /Vòng 4 · Dừng lại! Sửa câu · chưa bắt được/);
   assert.doesNotMatch(await page.locator('.right-card').innerText(), /✗ \d team/);
   assert.deepEqual((await page.locator('.step .pts').allInnerTexts()).map(Number), [100, 40]);
   await noTeamWords(page, 'end');
@@ -706,13 +706,13 @@ async function soloEnds(browser, assets, base, ok) {
   await toRound(page, 3);
   const b = plan.board(false); await page.locator('.tile[data-no="1"]').click(); await page.locator('.a').nth(plan.correct(b[0].qi)).click(); await click(page, 'r3-back'); // a real missed-free state
   const cases = [
-    [[120, 55], /^Minh beats the Monster!$/, null, 'ouch'],
-    [[85, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
-    [[20, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
-    [[70, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
-    [[69, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
-    [[90, 70], /^Minh beats the Monster!$/, null, 'ouch'],
-    [[70, 70], /^It's a draw!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
+    [[120, 55], /^Minh thắng Quái vật!$/, null, 'ouch'],
+    [[85, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[20, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[70, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[69, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[90, 70], /^Minh thắng Quái vật!$/, null, 'ouch'],
+    [[70, 70], /^Hoà rồi!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
   ];
   for (const [sc, title, line, face] of cases) {
     await injectEnd(page, sc);
@@ -733,7 +733,7 @@ async function soloEnds(browser, assets, base, ok) {
   await click(page, 'again');
   await page.waitForFunction(() => window.__state().round === 1 && window.__state().stage === 'game');
   const s = await st(page);
-  assert.deepEqual(s.scores, [0, 0]); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.equal(s.solo, true); assert.equal(s.mood, 'calm');
+  assert.deepEqual(s.scores, [0, 0]); assert.deepEqual(s.teams, ['Minh', 'Quái vật']); assert.equal(s.solo, true); assert.equal(s.mood, 'calm');
   assert.equal(await page.locator('.team.mn .pts').innerText(), '0');
   ok('Rematch: same kid, 0-0, back in round 1');
   // an old saved game without "solo" opens as a team game
@@ -862,11 +862,11 @@ async function soloName(browser, assets, base, ok) {
   await isText('top bar');
   await toRound(page, 2);
   await page.keyboard.press(String(plan.rightPos(0))); await isText('round 2 bubble');
-  assert.match(await sayText(page), /Ouch!/);
+  assert.match(await sayText(page), /Ui da!/);
   await toRound(page, 5); await isText('round 5 button');
   await toRound(page, 6); await isText('round 6 line');
   for (let i = 0; i < 5; i++) { await sleep(420); await click(page, 'r6-award', '[data-p="10"]'); }
-  await page.waitForSelector('.line:has-text("finished")'); await isText('round 6 done card');
+  await page.waitForSelector('.line:has-text("Kể xong rồi")'); await isText('round 6 done card');
   await click(page, 'next-round'); await page.waitForSelector('.stage.end');
   await isText('end title'); assert.ok((await page.locator('.stage.end h1').innerText()).includes(NAME));
   await page.reload(); await page.waitForSelector('[data-act="resume"]');
@@ -890,9 +890,9 @@ async function soloSetup(browser, assets, base, ok) {
   const t = await page.locator('.panel >> nth=0').innerText();
   assert.match(t, /2 · Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Quái vật/);
   assert.equal(await page.locator('input[data-kid]').getAttribute('maxlength'), '12');
-  assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Player');
+  assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Bạn nhỏ');
   assert.match(await page.locator('#lineup .r').last().innerText(), /^6\s+Kể lại\s+\S+\s+Kể tiếp sức/, 'the line-up shows 6 rounds, the last one the pinned Kể tiếp sức');
-  assert.deepEqual((await st(page)).teams, ['Player']);
+  assert.deepEqual((await st(page)).teams, ['Bạn nhỏ']);
   await page.locator('input[data-kid]').fill('Minh');
   await click(page, 'teams-n', '[data-n="3"]');
   assert.equal(await page.locator('input[data-team="0"]').inputValue(), 'Alpha', 'team names are kept going 1 -> 3'); assert.equal(await page.locator('input[data-team="2"]').inputValue(), 'Gamma');
@@ -901,8 +901,8 @@ async function soloSetup(browser, assets, base, ok) {
   await page.locator('input[data-kid]').fill('   ');
   await click(page, 'start');
   await page.waitForFunction(() => window.__state().round === 1);
-  assert.deepEqual((await st(page)).teams, ['Player', 'Monster'], 'an empty name becomes Player');
-  ok('Setup: 1 2 3 4, Players card with Monster, 12 letters, empty name = Player, team names kept 1 -> 3 -> 1');
+  assert.deepEqual((await st(page)).teams, ['Bạn nhỏ', 'Quái vật'], 'an empty name becomes Bạn nhỏ');
+  ok('Setup: 1 2 3 4, Players card with Monster, 12 letters, empty name = Bạn nhỏ, team names kept 1 -> 3 -> 1');
   await context.close();
 }
 
@@ -1070,7 +1070,7 @@ async function soloTour(browser, assets, base, dir, [w, h]) {
     await page.waitForFunction(() => window.__state().round === 6); await snap('15-r6');
     await click(page, 'r6-award', '[data-p="10"]'); await snap('16-r6-after');
     for (let i = 0; i < 4; i++) { await sleep(420); await click(page, 'r6-skip'); }
-    await page.waitForSelector('.line:has-text("finished")'); await snap('17-r6-done');
+    await page.waitForSelector('.line:has-text("Kể xong rồi")'); await snap('17-r6-done');
     await click(page, 'next-round'); await page.waitForSelector('.stage.end'); await snap('18-end');
     for (const [sc, n] of [[[85, 90], '19-end-monster-wins'], [[120, 55], '20-end-kid-wins'], [[70, 70], '21-end-draw']]) { await injectEnd(page, sc); await sleep(150); await snap(n); }
   } finally { Object.assign(longQ, JSON.parse(saved)); await context.close(); }
