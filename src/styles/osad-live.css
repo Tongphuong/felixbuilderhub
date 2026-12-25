@@ -463,3 +463,76 @@ h1{color:#fff;font-size:2.125rem;text-shadow:0 0.1875rem 0 #0b2a4a55;line-height
 .ld-pic.ref{outline:0.25rem solid var(--ok);outline-offset:0.125rem}
 /* fix1: the whole game name always shows (it may wrap); the "Nói to" tag drops under it instead of squeezing the name */
 .lu .r>div>b{flex-wrap:wrap;column-gap:0.4375rem;row-gap:0}.lu .r>div>b .nm{overflow:visible;text-overflow:clip;white-space:normal}.lu b{white-space:normal}.lu .r>div>b .tag{font-size:0.8125rem}
+
+/* ================= R2L-LIVE-MAKE step 7 "Tự nói" (built to _ops/outbox/osad-live-make/shots M0-M6). New classes are mk-*. ================= */
+/* setup: total on the heading line, rows compact enough for 8 of them with no scrollbar at 1280x720 */
+.mk-plan{gap:0.5rem}
+.mk-h{display:flex;align-items:center;gap:0.5rem}
+.mk-tot{display:flex;align-items:center;gap:0.5rem;font-size:1rem;font-weight:500}.mk-tot .ld-bar{width:5.5rem;flex:none}
+.mk-plan .go .btn{min-height:max(60px,3.75rem)}
+.mk-plan .lu.sm{gap:0.1875rem}
+.mk-plan .lu.sm .r{min-height:2.625rem;padding:0 0.5rem}
+.mk-plan .lu.sm .r.ld-r1{min-height:2.75rem}
+/* rounds */
+.mk-mid{flex:1;justify-content:center;gap:1.125rem;min-width:0}
+.mk-ctr{align-items:center;text-align:center}
+.mk-top{display:flex;align-items:center;gap:0.75rem}
+.mk-line{display:flex;align-items:center;gap:0.75rem}
+.mk-line .ld-sub,.mk-strip .ld-sub,.mk-head .ld-sub{font-size:1.125rem}
+.mk-cnt{display:inline-flex;align-items:center;border-radius:62.4375rem;padding:0.125rem 0.875rem;font-size:1.0625rem;font-weight:600;background:#e4ecf4;color:#4a6178}
+.mk-st{font-size:2.25rem;padding:0.25rem 1.375rem}
+.mk-side{display:flex;flex-direction:column;align-items:center;gap:0.5rem;flex:none}
+.mk-side .cap2{font-size:0.9375rem;font-weight:600;color:#fff;text-shadow:0 0.125rem 0 #0b2a4a55}
+.mk-start{font-size:4.25rem;line-height:1.2;text-align:center}
+.mk-bl{display:inline-block;width:5rem;height:1.5rem;border-radius:62.4375rem;background:#b9d0e6;margin:0 0.375rem;vertical-align:-0.05em}
+.mk-ex{text-align:center}.mk-ex small{text-align:left}
+.mk-hid{border-radius:1.25rem;padding:0.75rem 1.125rem;background:#f1f6fb;border:0.1875rem dashed #b9d0e6;color:#4a6178;font-size:1.125rem;text-align:center}
+.mk-hidq{font-size:1.25rem}
+.mk-big{font-size:5rem;text-align:center}
+.ctl .mk-soft{background:#fff6d6;color:#8a5a00}
+.mk-strip{flex:none;flex-direction:row;align-items:center;gap:1.125rem;padding:0.625rem 1.125rem}
+.mk-turn{display:flex;align-items:center;justify-content:center;gap:1rem;font-size:2rem;flex-wrap:wrap}
+.mk-arr{font-size:2.5rem}
+.mk-turn .tm2{display:inline-flex;align-items:center;gap:0.5rem;border-radius:62.4375rem;padding:0.25rem 1.25rem 0.25rem 0.375rem;color:#fff;font-size:1.875rem}
+.mk-turn .tm2 i{width:2.5rem;height:2.5rem;border-radius:50%;background:#ffffff55;display:grid;place-items:center;font-style:normal;font-size:1.375rem}
+.mk-turn .tm2.t1{background:var(--t1);color:var(--ink)}.mk-turn .tm2.mn{background:var(--mon);padding-left:1.25rem}
+.mk-ask{font-size:3rem}
+.mk-w{display:flex;gap:0.625rem;flex-wrap:wrap;justify-content:center}
+.mk-w .ld-chip{font-size:2.25rem;padding:0.375rem 1.375rem}
+.mk-head{flex:none;flex-direction:row;align-items:center;padding:0.75rem 1.375rem;gap:1rem}
+.mk-head .ld-q{font-size:3rem}
+.mk-head .mk-st{font-size:2.5rem;padding:0.375rem 1.5rem}
+.ld-pics .ld-pic.slot{height:100%}
+.mk-title{flex:none;align-items:center;gap:0.25rem;padding:0.875rem 1.5rem;text-align:center}
+.mk-title .ld-q{font-size:3rem}.mk-title .ld-sub{font-size:1.375rem}
+.mk-vote{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:0.875rem;flex:1;min-height:0}
+.mk-vote .v{border-radius:1.5rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.25rem;min-height:6.5rem;font-size:2.5rem;line-height:1.1;box-shadow:0 0.375rem 0 #0b2a4a33;color:#fff}
+.mk-vote .v span{font-size:1.5rem;font-weight:600}
+.mk-vote .v.t1{background:var(--t1);color:var(--ink)}.mk-vote .v.t2{background:var(--t2)}.mk-vote .v.t3{background:var(--t3)}.mk-vote .v.t4{background:var(--t4)}
+.mk-vote .v.win{outline:0.375rem solid var(--ink);outline-offset:-0.375rem}
+.mk-vote .v.off{background:#e4ecf4;color:#4a6178;box-shadow:none}
+.mk-vote .v.off span{font-size:1.125rem}
+.mk-vstrip .ld-strip{flex-direction:column}
+.mk-real{font-size:3.75rem}
+.mk-char{width:22rem;flex:none;border-radius:1.75rem;background:linear-gradient(#fff3d6,#ffe2a8);border:0.3125rem solid var(--sun2);box-shadow:0 0.5rem 0 #0b2a4a33;display:flex;flex-direction:column;align-items:center;gap:0.5rem;padding:0.875rem 1rem;text-align:center;min-height:0}
+.mk-char .ld-pic{flex:0 1 auto}
+.mk-char .fire{font-size:1.5rem;color:#a14a00}
+.mk-char .nm{font-size:2.75rem;line-height:1.1}
+.mk-char .mk-who{font-size:1.1875rem;font-weight:600;border-radius:1.5rem;background:#fff;padding:0.125rem 1rem}
+.mk-askq{font-size:3.25rem}
+.mk-qs{display:flex;flex-direction:column;gap:0.5rem}.mk-qs .ld-sub{font-size:1.125rem}
+.mk-qh{display:flex;align-items:center;gap:0.875rem;border-radius:1.25rem;padding:0.5rem 1rem;font-size:2rem;line-height:1.15;background:#fff6d6;box-shadow:0 0.25rem 0 #ead8a0;min-height:4rem}
+.mk-qh b{font-size:1.75rem;flex:none}
+.mk-solo{align-items:center;gap:0.875rem;text-align:center}
+.mk-fire{font-size:1.375rem;color:#a14a00}
+.mk-solo .ld-sub{font-size:1.125rem}
+.mk-soloq{font-size:3.5rem}
+.mk-solo .msgline{font-size:1.25rem}
+.tip.mk-tip{color:var(--ink);text-shadow:none}
+/* the longest names ("Nhớ truyện hôm trước", "Tranh không lời" + 🎤) stay on one line, as in M0 */
+.mk-plan .lu .r{gap:0.375rem}
+.mk-plan .lu .r .stp{width:3.875rem}
+.mk-plan .lu .th{width:3.75rem}
+.mk-plan .lu b{font-size:1.0625rem}
+.mk-plan .lu .r>div>b{column-gap:0.3125rem}
+.mk-plan .lu .swap{padding:0 0.75rem}

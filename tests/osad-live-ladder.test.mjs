@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ROUND_INFO, STEPS, STEP_ORDER, NEW_IDS, STEP_OF, CLASH, availIds, ladderLegal, chooseLadder, swapStep, withExtra, withoutExtra, ladderMinutes, ladderNo, ladderIds,
   readLadderLast, writeLadderLast, LADDER_LAST_KEY, stripStarter, payOnce, stopPlan, stopChoices, truefalseItems, pairsPlan, missingPlan, disTokens, disHidden,
-  isPlayableLadder, liveSoloAward, lieLocate,
+  isPlayableLadder, liveSoloAward, lieLocate, LIVE_SOLO_POINTS, MAKE_IDS, qmakerTurn, qmakerTurns, nextAsker, endingVote, SEAT_MAX,
 } from '../src/lib/osad-games/live-mix.mjs';
 import { parseRetell } from '../src/lib/osad-games/retell.mjs';
 
@@ -18,7 +18,7 @@ const FIX = [
 const RETELL = { v: 1, lines: [
   { say: 'First, Pip meets a frog.', keys: ['frog'] }, { say: 'Then, Pip runs to the river.', keys: ['river'] }, { say: 'After that, Pip finds a pumpkin.', keys: ['pumpkin'] },
   { say: 'Next, the pumpkin is as round as the sun.', keys: ['round', 'sun'] }, { say: 'In the end, Pip rolls it home.', keys: ['rolls', 'home'] }] };
-const ALL = availIds({ np: 5, quizCount: 12, hasRetell: true, hasMap: true, tfCount: 6, yestQuiz: 5 });
+const ALL = availIds({ np: 5, quizCount: 12, hasRetell: true, hasMap: true, tfCount: 6, yestQuiz: 5, hasTalk: true });
 const NONE = availIds({ np: 5, quizCount: 12 });
 
 test('L1: 500 seeds give only legal line-ups: right pools, no id twice, no clash, no echo/voices from the dice', () => {
@@ -28,7 +28,7 @@ test('L1: 500 seeds give only legal line-ups: right pools, no id twice, no clash
     const extra = seed % 3 === 0;
     const l = chooseLadder({ seed, last, extra, avail: ALL });
     assert.ok(ladderLegal(l), JSON.stringify(l));
-    assert.equal(l.length, extra ? 7 : 6);
+    assert.equal(l.length, extra ? 8 : 7);
     assert.equal(l[0].id, 'recall');
     l.forEach(e => { assert.ok(STEPS[e.step].pool.includes(e.id), `${e.id} from the pool of ${e.step}`); assert.ok(!['echo', 'voices'].includes(e.id)); seen.add(e.id); });
     CLASH.forEach(([a, b]) => assert.ok(!(l.some(e => e.id === a) && l.some(e => e.id === b)), `${a}/${b}`));
@@ -42,23 +42,23 @@ test('L1: the extra 4b is a different game and obeys the clashes', () => {
   for (let seed = 1; seed <= 500; seed++) {
     const l = chooseLadder({ seed, extra: true, avail: ALL }), u = l.filter(e => e.step === 'understand');
     assert.equal(u.length, 2); assert.notEqual(u[0].id, u[1].id);
-    assert.deepEqual(l.map(e => e.step), ['recall', 'guess', 'listen', 'understand', 'understand', 'remember', 'tell']);
+    assert.deepEqual(l.map(e => e.step), ['recall', 'guess', 'listen', 'understand', 'understand', 'remember', 'tell', 'make']);
     assert.equal(ladderNo(l, 3), '4'); assert.equal(ladderNo(l, 4), '4b'); assert.equal(ladderNo(l, 5), '5'); assert.equal(ladderNo(l, 0), '1');
   }
   const l = chooseLadder({ seed: 5, avail: ALL }), w = withExtra(l, 9, ALL);
-  assert.equal(w.length, 7); assert.ok(ladderLegal(w)); assert.deepEqual(withoutExtra(w), l); assert.equal(withExtra(w, 3, ALL), w);
+  assert.equal(w.length, 8); assert.ok(ladderLegal(w)); assert.deepEqual(withoutExtra(w), l); assert.equal(withExtra(w, 3, ALL), w);
 });
 test('L1: avail is respected, with the fallbacks; step 1 is skipped without a last story', () => {
   for (let seed = 1; seed <= 500; seed++) {
     const l = chooseLadder({ seed, avail: NONE });
-    assert.ok(ladderLegal(l)); assert.equal(l.length, 5, 'no yesterday: step 1 skipped');
-    assert.deepEqual(l.map(e => e.step), ['guess', 'listen', 'understand', 'remember', 'tell']);
+    assert.ok(ladderLegal(l)); assert.equal(l.length, 6, 'no yesterday: step 1 skipped');
+    assert.deepEqual(l.map(e => e.step), ['guess', 'listen', 'understand', 'remember', 'tell', 'make']);
     assert.equal(l[0].id, 'walk'); assert.equal(l[1].id, 'listen'); assert.equal(l[4].id, 'retell');
     assert.ok(['battle', 'order', 'lie', 'tiles', 'pic', 'fix'].includes(l[2].id)); assert.equal(l[3].id, 'ghost');
     assert.ok(ladderNo(l, 0) === '2');
   }
-  const only = new Set(['walk', 'listen', 'battle', 'ghost', 'retell']);
-  assert.deepEqual(ladderIds(chooseLadder({ seed: 1, avail: only })), ['walk', 'listen', 'battle', 'ghost', 'retell']);
+  const only = new Set(['walk', 'listen', 'battle', 'ghost', 'retell', 'qmaker']);
+  assert.deepEqual(ladderIds(chooseLadder({ seed: 1, avail: only })), ['walk', 'listen', 'battle', 'ghost', 'retell', 'qmaker']);
   const some = availIds({ np: 5, quizCount: 12, hasRetell: true });
   for (let seed = 1; seed <= 200; seed++) { const ids = ladderIds(chooseLadder({ seed, avail: some })); assert.ok(!ids.includes('map') && !ids.includes('recall') && !ids.includes('truefalse')); }
 });
@@ -78,16 +78,16 @@ test('L1: swapStep stays legal, reaches echo/voices in step 6, never duplicates'
     l = n;
   }
   assert.ok(reached.has('echo') && reached.has('voices'), 'the teacher can reach the manual-only games');
-  const one = [{ step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }];
+  const one = [{ step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }, { step: 'make', id: 'qmaker' }];
   assert.deepEqual(swapStep(one, 0, 1, ALL), one, 'step 2 has one game: nothing changes');
   assert.equal(swapStep(one, 1, 1, NONE)[1].id, 'listen', 'stops is not available without retell');
   assert.deepEqual(swapStep(one, 9, 1, ALL), one);
 });
 test('L1: ladderMinutes sums the shown rows; the total fits the 60 minute class', () => {
-  assert.equal(ladderMinutes(chooseLadder({ seed: 1, avail: ALL })), 41);
-  assert.equal(ladderMinutes(chooseLadder({ seed: 1, avail: NONE })), 37);
-  assert.equal(ladderMinutes(chooseLadder({ seed: 1, extra: true, avail: ALL })), 49);
-  assert.deepEqual(STEP_ORDER.map(k => STEPS[k].min), [4, 5, 6, 8, 8, 10]);
+  assert.equal(ladderMinutes(chooseLadder({ seed: 1, avail: ALL })), 49);
+  assert.equal(ladderMinutes(chooseLadder({ seed: 1, avail: NONE })), 45);
+  assert.equal(ladderMinutes(chooseLadder({ seed: 1, extra: true, avail: ALL })), 57);
+  assert.deepEqual(STEP_ORDER.map(k => STEPS[k].min), [4, 5, 6, 8, 8, 10, 8]);
 });
 test('L1: the saved last lesson is read and written per class, with the story, and never throws', () => {
   const l = chooseLadder({ seed: 4, avail: ALL });
@@ -102,7 +102,7 @@ test('L1: the saved last lesson is read and written per class, with the story, a
   assert.equal(LADDER_LAST_KEY, 'osad-live-ladder-last');
 });
 test('L1: the new rounds are named, in Vietnamese, as in the pictures; no "cô"', () => {
-  const names = { recall: 'Nhớ truyện hôm trước', walk: 'Xem tranh đoán truyện', stops: 'Nghe và đoán', truefalse: 'Đúng thì đứng', beforeafter: 'Trước hay sau?', disappear: 'Truyện biến mất', map: 'Bản đồ truyện', missing: 'Tranh nào biến mất?', silent: 'Tranh không lời' };
+  const names = { recall: 'Nhớ truyện hôm trước', walk: 'Xem tranh đoán truyện', stops: 'Nghe và đoán', truefalse: 'Đúng thì đứng', beforeafter: 'Trước hay sau?', disappear: 'Truyện biến mất', map: 'Bản đồ truyện', missing: 'Tranh nào biến mất?', silent: 'Tranh không lời', metoo: 'Mình cũng vậy!', whatif: 'Nếu như…?', qmaker: 'Đặt câu hỏi', ending: 'Kết thúc mới', seat: 'Ghế nóng' };
   NEW_IDS.forEach(id => assert.equal(ROUND_INFO[id].name, names[id]));
   assert.ok(!/\bcô\b|Thầy Coach/i.test(JSON.stringify(ROUND_INFO)));
   NEW_IDS.forEach(id => assert.ok(STEP_OF[id]));
@@ -206,4 +206,56 @@ test('S1: a key word right after a quote mark is a key word, and stage 2 hides i
   assert.ok(q.key, 'quoted key word found');
   assert.deepEqual(disHidden(t, 2, 5), t.map(x => x === q));
   assert.ok(disTokens('Pip asks "What is it?"', ['What']).find(x => x.w.startsWith('"What')).key);
+});
+
+// ---------- R2L-LIVE-MAKE: step 7 "Tự nói" ----------
+const talkAll = availIds({ np: 5, quizCount: 12, hasRetell: true, hasMap: true, tfCount: 6, yestQuiz: 5, hasTalk: true });
+test('K1: over 500 seeds step 7 is last, from its pool, never repeats the last lesson and respects avail', () => {
+  const seen = new Set();
+  let last = null;
+  for (let seed = 1; seed <= 500; seed++) {
+    const extra = seed % 3 === 0, avail = seed % 5 === 0 ? NONE : talkAll;
+    const l = chooseLadder({ seed, extra, last, avail });
+    assert.ok(ladderLegal(l), JSON.stringify(l));
+    assert.ok(l.length >= 6 && l.length <= 8);
+    assert.equal(l[l.length - 1].step, 'make');
+    assert.ok(MAKE_IDS.includes(l[l.length - 1].id));
+    if (avail === NONE) assert.ok(['qmaker', 'ending'].includes(l[l.length - 1].id), 'no talk.json: ' + l[l.length - 1].id);
+    else seen.add(l[l.length - 1].id);
+    if (last) assert.notDeepEqual(ladderIds(l), ladderIds(last));
+    last = l;
+  }
+  assert.deepEqual([...seen].sort(), [...MAKE_IDS].sort(), 'every step 7 game comes up');
+  const nothing = new Set(['walk', 'listen', 'battle', 'ghost', 'retell']);
+  assert.equal(chooseLadder({ seed: 3, avail: nothing }).at(-1).id, 'qmaker', 'the fallback');
+});
+test('K1: swapStep on step 7 cycles its pool and stays legal; without talk.json only qmaker and ending', () => {
+  let l = chooseLadder({ seed: 7, avail: talkAll });
+  const i = l.length - 1, reached = new Set([l[i].id]);
+  for (let k = 0; k < 10; k++) { l = swapStep(l, i, k, talkAll); assert.ok(ladderLegal(l)); reached.add(l[i].id); }
+  assert.deepEqual([...reached].sort(), [...MAKE_IDS].sort());
+  let n = chooseLadder({ seed: 7, avail: NONE });
+  for (let k = 0; k < 6; k++) { n = swapStep(n, n.length - 1, k, NONE); assert.ok(['qmaker', 'ending'].includes(n.at(-1).id)); }
+});
+test('K1: availIds for step 7', () => {
+  assert.ok(NONE.has('qmaker') && NONE.has('ending') && !NONE.has('metoo') && !NONE.has('whatif') && !NONE.has('seat'));
+  assert.ok(!availIds({ np: 1 }).has('ending'));
+  MAKE_IDS.forEach(id => assert.ok(talkAll.has(id), id));
+});
+test('K4: a last lesson saved before step 7 (no make row) still counts', () => {
+  const old = [{ step: 'recall', id: 'recall' }, { step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }];
+  assert.ok(!ladderLegal(old));
+  assert.deepEqual(readLadderLast(JSON.stringify({ c1: { story: 'L1_Jan_28', lineup: old } }), 'c1'), { lineup: old, story: 'L1_Jan_28' });
+  for (let seed = 1; seed <= 200; seed++) assert.notEqual(chooseLadder({ seed, last: old, avail: talkAll })[3].id, 'battle', 'step 4 differs from the old last lesson');
+});
+test('K3: who asks and who answers; one vote; the kid-only points', () => {
+  assert.equal(qmakerTurns(4, false), 8); assert.equal(qmakerTurns(2, false), 4); assert.equal(qmakerTurns(2, true), 4);
+  assert.deepEqual([0, 1, 2, 3].map(k => qmakerTurn(k, 4)), [{ asker: 0, answerer: 1 }, { asker: 1, answerer: 2 }, { asker: 2, answerer: 3 }, { asker: 3, answerer: 0 }]);
+  for (const n of [2, 3, 4]) for (let seated = 0; seated < n; seated++) {
+    let a = nextAsker(seated, seated, n);
+    for (let k = 0; k < 6; k++) { assert.notEqual(a, seated); a = nextAsker(a, seated, n); }
+  }
+  assert.equal(SEAT_MAX, 3);
+  assert.deepEqual(endingVote(-1, 2, 4), { ok: true, win: 2 }); assert.deepEqual(endingVote(2, 1, 4), { ok: false, win: 2 }); assert.equal(endingVote(-1, 4, 4).ok, false);
+  for (const id of MAKE_IDS) for (const [result, pts] of Object.entries(LIVE_SOLO_POINTS[id])) { assert.equal(pts[1], 0, id); assert.deepEqual(liveSoloAward([0, 0], id, result), [10, 0]); }
 });

@@ -63,7 +63,12 @@ let pack = {
 };
 function setNp(np) { sentences = makeSentences(np); pack.sentences = sentences; pack.extra.quiz.forEach((q, i) => { q.s = i % sentences.length; }); }
 // R2L-LIVE-LADDER: the optional files of a story (retell.json + voice r1..r5.mp3, map.json). Flip these to test "a file is missing".
-const FILES = { retell: true, clips: true, map: true, failKey: '' };
+const FILES = { retell: true, clips: true, map: true, talk: true, failKey: '' };
+// R2L-LIVE-MAKE: talk.json (step 7). FILES.talk: true = good, false = 404, 'bad' = a file that does not pass parseTalk.
+const TALK = { v: 1,
+  metoo: [{ frame: 'My ___ likes ___.', example: 'My mom likes cats.' }, { frame: 'I like to eat ___.', example: 'I like to eat noodles.' }],
+  whatif: ['What if Pip had wings?', 'What if the pumpkin could talk?'],
+  seat: { who: 'Pip', vi: '', qs: ['What do you like to do?', 'Where do you run every day?', 'Who do you play with?'] } };
 const RETELL = { v: 1, lines: [
   { say: 'First, Pip is a little red fox.', keys: ['fox'] }, { say: 'Then, Pip runs to the blue river.', keys: ['river'] }, { say: 'After that, he plays with a yellow frog.', keys: ['frog'] },
   { say: 'Next, he finds a big orange pumpkin.', keys: ['pumpkin'] }, { say: 'In the end, Pip rolls it home.', keys: ['rolls', 'home'] }] };
@@ -125,6 +130,7 @@ async function stubApi(context, assets, { holdAssets = null, approveReply = null
     }
     let m = p.match(/^\/api\/admin\/osad-games\/([^/]+)\/asset\/(.+)$/);
     if (m && m[2] === 'retell.json') return FILES.retell ? json(route, RETELL) : route.fulfill({ status: 404, body: 'nf' });
+    if (m && m[2] === 'talk.json') return FILES.talk ? json(route, FILES.talk === 'bad' ? { ...TALK, whatif: ['Why?'] } : TALK) : route.fulfill({ status: 404, body: 'nf' });
     if (m && m[2] === 'map.json') return FILES.map ? json(route, MAP) : route.fulfill({ status: 404, body: 'nf' });
     if (m && /^r\d+\.mp3$/.test(m[2])) return FILES.clips ? route.fulfill({ status: 200, contentType: 'audio/mpeg', body: assets.clip }) : route.fulfill({ status: 404, body: 'nf' });
     if (m) {
@@ -243,7 +249,7 @@ async function ac6(browser, assets, base) {
       }
     } else {
       const label = await page.locator('.sp-big b').innerText();
-      const kind = { 'Double!': 'double', 'Steal 5!': 'steal5', 'Give 5!': 'give5', 'Swap!': 'swap' }[label];
+      const kind = { 'Nhân đôi!': 'double', 'Lấy 5!': 'steal5', 'Tặng 5!': 'give5', 'Đổi điểm!': 'swap' }[label];
       if (kind === 'double') scores = applySurprise(scores, turn, kind);
       else { const t = (turn + 1) % 4; await page.keyboard.press(String(t + 1)); scores = applySurprise(scores, turn, kind, t); }
       await click(page, 'r3-ok');
@@ -300,17 +306,17 @@ async function ac6(browser, assets, base) {
   await page.keyboard.press('r'); scores[t6] += 10; t6 = (t6 + 1) % 4; await expectScores(page, scores, 'retell +10');
   await click(page, 'r6-award', '[data-p="5"]'); scores[t6] += 5; t6 = (t6 + 1) % 4; await expectScores(page, scores, 'retell +5');
   for (let i = 0; i < 3; i++) await click(page, 'r6-skip');
-  await page.waitForSelector('.line:has-text("finished")');
+  await page.waitForSelector('.line:has-text("Kể xong rồi")');
   ok('Round 6: +10, +5, skip through all 5 pictures');
   await click(page, 'next-round');
   await page.waitForSelector('.stage.end');
   assert.equal((await st(page)).stage, 'end');
   const txt = await page.locator('.stage.end').innerText();
-  assert.match(txt, /wins!|win!/);
-  assert.match(txt, /Explain again next time/i);
-  assert.match(txt, /right 0|wrong|answer: right/, 'a missed question is listed');
-  assert.match(txt, /not found/, 'fix words nobody found are listed');
-  assert.match(txt, /Give 💎 by hand/);
+  assert.match(txt, /Đội .+ thắng!|Hoà rồi!/);
+  assert.match(txt, /Lần sau giảng lại/i);
+  assert.match(txt, /right 0|wrong|đáp án: right/, 'a missed question is listed');
+  assert.match(txt, /chưa ai tìm ra/, 'fix words nobody found are listed');
+  assert.match(txt, /Coach Felix tặng 💎 bằng tay/);
   const podiumScores = (await page.locator('.step .pts').allInnerTexts()).map(Number).sort((a, b) => b - a);
   assert.deepEqual(podiumScores, [...scores].sort((a, b) => b - a), 'podium shows the final scores');
   ok('End screen: podium, missed list, 💎 note; the game finished with the network OFF');
@@ -504,7 +510,7 @@ async function soloMain(browser, assets, base, ok) {
   await context.setOffline(true);
   await click(page, 'speed', '[data-v="fast"]'); // normal speed for the voice: round 4 reaches its end sooner
   let s = await st(page);
-  assert.equal(s.solo, true); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.deepEqual(s.scores, [0, 0]); assert.equal(s.mood, 'calm');
+  assert.equal(s.solo, true); assert.deepEqual(s.teams, ['Minh', 'Quái vật']); assert.deepEqual(s.scores, [0, 0]); assert.equal(s.mood, 'calm');
   assert.ok((await page.locator('.team.t1.turn').count()) === 1 && (await page.locator('.team.mn').count()) === 1, 'top bar: the kid (marked) and the Monster');
   await noTeamWords(page, 'round 1');
   ok('Solo setup, Start with the network off; the bar shows the kid and the Monster');
@@ -516,7 +522,7 @@ async function soloMain(browser, assets, base, ok) {
   const pos0 = plan.rightPos(0), wrong0 = pos0 === 1 ? 2 : 1;
   await page.keyboard.press(String(wrong0)); sc = [0, 5];
   await expectScores(page, sc, 'wrong picture: Monster +5');
-  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+5 Sai rồi, quái vật được điểm/);
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Măm măm! \+5 Sai rồi, quái vật được điểm/);
   assert.equal(await page.locator('.pc.right').count(), 1); assert.equal(await page.locator('.pc.faded').count(), 1, 'the tapped one fades, the right one has the green frame');
   assert.equal(await page.locator('.pc.right.faded').count(), 0);
   await page.keyboard.press(String(pos0)); await page.keyboard.press(String(wrong0));
@@ -529,7 +535,7 @@ async function soloMain(browser, assets, base, ok) {
   const pos1 = plan.rightPos(1);
   await page.locator('.pc').nth(pos1 - 1).dblclick(); sc = [10, 5];
   await expectScores(page, sc, 'right picture +10, a double tap pays once');
-  assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ouch! Minh \+10/);
+  assert.equal(await mood(page), 'ouch'); assert.match(await sayText(page), /Ui da! Minh \+10/);
   await click(page, 'r2-next');
   await page.waitForFunction(() => document.querySelectorAll('.pc[disabled]').length === 0);
   assert.match(await page.locator('[data-act="r2-skip"]').innerText(), /Bỏ qua/);
@@ -562,7 +568,7 @@ async function soloMain(browser, assets, base, ok) {
   await page.keyboard.press('a'); await page.keyboard.press('1'); await expectScores(page, sc, 'no points after the tile is decided');
   await page.evaluate(() => document.querySelectorAll('.a').forEach(x => x.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))));
   await expectScores(page, sc, 'raw taps after the tile is decided');
-  assert.match(await page.locator('[data-act="r3-back"]').innerText(), /Back to the tiles/);
+  assert.match(await page.locator('[data-act="r3-back"]').innerText(), /Về bảng ô/);
   await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
   assert.equal((await page.locator('.tile.ok').first().innerText()).trim(), '✓');
   // tile 2: first wrong gives one more chance
@@ -581,7 +587,7 @@ async function soloMain(browser, assets, base, ok) {
   await open(3);
   await page.locator('.a').nth(ws[0]).click(); await page.keyboard.press('abcd'[ws[1]]); sc = [35, 20];
   await expectScores(page, sc, 'wrong twice: Monster +10');
-  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Yum! \+10 Sai 2 lần, quái vật được điểm/);
+  assert.equal(await mood(page), 'yum'); assert.match(await sayText(page), /Măm măm! \+10 Sai 2 lần, quái vật được điểm/);
   assert.equal(await page.locator('.a.right').count(), 1); assert.equal(await page.locator('.a.wrong').count(), 2);
   await page.keyboard.press('b'); await expectScores(page, sc, 'no more points after the tile is decided');
   await page.keyboard.press('Enter'); await page.waitForSelector('.board:not(.dimmed)');
@@ -612,7 +618,7 @@ async function soloMain(browser, assets, base, ok) {
   await page.waitForSelector('.verdict', { timeout: 60000 });
   sc = [55, 30];
   await expectScores(page, sc, 'the voice reached the end: 2 missed words, Monster +10');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10\s+Còn 2 chữ sai chưa bắt được/);
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10\s+Còn 2 chữ sai chưa bắt được/);
   assert.equal(await page.locator('.fake').count(), 2); assert.equal(await page.locator('.fixed').count(), 3, 'the missed words are red with the right word beside them');
   assert.equal(await page.locator('.stop').isDisabled(), true, 'a closed set gives no more points');
   // reload on the closed set: nothing is paid again
@@ -625,7 +631,7 @@ async function soloMain(browser, assets, base, ok) {
   // the set that is already open is tapped again: nothing changes (it used to restart the set)
   await click(page, 'r4-set', '[data-v="0"]'); await sleep(900);
   await expectScores(page, sc, 'a tap on the open set pays nothing');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'the closed set is still shown closed');
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10/, 'the closed set is still shown closed');
   assert.equal(await page.locator('.stop').isDisabled(), true);
   // set 2: leave it after 3 sentences were read to their end (1 missed word in them), then back to set 1 and set 2 again
   await click(page, 'r4-set', '[data-v="1"]');
@@ -634,7 +640,7 @@ async function soloMain(browser, assets, base, ok) {
   await expectScores(page, sc, 'switching away pays the 1 missed word of set 2, once');
   await click(page, 'r4-set', '[data-v="1"]'); await sleep(900); await click(page, 'r4-set', '[data-v="0"]'); await sleep(300);
   await expectScores(page, sc, 'set switch there and back pays nothing more');
-  assert.match(await page.locator('.verdict').innerText(), /Yum! \+10/, 'set 1 shows its own closed box');
+  assert.match(await page.locator('.verdict').innerText(), /Măm măm! \+10/, 'set 1 shows its own closed box');
   await click(page, 'next-round');
   await page.waitForFunction(() => window.__state().round === 5);
   await expectScores(page, sc, 'next round after two finished sets pays nothing more, and the new round shows the new score');
@@ -666,18 +672,18 @@ async function soloMain(browser, assets, base, ok) {
   await sleep(450); await page.locator('[data-act="r6-award"][data-p="10"]').dblclick(); sc = [90, 40];
   await expectScores(page, sc, 'a double tap pays one picture');
   await sleep(450); await page.keyboard.press('r'); sc = [100, 40]; await expectScores(page, sc, 'key R');
-  await page.waitForSelector('.line:has-text("finished")');
-  assert.match(await page.locator('.line').innerText(), /Retell finished!\s*Minh kể rất hay · Great retelling!/);
+  await page.waitForSelector('.line:has-text("Kể xong rồi")');
+  assert.match(await page.locator('.line').innerText(), /Kể xong rồi!\s*Minh kể rất hay!/);
   assert.equal(await page.locator('.den').count(), 1);
   await noTeamWords(page, 'round 6');
   ok('Round 5 (one button, +5) and round 6 (Retell, +10, +5 with a hint, skip = Monster +5, double tap pays once)');
   await click(page, 'next-round');
   await page.waitForSelector('.stage.end');
   assert.equal((await st(page)).stage, 'end');
-  assert.match(await page.locator('.stage.end h1').innerText(), /^Minh beats the Monster!$/);
+  assert.match(await page.locator('.stage.end h1').innerText(), /^Minh thắng Quái vật!$/);
   assert.equal(await page.locator('.crown').count(), 1); assert.equal(await page.locator('.conf').count() > 0, true, 'crown and confetti when the kid wins');
   assert.equal(await page.locator('.rematch').count(), 0);
-  assert.match(await page.locator('.right-card').innerText(), /Vòng 3 · Ô bí ẩn · answer/); assert.match(await page.locator('.right-card').innerText(), /Vòng 4 · Dừng lại! Sửa câu · missed/);
+  assert.match(await page.locator('.right-card').innerText(), /Vòng 3 · Ô bí ẩn · đáp án/); assert.match(await page.locator('.right-card').innerText(), /Vòng 4 · Dừng lại! Sửa câu · chưa bắt được/);
   assert.doesNotMatch(await page.locator('.right-card').innerText(), /✗ \d team/);
   assert.deepEqual((await page.locator('.step .pts').allInnerTexts()).map(Number), [100, 40]);
   await noTeamWords(page, 'end');
@@ -700,13 +706,13 @@ async function soloEnds(browser, assets, base, ok) {
   await toRound(page, 3);
   const b = plan.board(false); await page.locator('.tile[data-no="1"]').click(); await page.locator('.a').nth(plan.correct(b[0].qi)).click(); await click(page, 'r3-back'); // a real missed-free state
   const cases = [
-    [[120, 55], /^Minh beats the Monster!$/, null, 'ouch'],
-    [[85, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
-    [[20, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
-    [[70, 90], /^The Monster wins… this time!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
-    [[69, 90], /^The Monster wins… this time!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
-    [[90, 70], /^Minh beats the Monster!$/, null, 'ouch'],
-    [[70, 70], /^It's a draw!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
+    [[120, 55], /^Minh thắng Quái vật!$/, null, 'ouch'],
+    [[85, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng 5 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[20, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[70, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng 20 điểm thôi. Đấu lại nhé!', 'yum'],
+    [[69, 90], /^Quái vật thắng lần này!$/, 'Quái vật thắng lần này. Đấu lại nhé!', 'yum'],
+    [[90, 70], /^Minh thắng Quái vật!$/, null, 'ouch'],
+    [[70, 70], /^Hoà rồi!$/, 'Bằng điểm rồi. Đấu lại để phân thắng bại nhé!', 'calm'],
   ];
   for (const [sc, title, line, face] of cases) {
     await injectEnd(page, sc);
@@ -727,7 +733,7 @@ async function soloEnds(browser, assets, base, ok) {
   await click(page, 'again');
   await page.waitForFunction(() => window.__state().round === 1 && window.__state().stage === 'game');
   const s = await st(page);
-  assert.deepEqual(s.scores, [0, 0]); assert.deepEqual(s.teams, ['Minh', 'Monster']); assert.equal(s.solo, true); assert.equal(s.mood, 'calm');
+  assert.deepEqual(s.scores, [0, 0]); assert.deepEqual(s.teams, ['Minh', 'Quái vật']); assert.equal(s.solo, true); assert.equal(s.mood, 'calm');
   assert.equal(await page.locator('.team.mn .pts').innerText(), '0');
   ok('Rematch: same kid, 0-0, back in round 1');
   // an old saved game without "solo" opens as a team game
@@ -856,11 +862,11 @@ async function soloName(browser, assets, base, ok) {
   await isText('top bar');
   await toRound(page, 2);
   await page.keyboard.press(String(plan.rightPos(0))); await isText('round 2 bubble');
-  assert.match(await sayText(page), /Ouch!/);
+  assert.match(await sayText(page), /Ui da!/);
   await toRound(page, 5); await isText('round 5 button');
   await toRound(page, 6); await isText('round 6 line');
   for (let i = 0; i < 5; i++) { await sleep(420); await click(page, 'r6-award', '[data-p="10"]'); }
-  await page.waitForSelector('.line:has-text("finished")'); await isText('round 6 done card');
+  await page.waitForSelector('.line:has-text("Kể xong rồi")'); await isText('round 6 done card');
   await click(page, 'next-round'); await page.waitForSelector('.stage.end');
   await isText('end title'); assert.ok((await page.locator('.stage.end h1').innerText()).includes(NAME));
   await page.reload(); await page.waitForSelector('[data-act="resume"]');
@@ -884,9 +890,9 @@ async function soloSetup(browser, assets, base, ok) {
   const t = await page.locator('.panel >> nth=0').innerText();
   assert.match(t, /2 · Người chơi/); assert.match(t, /Tên của con/); assert.match(t, /Con sai thì quái vật được điểm/); assert.match(t, /Quái vật/);
   assert.equal(await page.locator('input[data-kid]').getAttribute('maxlength'), '12');
-  assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Player');
+  assert.equal(await page.locator('input[data-kid]').getAttribute('placeholder'), 'Bạn nhỏ');
   assert.match(await page.locator('#lineup .r').last().innerText(), /^6\s+Kể lại\s+\S+\s+Kể tiếp sức/, 'the line-up shows 6 rounds, the last one the pinned Kể tiếp sức');
-  assert.deepEqual((await st(page)).teams, ['Player']);
+  assert.deepEqual((await st(page)).teams, ['Bạn nhỏ']);
   await page.locator('input[data-kid]').fill('Minh');
   await click(page, 'teams-n', '[data-n="3"]');
   assert.equal(await page.locator('input[data-team="0"]').inputValue(), 'Alpha', 'team names are kept going 1 -> 3'); assert.equal(await page.locator('input[data-team="2"]').inputValue(), 'Gamma');
@@ -895,8 +901,8 @@ async function soloSetup(browser, assets, base, ok) {
   await page.locator('input[data-kid]').fill('   ');
   await click(page, 'start');
   await page.waitForFunction(() => window.__state().round === 1);
-  assert.deepEqual((await st(page)).teams, ['Player', 'Monster'], 'an empty name becomes Player');
-  ok('Setup: 1 2 3 4, Players card with Monster, 12 letters, empty name = Player, team names kept 1 -> 3 -> 1');
+  assert.deepEqual((await st(page)).teams, ['Bạn nhỏ', 'Quái vật'], 'an empty name becomes Bạn nhỏ');
+  ok('Setup: 1 2 3 4, Players card with Monster, 12 letters, empty name = Bạn nhỏ, team names kept 1 -> 3 -> 1');
   await context.close();
 }
 
@@ -1064,7 +1070,7 @@ async function soloTour(browser, assets, base, dir, [w, h]) {
     await page.waitForFunction(() => window.__state().round === 6); await snap('15-r6');
     await click(page, 'r6-award', '[data-p="10"]'); await snap('16-r6-after');
     for (let i = 0; i < 4; i++) { await sleep(420); await click(page, 'r6-skip'); }
-    await page.waitForSelector('.line:has-text("finished")'); await snap('17-r6-done');
+    await page.waitForSelector('.line:has-text("Kể xong rồi")'); await snap('17-r6-done');
     await click(page, 'next-round'); await page.waitForSelector('.stage.end'); await snap('18-end');
     for (const [sc, n] of [[[85, 90], '19-end-monster-wins'], [[120, 55], '20-end-kid-wins'], [[70, 70], '21-end-draw']]) { await injectEnd(page, sc); await sleep(150); await snap(n); }
   } finally { Object.assign(longQ, JSON.parse(saved)); await context.close(); }
@@ -1157,9 +1163,10 @@ const gotoRound = async (page, id) => { while ((await st(page)).rid !== id) { aw
 const startAt = async (page, base, setup = null) => { await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); if (setup) await setup(); await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1); };
 
 async function ladderSetup(browser, assets, base, ok, dir) {
-  FILES.retell = FILES.map = FILES.clips = true; FILES.failKey = '';
+  FILES.retell = FILES.map = FILES.clips = FILES.talk = true; FILES.failKey = '';
+  const noScroll = (page, label) => page.evaluate(() => [...document.querySelectorAll('.panel')].filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.scrollHeight - e.clientHeight)).then(x => assert.deepEqual(x, [], label + ': no scrollbar in a setup panel'));
   const shotSetup = async (page, name) => {
-    for (const [w, h] of [[1280, 720], [1366, 768]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); const cut = await page.evaluate(() => [...document.querySelectorAll('#lineup .nm')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > e.closest('.r').getBoundingClientRect().right).map(e => e.textContent)); assert.deepEqual(cut, [], `${name} ${w}x${h}: every game name shows in full`); }
+    for (const [w, h] of [[1280, 720], [1366, 768]]) { await page.setViewportSize({ width: w, height: h }); await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); await noScroll(page, `${name} ${w}x${h}`); const cut = await page.evaluate(() => [...document.querySelectorAll('#lineup .nm')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > e.closest('.r').getBoundingClientRect().right).map(e => e.textContent)); assert.deepEqual(cut, [], `${name} ${w}x${h}: every game name shows in full`); }
     await page.setViewportSize({ width: 1280, height: 720 }); await sleep(100);
   };
   // ---- A0b: the first lesson of the class: nothing saved, step 1 is skipped
@@ -1167,30 +1174,31 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   let { context, page, errors } = r;
   await page.goto(base + '/admin/live');
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
-  assert.equal(await page.locator('#lineup .r').count(), 6, 'one greyed row + five steps');
+  assert.equal(await page.locator('#lineup .r').count(), 7, 'one greyed row + six steps');
   assert.equal(await page.locator('#lineup .r.ld-skip').count(), 1);
   assert.equal(await page.locator('#lineup .ld-skip .th').count(), 0, 'the skipped row 1 shows NO thumbnail');
   assert.equal(await page.locator('#lineup .ld-skip button').count(), 0, 'and no Đổi');
   assert.match(await page.locator('#lineup .ld-skip').innerText(), /Lần đầu của lớp: bỏ qua/);
-  assert.match(await page.locator('.panel >> nth=1').innerText(), /3 · Hôm nay chơi\s*· 5 bước giúp lớp nhớ truyện/, 'the header counts the steps that will be played');
-  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 37 phút · lớp 60 phút/);
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /3 · Hôm nay chơi\s*· 6 bước/, 'the header counts the steps that will be played');
+  assert.match(await cleanText(page, '.mk-tot'), /≈ 45 phút · lớp 60 phút/);
   let s = await st(page);
-  assert.deepEqual(s.steps, ['guess', 'listen', 'understand', 'remember', 'tell']); assert.ok(ladderLegal(ladderOf(s)), s.lineup + '');
-  assert.equal(await page.locator('#lineup .ld-min').count(), 5); assert.match(await page.locator('#lineup .ld-min').first().innerText(), /~5 phút/);
-  assert.match(await page.locator('#lineup .r').last().innerText(), /🎤 Nói to/);
-  assert.equal(await page.locator('#lineup button.swap').count(), 5);
+  assert.deepEqual(s.steps, ['guess', 'listen', 'understand', 'remember', 'tell', 'make']); assert.ok(ladderLegal(ladderOf(s)), s.lineup + '');
+  assert.equal(await page.locator('#lineup .ld-min').count(), 6); assert.match(await page.locator('#lineup .ld-min').first().innerText(), /~5 phút/);
+  assert.match(await page.locator('#lineup .r').nth(-2).innerText(), /🎤 Nói to/);
+  assert.match(await page.locator('#lineup .r').last().innerText(), /^7\s+Tự nói/, 'step 7 is the last row');
+  assert.equal(await page.locator('#lineup button.swap').count(), 6);
   await shotSetup(page, 'A0b');
   // 4b on: a sixth playable step, a different game, no clash; total follows the rows
   await click(page, 'extra');
   s = await st(page);
-  assert.equal(s.lineup.length, 6); assert.ok(ladderLegal(ladderOf(s))); assert.match(await page.locator('.panel >> nth=1').innerText(), /6 bước giúp lớp nhớ truyện/);
-  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 45 phút/); assert.match(await cleanText(page, '.ld-add'), /Đã thêm vòng Hiểu \(~8 phút\) · Bỏ/);
-  assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6']);
-  await click(page, 'extra'); assert.equal((await st(page)).lineup.length, 5); assert.match(await cleanText(page, '.ld-add'), /Thêm 1 vòng Hiểu \(~8 phút\)/);
+  assert.equal(s.lineup.length, 7); assert.ok(ladderLegal(ladderOf(s))); assert.match(await page.locator('.panel >> nth=1').innerText(), /· 7 bước/);
+  assert.match(await cleanText(page, '.mk-tot'), /≈ 53 phút/); assert.match(await cleanText(page, '.ld-add'), /Đã thêm vòng Hiểu \(~8 phút\) · Bỏ/);
+  assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6', '7']);
+  await click(page, 'extra'); assert.equal((await st(page)).lineup.length, 6); assert.match(await cleanText(page, '.ld-add'), /Thêm 1 vòng Hiểu \(~8 phút\)/);
   // Đổi changes ONE row and stays legal; echo / voices only by hand
   const reached = new Set();
   for (let k = 0; k < 14; k++) {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const before = await st(page), idx = i;
       await page.locator(`#lineup button.swap[data-i="${idx}"]`).click();
       const after = await st(page);
@@ -1213,7 +1221,7 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   assert.equal(await page.evaluate(() => localStorage.getItem('osad-live-last')), null, 'the old key is not written');
   assert.equal(await hdrText(page), `Vòng 1 · ${chosen.steps[0] === 'guess' ? 'Đoán' : ''} · ${ROUND_INFO[chosen.lineup[0]].name}`, 'the round count starts at 1 even though step 1 is skipped');
   assert.deepEqual(errors, [], 'no page errors on the setup');
-  ok('A0b first lesson: step 1 greyed (no thumbnail, no Đổi), "5 bước", total 37, 4b toggle, Đổi/Xếp lại stay legal and reach echo/voices by hand only, saved per class at Start, 1280x720 + 1366x768');
+  ok('A0b first lesson: step 1 greyed (no thumbnail, no Đổi), "6 bước", total 45, 4b toggle, Đổi/Xếp lại stay legal and reach echo/voices by hand only, saved per class at Start, 1280x720 + 1366x768');
   await context.close();
 
   // ---- A0 / A0c: the class has a last story (L1_Jan_28) and a last line-up: step 1 shows it; the step 4 game differs from last
@@ -1222,27 +1230,27 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   ({ context, page, errors } = r);
   await page.goto(base + '/admin/live');
   await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
-  assert.equal(await page.locator('#lineup .r').count(), 6); assert.equal(await page.locator('#lineup .ld-skip').count(), 0);
+  assert.equal(await page.locator('#lineup .r').count(), 7); assert.equal(await page.locator('#lineup .ld-skip').count(), 0);
   assert.equal(await page.locator('#lineup .r.ld-r1 .th').count(), 1, 'row 1 has the last story thumbnail');
-  assert.match(await page.locator('#lineup .r.ld-r1').innerText(), /A Walk by the River/); assert.match(await page.locator('.panel >> nth=1').innerText(), /6 bước giúp lớp nhớ truyện/);
-  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 41 phút/);
+  assert.match(await page.locator('#lineup .r.ld-r1').innerText(), /A Walk by the River/); assert.match(await page.locator('.panel >> nth=1').innerText(), /· 7 bước/);
+  assert.match(await cleanText(page, '.mk-tot'), /≈ 49 phút/);
   s = await st(page);
   assert.equal(s.lineup[0], 'recall'); assert.notEqual(s.lineup[3], 'battle', 'step 4 differs from the last lesson'); assert.notDeepEqual(s.lineup, ladderIds(lastLineup));
-  await shotSetup(page, 'A0');
+  await shotSetup(page, 'M0-setup7');
   await click(page, 'extra');
   s = await st(page);
-  assert.equal(s.lineup.length, 7); assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6']);
-  assert.match(await page.locator('.panel >> nth=1').innerText(), /7 bước giúp lớp nhớ truyện/, 'the header says the real row count');
-  assert.match(await cleanText(page, '.ld-tot'), /Tổng ≈ 49 phút/); assert.ok(ladderLegal(ladderOf(s)));
-  await shotSetup(page, 'A0c');
+  assert.equal(s.lineup.length, 8); assert.deepEqual(await page.locator('#lineup .r .n').allInnerTexts(), ['1', '2', '3', '4', '4b', '5', '6', '7']);
+  assert.match(await page.locator('.panel >> nth=1').innerText(), /· 8 bước/, 'the header says the real row count');
+  assert.match(await cleanText(page, '.mk-tot'), /≈ 57 phút/); assert.ok(ladderLegal(ladderOf(s)));
+  await shotSetup(page, 'M0b-setup8');
   await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
-  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"], [data-act="mp-next"]').first().click(); await sleep(60); } };
-  for (let i = 1; i < 7; i++) await advance();
-  assert.equal((await st(page)).round, 7);
+  const advance = async () => { const r0 = (await st(page)).round; for (let g = 0; g < 14 && (await st(page)).round === r0 && (await st(page)).stage === 'game'; g++) { await page.locator('[data-act="next-round"], [data-act="gh-next"], [data-act="li-next"], [data-act="vo-next"], [data-act="mp-next"], [data-act="mt-next"], [data-act="wi-next"], [data-act="qm-next"], [data-act="se-next"], [data-act="en-vote"], [data-act="en-real"]').first().click(); await sleep(60); } };
+  for (let i = 1; i < 8; i++) await advance();
+  assert.equal((await st(page)).round, 8);
   await advance(); await page.waitForFunction(() => window.__state().stage === 'end');
-  assert.match(await page.locator('.round small').innerText(), /7 vòng/);
+  assert.match(await page.locator('.round small').innerText(), /8 vòng/);
   assert.deepEqual(errors, []);
-  ok('A0/A0c: row 1 shows the last story, step 4 differs from last, 4b -> "7 bước", total 41 / 49, 7 rounds then the end');
+  ok('A0/A0c: row 1 shows the last story, step 4 differs from last, 4b -> "8 bước", total 49 / 57, 8 rounds then the end');
   await context.close();
 
   // ---- the last story is today's story: step 1 skipped; and a last story that fails to load
@@ -1252,7 +1260,7 @@ async function ladderSetup(browser, assets, base, ok, dir) {
     await r.page.goto(base + '/admin/live');
     await r.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
     assert.equal(await r.page.locator('#lineup .ld-skip').count(), 1); assert.match(await r.page.locator('#lineup .ld-skip').innerText(), want);
-    assert.equal((await st(r.page)).lineup.length, 5);
+    assert.equal((await st(r.page)).lineup.length, 6);
     await click(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
     assert.deepEqual(r.errors.filter(e => !/500/.test(e)), []);
     await r.context.close();
@@ -1273,7 +1281,7 @@ async function ladderSetup(browser, assets, base, ok, dir) {
       assert.ok(ladderLegal(ladderOf(await st(r.page))));
       await click(r.page, 'extra');
     }
-    for (let i = 0; i < 30; i++) { await r.page.locator('#lineup button.swap').nth(i % 6).click(); for (const b of banned) assert.ok(!(await st(r.page)).lineup.includes(b), `${name}: Đổi never offers ${b}`); }
+    for (let i = 0; i < 30; i++) { await r.page.locator('#lineup button.swap').nth(i % 7).click(); for (const b of banned) assert.ok(!(await st(r.page)).lineup.includes(b), `${name}: Đổi never offers ${b}`); }
     await click(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
     assert.deepEqual(r.errors, [], name);
     await r.context.close();
@@ -1334,6 +1342,258 @@ async function ladderSetup(browser, assets, base, ok, dir) {
   } finally { FILES.retell = FILES.map = FILES.clips = true; }
   ok('A saved ladder game resumed without retell.json / map.json skips those rounds with no page error');
   await nf.context.close();
+}
+
+// ================= R2L-LIVE-MAKE: step 7 "Tự nói" =================
+const MAKE_LADDER = [{ step: 'listen', id: 'listen' }, ...['metoo', 'whatif', 'qmaker', 'ending', 'seat'].map(id => ({ step: 'make', id }))];
+const shotBoth = async (page, dir, name) => {
+  for (const [w, h] of [[1024, 768], [1366, 768], [1280, 720]]) { await page.setViewportSize({ width: w, height: h }); await sleep(180); if (dir) await page.screenshot({ path: path.join(dir, `${name}-${w}x${h}.png`) }); await layoutCheck(page, `${name} ${w}x${h}`); }
+};
+// legitimate taps are further apart than the 0.35 s double-tap lock
+const slow = async (page, act, extra = '') => { await sleep(380); await click(page, act, extra); };
+const off = (page, sel) => page.locator(sel).isDisabled();
+const goOn = async (page, id) => { await slow(page, 'next-round'); await page.waitForFunction(i => window.__state().rid === i, id); };
+async function makeRounds(browser, assets, base, ok, dir, n) {
+  FILES.retell = FILES.map = FILES.clips = FILES.talk = true; FILES.failKey = '';
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER, init: fixNow });
+  const solo = n === 1, dir2 = dir, tag = solo ? 'solo' : n + 'teams';
+  if (solo) await startSolo(page, base, { name: 'Minh' });
+  else { await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 }); await slow(page, 'teams-n', `[data-n="${n}"]`); await slow(page, 'start'); await page.waitForFunction(() => window.__state().round === 1); }
+  await context.setOffline(true);
+  const shot = name => shotBoth(page, dir2, `${name}-${tag}`);
+  const total = async () => (await sc(page)).reduce((a, b) => a + b, 0);
+  const solo0 = async label => { if (solo) { assert.equal((await sc(page))[1], 0, label + ': the Monster never scores'); await noTeamWords(page, label); } };
+
+  // the old Listen round: Vietnamese labels
+  let text = await page.locator('.ctl').innerText();
+  assert.match(text, /Tạm dừng|Phát|Nghe lại/); assert.match(text, /Ẩn chữ/); assert.doesNotMatch(text, /Pause|Play|Hide words|Listened/);
+  await shot('old-listen');
+
+  // ---- metoo (M1, M1b)
+  await goOn(page, 'metoo');
+  assert.equal(await hdrText(page), 'Vòng 2 · Tự nói · Mình cũng vậy!');
+  assert.equal(await page.locator('.mk-bl').count(), 2); assert.equal(await page.locator('.ld-model').count(), 0);
+  await shot('M1-metoo');
+  await slow(page, 'mt-ex'); assert.deepEqual(await page.locator('.mk-ex u').allInnerTexts(), ['mom', 'cats']); assert.match(await cleanText(page, '[data-act="mt-ex"]'), /Ẩn ví dụ/);
+  await shot('M1b-metoo');
+  let t = await total();
+  await slow(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 10); assert.ok(await off(page, '[data-act="mt-team"][data-t="0"]'), 'once per starter');
+  await page.keyboard.press('1'); assert.equal(await total(), t + 10);
+  await slow(page, 'mt-again'); assert.equal(await total(), t + 10, 'Thử lại gives and takes nothing'); await solo0('metoo');
+  await slow(page, 'mt-next'); assert.equal(await page.locator('.mk-bl').count(), 1); assert.equal(await page.locator('.ld-model').count(), 0);
+  await slow(page, 'mt-team', '[data-t="0"]'); assert.equal(await total(), t + 20, 'the second starter pays again');
+  assert.equal(await page.locator('[data-act="mt-next"]').count(), 0);
+
+  // ---- whatif (M2)
+  await goOn(page, 'whatif'); t = await total();
+  assert.equal(await page.locator('.mk-big').innerText(), TALK.whatif[0]); assert.match(await page.locator('.mk-side .cap2').innerText(), /Tranh 3/);
+  await slow(page, 'wi-team', '[data-t="0"]'); await slow(page, 'wi-team', '[data-t="0"]').catch(() => {});
+  assert.equal(await total(), t + 10); await shot('M2-whatif'); await solo0('whatif');
+  await slow(page, 'wi-next'); assert.equal(await page.locator('.mk-big').innerText(), TALK.whatif[1]); assert.match(await page.locator('.mk-side .cap2').innerText(), /Tranh 5/);
+  assert.equal(await off(page, '[data-act="wi-team"][data-t="0"]'), false);
+
+  // ---- qmaker (M3)
+  await goOn(page, 'qmaker'); t = await total();
+  const turns = solo ? 4 : 2 * n, names = (await st(page)).teams;
+  for (let k = 0; k < turns; k++) {
+    assert.match(await page.locator('.mk-strip .mk-cnt').innerText(), new RegExp(`Lượt ${k + 1}$`));
+    const line = await cleanText(page, '.mk-turn');
+    if (solo) assert.match(line, /Con hỏi ➜ Coach Felix trả lời/); else assert.ok(line.includes(`${names[k % n]} hỏi`) && line.includes(`${names[(k + 1) % n]} trả lời`), line);
+    if (k === 0) await shot('M3-qmaker');
+    const before = await total();
+    await slow(page, 'qm-ask'); assert.ok(await off(page, '[data-act="qm-ask"]'), 'asking pays once a turn');
+    if (!solo) { await slow(page, 'qm-ans'); assert.ok(await off(page, '[data-act="qm-ans"]')); }
+    assert.equal(await total(), before + (solo ? 10 : 20));
+    await solo0('qmaker');
+    if (k < turns - 1) await slow(page, 'qm-next');
+  }
+  assert.equal(await page.locator('[data-act="qm-next"]').count(), 0, turns + ' turns, then the next round');
+
+  // ---- ending (M4, M4b, M4c)
+  await goOn(page, 'ending'); t = await total();
+  assert.equal(await page.locator('.ld-pics .ld-pic').count(), 5); assert.equal(await page.locator('.ld-pics .ld-pic.slot').count(), 1);
+  assert.ok(!(await page.locator('#app').innerText()).includes(RETELL.lines[4].say), 'the real ending is not shown yet');
+  await shot('M4-ending');
+  for (let i = 0; i < n; i++) { await slow(page, 'en-team', `[data-t="${i}"]`); assert.ok(await off(page, `[data-act="en-team"][data-t="${i}"]`)); }
+  assert.equal(await total(), t + 10 * n); await solo0('ending');
+  if (!solo) {
+    await slow(page, 'en-vote'); assert.equal(await page.locator('.mk-vote .v').count(), n); assert.match(await page.locator('.mk-title').innerText(), /Cả lớp bình chọn — giơ tay![\s\S]*Không bầu cho đội mình/);
+    await shot('M4b-vote');
+    const before = await sc(page);
+    await slow(page, 'en-win', '[data-t="1"]');
+    await page.keyboard.press('1'); await page.keyboard.press('2');
+    assert.deepEqual(await sc(page), before.map((v, i) => v + (i === 1 ? 10 : 0)), 'exactly one vote tap');
+    assert.equal(await page.locator('.mk-vote .v.win').count(), 1); assert.equal(await page.locator('.mk-vote .v:disabled').count(), n);
+    await shot('M4b-vote-done');
+  } else assert.equal(await page.locator('[data-act="en-vote"]').count(), 0, 'one kid: no vote');
+  await slow(page, 'en-real');
+  assert.equal(await page.locator('.mk-real').innerText(), RETELL.lines[4].say); assert.match(await page.locator('.ld-card').innerText(), /Kết thúc trong truyện/);
+  await slow(page, 'en-hear'); await shot('M4c-real');
+
+  // ---- seat (M5, M5b, M6)
+  await goOn(page, 'seat'); t = await total();
+  if (solo) {
+    assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[0]);
+    assert.match(await page.locator('.say').innerText(), /Con nói hay quá!/);
+    assert.equal(await page.locator('.team.mn .pts').count(), 0);
+    await shot('M6-seat');
+    for (let k = 0; k < 3; k++) {
+      assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[k]);
+      await slow(page, 'se-ans'); assert.ok(await off(page, '[data-act="se-ans"]')); assert.equal(await total(), t + 10 * (k + 1)); await solo0('seat');
+      if (k < 2) await slow(page, 'se-next');
+    }
+    assert.equal(await page.locator('[data-act="se-next"]').count(), 0);
+    await slow(page, 'se-other'); assert.equal(await page.locator('.mk-soloq').innerText(), TALK.seat.qs[0]);
+  } else {
+    for (let seat = 0; seat < n; seat++) {
+      assert.match(await page.locator('.mk-char .fire').innerText(), new RegExp(names[seat]));
+      assert.match(await cleanText(page, '.mk-char .nm'), /Bạn là Pip/); assert.match(await cleanText(page, '.mk-askq'), /Ask Pip a question!/);
+      if (!seat) { await shot('M5-seat'); await slow(page, 'se-hint'); assert.equal(await page.locator('.mk-qh').count(), 3); await shot('M5b-seat'); }
+      const before = await total(), askers = [];
+      for (let i = 0; i < 3; i++) { askers.push(+(await page.locator('[data-act="se-ask"]').getAttribute('data-t'))); await slow(page, 'se-ask'); await slow(page, 'se-ans'); }
+      assert.ok(!askers.includes(seat), 'the seated team never asks itself: ' + askers);
+      if (n > 2) assert.ok(new Set(askers).size > 1, 'the asking team rotates');
+      assert.ok(await off(page, '[data-act="se-ask"]') && await off(page, '[data-act="se-ans"]'), '3 times each per seat');
+      assert.equal(await total(), before + 60);
+      if (seat < n - 1) await slow(page, 'se-next');
+    }
+    assert.equal(await page.locator('[data-act="se-next"]').count(), 0);
+  }
+  await slow(page, 'next-round');
+  await page.waitForFunction(() => window.__state().stage === 'end');
+  const end = await page.locator('#app').innerText();
+  assert.match(end, solo ? /đã học xong!/ : /lớp đã học xong!/); assert.match(end, /Điểm không được lưu — Coach Felix tặng 💎 bằng tay nhé\./); assert.match(end, /Truyện khác/);
+  assert.doesNotMatch(end, /class finished|Play again|New story|Explain again|Nothing is saved|Give 💎 by hand/i);
+  await shot('end');
+  assert.deepEqual(errors, [], 'no page errors, nothing fetched after Start');
+  ok(`K3 step 7, ${solo ? '1 child' : n + ' teams'}: metoo, whatif, qmaker, ending, seat play to the end screen; each prompt pays once; end + Listen labels in Vietnamese`);
+  await context.close();
+}
+// Two real clicks at the same spot, 90 ms apart: whatever appears under the finger must not be pressed.
+async function doubleTap(page, sel) {
+  await sleep(380);
+  let b = null;
+  for (let i = 0; i < 20 && !b; i++) { b = await page.locator(sel).first().boundingBox(); if (!b) await sleep(100); } // (the Listen round redraws as it starts)
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(90);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(60);
+}
+async function makeDoubleTap(browser, assets, base, ok, n) {
+  FILES.retell = FILES.map = FILES.clips = FILES.talk = true; FILES.failKey = '';
+  const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
+  if (n === 1) await startSolo(page, base, { name: 'Minh' }); else await startedPage(page, base);
+  const sub = async () => (await st(page)).sub, rid = async () => (await st(page)).rid, total = async () => (await sc(page)).reduce((x, y) => x + y, 0);
+  let t;
+  await doubleTap(page, '[data-act="next-round"]'); // into metoo: its "Câu tiếp" sits where "Vòng tiếp" was
+  assert.equal(await rid(), 'metoo'); assert.equal((await sub()).k, 0, 'entering by double tap stays on prompt 1');
+  t = await total(); await doubleTap(page, '[data-act="mt-team"]'); assert.equal(await total(), t + 10);
+  await doubleTap(page, '[data-act="mt-next"]'); assert.equal(await rid(), 'metoo'); assert.equal((await sub()).k, 1, 'metoo: one step');
+  await slow(page, 'next-round');
+  await doubleTap(page, '[data-act="wi-next"]'); assert.equal(await rid(), 'whatif'); assert.equal((await sub()).k, 1, 'whatif: one step');
+  await slow(page, 'next-round');
+  t = await total(); await doubleTap(page, '[data-act="qm-ask"]'); assert.equal(await total(), t + 10);
+  await doubleTap(page, '[data-act="qm-next"]'); assert.equal((await sub()).k, 1, 'qmaker: one turn');
+  while (await page.locator('[data-act="qm-next"]').count()) await slow(page, 'qm-next');
+  await slow(page, 'next-round');
+  t = await total(); await doubleTap(page, '[data-act="en-team"]'); assert.equal(await total(), t + 10);
+  if (n > 1) {
+    await doubleTap(page, '[data-act="en-vote"]'); assert.equal((await sub()).stage, 'vote', 'ending: the vote is not skipped');
+    t = await total(); await doubleTap(page, '[data-act="en-win"][data-t="1"]'); assert.equal(await total(), t + 10);
+  }
+  await doubleTap(page, '[data-act="en-real"]'); assert.equal(await rid(), 'ending'); assert.equal((await sub()).stage, 'real', 'ending: the real ending stays');
+  await slow(page, 'next-round');
+  t = await total();
+  if (n > 1) {
+    await doubleTap(page, '[data-act="se-ask"]'); assert.equal(await total(), t + 10, 'seat: one team is paid although the asker rotates'); assert.equal((await sub()).asked, 1);
+    await doubleTap(page, '[data-act="se-ans"]'); assert.equal(await total(), t + 20); assert.equal((await sub()).answered, 1);
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 1, 'seat: one seat');
+    for (let i = 2; i < n - 1; i++) await slow(page, 'se-next');
+    if (n > 2) await doubleTap(page, '[data-act="se-next"]');
+    assert.equal(await rid(), 'seat'); assert.equal((await sub()).k, n - 1, 'the last seat is not skipped');
+  } else {
+    await doubleTap(page, '[data-act="se-ans"]'); assert.equal(await total(), t + 10);
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 1, 'solo seat: one question');
+    await doubleTap(page, '[data-act="se-next"]'); assert.equal((await sub()).k, 2);
+  }
+  assert.equal((await st(page)).stage, 'game', 'no double tap ended the lesson');
+  assert.deepEqual(errors, []);
+  ok(`Double tap (90 ms), ${n === 1 ? '1 child' : n + ' teams'}: one step / one payment on every step 7 button`);
+  await context.close();
+}
+// Everybody level at the end: the tied teams are named.
+async function tieTitle(browser, assets, base, ok, dir) {
+  for (const [n, want] of [[2, /^Sun và Sky hoà!$/], [4, /^Sun, Sky, Leaf và Berry hoà!$/]]) {
+    const { context, page, errors } = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
+    await page.goto(base + '/admin/live'); await page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    await click(page, 'teams-n', `[data-n="${n}"]`); await click(page, 'start'); await page.waitForFunction(() => window.__state().round === 1);
+    await page.evaluate(() => { const g = JSON.parse(sessionStorage.getItem('osad-live-v1')); g.stage = 'end'; sessionStorage.setItem('osad-live-v1', JSON.stringify(g)); });
+    await page.reload(); await page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await click(page, 'resume'); await sleep(250);
+    assert.match(await page.locator('.stage.end h1').innerText(), want);
+    await layoutCheck(page, `tie ${n}`); if (dir) await page.screenshot({ path: path.join(dir, `end-tie-${n}teams-1280x720.png`) });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  ok('A tie of all teams names them: "Sun và Sky hoà!"');
+}
+async function makeFiles(browser, assets, base, ok, dir) {
+  // K5: talk.json missing or bad -> Start works and step 7 is qmaker / ending
+  for (const talk of [false, 'bad']) {
+    FILES.retell = FILES.map = FILES.clips = true; FILES.talk = talk; FILES.failKey = '';
+    const r = await newPage(browser, assets, base, { lineup: null, last: LAST_C1('L1_Jan_28') });
+    await r.page.goto(base + '/admin/live');
+    await r.page.waitForSelector('#start:not([disabled])', { timeout: 15000 });
+    const make = async () => (await st(r.page)).lineup.at(-1), seen = new Set();
+    for (let i = 0; i < 20; i++) { await slow(r.page, 'reroll'); seen.add(await make()); }
+    for (let i = 0; i < 6; i++) { await r.page.locator('#lineup button.swap').last().click(); seen.add(await make()); }
+    assert.ok([...seen].every(id => ['qmaker', 'ending'].includes(id)), `talk ${talk}: ${[...seen]}`);
+    await slow(r.page, 'start'); await r.page.waitForFunction(() => window.__state().round === 1);
+    assert.deepEqual(r.errors, []);
+    await r.context.close();
+  }
+  FILES.talk = true;
+  ok('K5: with talk.json missing or bad, Start works and step 7 is qmaker / ending');
+
+  // the ending round without retell.json: the picture only
+  FILES.retell = false;
+  const e = await newPage(browser, assets, base, { lineup: null, ladder: [{ step: 'make', id: 'ending' }] });
+  await startedPage(e.page, base);
+  await slow(e.page, 'en-vote'); await slow(e.page, 'en-real');
+  assert.equal(await e.page.locator('.mk-real').count(), 0); assert.equal(await e.page.locator('[data-act="en-hear"]').count(), 0);
+  assert.match(await e.page.locator('.ld-card').innerText(), /Kết thúc trong truyện/);
+  await shotBoth(e.page, dir, 'M4c-no-retell');
+  assert.deepEqual(e.errors, []);
+  await e.context.close();
+  FILES.retell = true;
+
+  // a saved seat round, then talk.json is gone: the lesson moves on, no error
+  const nf = await newPage(browser, assets, base, { lineup: null, ladder: MAKE_LADDER });
+  await startedPage(nf.page, base);
+  await gotoRound(nf.page, 'listen'); await goOn(nf.page, 'metoo'); await slow(nf.page, 'mt-team', '[data-t="0"]');
+  await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(nf.page, 'resume'); await sleep(200);
+  assert.ok(await nf.page.locator('[data-act="mt-team"][data-t="0"]').isDisabled(), 'a reload never pays twice');
+  FILES.talk = false;
+  try {
+    await nf.page.reload(); await nf.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(nf.page, 'resume'); await sleep(400);
+    assert.equal((await st(nf.page)).rid, 'qmaker'); assert.deepEqual(nf.errors, []);
+  } finally { FILES.talk = true; }
+  await nf.context.close();
+  ok('A saved step 7 round resumes without paying twice; without talk.json it moves on');
+
+  // K4: a saved 6-row ladder game (before step 7) resumes in its own order
+  const six = [{ step: 'recall', id: 'recall' }, { step: 'guess', id: 'walk' }, { step: 'listen', id: 'listen' }, { step: 'understand', id: 'battle' }, { step: 'remember', id: 'ghost' }, { step: 'tell', id: 'retell' }];
+  const o = await newPage(browser, assets, base, { lineup: null, ladder: six, last: LAST_C1('L1_Jan_28') });
+  await startedPage(o.page, base); await goOn(o.page, 'walk');
+  await o.page.reload(); await o.page.waitForSelector('[data-act="resume"]', { timeout: 15000 }); await slow(o.page, 'resume'); await sleep(200);
+  assert.deepEqual((await st(o.page)).lineup, six.map(x => x.id)); assert.equal((await st(o.page)).rid, 'walk');
+  assert.deepEqual(o.errors, []);
+  await o.context.close();
+  ok('K4: a saved 6-row game resumes in its own order');
+}
+async function make(browser, assets, base, ok, dir) {
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+  for (const n of [4, 2, 1]) await makeRounds(browser, assets, base, ok, dir, n);
+  await makeFiles(browser, assets, base, ok, dir);
+  for (const n of [4, 2, 1]) await makeDoubleTap(browser, assets, base, ok, n);
+  await tieTitle(browser, assets, base, ok, dir);
 }
 
 const shotRound = async (page, dir, name, label) => { await sleep(150); if (dir) await page.screenshot({ path: path.join(dir, name + '.png') }); await layoutCheck(page, label || name); };
@@ -1918,6 +2178,7 @@ async function mix(browser, assets, base, ok, dir = null) {
   await mixTeams(browser, assets, base, ok, dir);
   await mixSolo(browser, assets, base, ok, dir);
   await mixTargets(browser, assets, base, ok, dir);
+  await make(browser, assets, base, ok, builtDir);
 }
 
 // ---------- main ----------
@@ -1930,6 +2191,8 @@ try {
     let total = 0;
     for (const [name, n, o] of [['t2', 2, { surprises: true, timer: false }], ['t3', 3, { surprises: false, timer: true }], ['t4', 4, { surprises: true, timer: true }]]) { total += await dumpJourney(browser, assets, base, dumpDir, name, n, o); console.log(`dumped ${name}`); }
     console.log(`Dumped ${total} screens into ${dumpDir}`);
+  } else if (argv('--only') === 'make') {
+    await make(browser, assets, base, m => console.log('PASS ' + m), builtDir);
   } else if (argv('--only') === 'ladder') {
     await ladderSetup(browser, assets, base, m => console.log('PASS ' + m), builtDir);
     await ladderTeams(browser, assets, base, m => console.log('PASS ' + m), builtDir);
