@@ -25,11 +25,11 @@
 ## Current task
 
 - Task: R2L-LIVE-MAKE — step 7 "Make it yours" (Tự nói) on the live lesson (/admin/live), after Tell: kids make their own English, not only retell. Pool of 5 (dice picks one, "⇄ Đổi" swaps): Me too! · What if? · Question maker · New ending · Hot seat; every game shows an English sentence starter. Lesson 49 min (45 first lesson, 57 with the extra Understand game). Plan: `~/.claude/plans/async-scribbling-spark-of-1029c931-912a-4e38-8a35-5ed0f4acf045.md`.
-- Phương's OK: 2026-12-24 — "I also want the kids to be able to produce language, not just memorize the story, how can we do that?" → "finish the ladder first, then all 4 games plus Hot seat"; 2026-12-25 "yes, write the step-7 plan"; plan approved 2026-12-25. Build waits for his OK on the pictures.
+- Phương's OK: 2026-12-24 — "I also want the kids to be able to produce language, not just memorize the story, how can we do that?" → "finish the ladder first, then all 4 games plus Hot seat"; 2026-12-25 "yes, write the step-7 plan"; plan approved 2026-12-25; on pictures M0–M6 (2026-12-25): "ok, go ahead and build".
 - Files: step 1 pictures only in `_ops/outbox/osad-live-make/` (Steve, no product code). Build later: Lane M (Mark) src/lib/osad-games/talk.mjs new, functions/lib/read2lead/osad-games.mjs GAME_ASSETS += talk.json, scripts/osad/prep-talk.mjs new, tests/osad-talk.test.mjs new; Lane S (Steve) src/lib/osad-games/live-mix.mjs (step 7), src/scripts/live-games/{metoo,whatif,qmaker,ending,seat}.ts new, src/scripts/osad-live.ts, src/styles/osad-live.css, tests/osad-live-mix.test.mjs, scripts/osad/live-e2e.mjs (+ last English labels on end screen / old Listen round to Vietnamese); content (Elon) ~/work/onestory-data/games/content/talk/ (180 stories, by hand).
 - Done when: pictures OK'd by him; ladder tests (500 rolls, step 7 last), every new game e2e with 4 teams + solo, old 6-step saved game resumes, talk checker 180/180, screens match pictures at 1280/1366, Buffet approves each lane, release only on his "deploy to production".
 - Token budget: Steve drawings ~150k; build Steve ~300k, Mark ~100k, Buffet ~150k (Max plan, not metered). Runtime cost: none (talk.json upload = free R2 write, no voice).
-- Status: active — step 1 pictures (Steve) started 2026-12-25.
+- Status: active — step 1 pictures DONE 2026-12-25 (12 PNGs in _ops/outbox/osad-live-make/shots, Elon checked all; review page (private) https://claude.ai/artifact/6mL5Su1Kd6yav7mtH9NP2j); pictures APPROVED 2026-12-25 ("ok, go ahead and build"); build started: Lane M (Mark) first, then Lane S (Steve) on top; content by Elon meanwhile.
 
 ## Previous task — R2L-LIVE-LADDER (released 2026-12-25)
 
