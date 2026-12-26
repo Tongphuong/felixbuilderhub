@@ -24,6 +24,16 @@
 
 ## Current task
 
+- Task: R2L-SIGNUP-SAVE — after a public sign-up, stop jumping straight into the child page: show a "Lưu mã của con" screen with the child's code, the personal link + "Sao chép link" button, a note to copy the link and save the code (screenshot OK), then a "Vào học →" button. No new fields, nothing stored on the phone, server unchanged.
+- Phương's OK: 2026-12-26 — "let them know that they need to copy the link and save the code for future sign in. No need to complicate this" + "no personal information"; plan approved 2026-12-26 (plan mode, ~/.claude/plans/curried-launching-bubble-of-8681cad1-2073-4af2-8232-5111f037f6d2.md).
+- Files: src/components/Read2LeadChildHome.astro (save block inside #signup-card), src/scripts/read2lead-child-home.ts (sign-up success branch ~l.466), src/styles/read2lead-home-island.css, tests/read2lead-final-ui.test.mjs. Lane steve-signup-save (Steve); brief _ops/outbox/r2l-signup-save/BRIEF-steve-signup-save.md.
+- Done when: a successful sign-up shows code + link and does NOT navigate until "Vào học" is pressed; copy works or falls back to selecting the link; second tap can't mint a second code; npm test 0 fail; phone-size screenshot taken; Buffet approves; merged on local main (no push until Phương says deploy).
+- Addendum 2026-12-26: self-serve code + link expiry 90 → 365 days. Phương, asked "keep 90 days or change to one year?": "change to 1 year". Files: functions/api/signup.js (SIGNUP_EXPIRY_DAYS + comment), tests/signup.test.mjs (the two 90-day checks). Lane intern-signup-year. Ships in the same release (Phương said "deploy" 2026-12-26). Existing self-serve codes are NOT changed (production data; ask him separately).
+- Token budget: Steve ~60k, Buffet ~60k (Max plan, not metered). Runtime cost: none.
+- Status: active
+
+## Previous task — R2L-TEST-ROBOTS-2 (stopped 2026-12-26)
+
 - Task: R2L-TEST-ROBOTS-2 — the last two self-reading robot problems (test file only, app unchanged): listenAll sets 4x speed before the tap that loads the sound (speed resets to 1x → 30 s wait can time out); the B10 screenshot sampler loops never stop when the game step fails, so a failed run freezes instead of exiting.
 - Phương's OK: 2026-12-26 — "fix the two remaining robot problems too"; plan approved 2026-12-26 (plan mode).
 - Files: scripts/osad/self-read-e2e.mjs only (listenAll ~l.276; sampler blocks ~l.1038 and ~l.1088; final finally ~l.1166). Lane mark-robots2 (Mark); brief _ops/outbox/r2l-test-robots/BRIEF-mark-robots2.md.
