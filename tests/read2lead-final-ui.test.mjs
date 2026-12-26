@@ -18,7 +18,7 @@ function element() {
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
 
-function page({ signup, remembered = '', scriptFails = false }) {
+function page({ signup, remembered = '', scriptFails = false, navigator = {} }) {
   const nodes = new Map(), calls = [], assigned = [], renders = [], resets = [], timers = [];
   const get = id => { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); };
   get('signup-card').setAttribute('data-turnstile-sitekey', '1x00000000000000000000AA');
@@ -38,7 +38,7 @@ function page({ signup, remembered = '', scriptFails = false }) {
     return Response.json({ ok: false }, { status: 404 });
   };
   const context = { ...base, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, location, window, sessionStorage: (() => { const m = mem(); if (remembered) m.setItem('r2l_access_code', remembered); return m; })(), localStorage: mem(), exports: {}, URL, URLSearchParams, JSON, matchMedia: () => ({ matches: true }), fetch: fetcher,
-    history: { replaceState() {} },
+    history: { replaceState() {} }, navigator,
     require: p => { if (p.includes('student-entry')) return entryModule; if (p.includes('r2l-ranks')) return exportsRanks; if (p.includes('r2l-hero')) return { buildHeroCta: () => ({ action: 'lesson' }), statusMeta: () => ({ label: 'x' }) }; if (p.includes('monster-avatar')) return { renderMonster() {} }; if (p.includes('lesson-help')) return { requestLessonAssignment: async () => ({}) }; throw Error(p); } };
   vm.runInNewContext(transpile('src/scripts/read2lead-child-home.ts'), context);
   const fill = (name = '  Ngọc   Anh ', age = '8', gender = 'girl') => {
@@ -50,8 +50,11 @@ function page({ signup, remembered = '', scriptFails = false }) {
 }
 const signupCalls = p => p.calls.filter(c => c.url === '/api/signup');
 
-test('logged out: Turnstile is loaded and rendered with the site key; signup posts the exact body and navigates on ok', async () => {
-  const p = page({ signup: async () => Response.json({ ok: true, link: 'https://app.test/r2l/start?link=abc' }) });
+test('logged out: Turnstile is loaded and rendered with the site key; signup posts the exact body, then shows the code and link without navigating', async () => {
+  const copied = [];
+  let refuse = false;
+  const navigator = { clipboard: { writeText: async v => { if (refuse) throw Error('denied'); copied.push(v); } } };
+  const p = page({ navigator, signup: async () => Response.json({ ok: true, code: 'R2L-BIN-4821', link: 'https://app.test/r2l/start?link=abc' }) });
   await settle();
   assert.ok(p.get('signup-card') && p.get('signup-turnstile'));
   p.fill();
@@ -67,7 +70,41 @@ test('logged out: Turnstile is loaded and rendered with the site key; signup pos
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(JSON.parse(call.init.body), { student_name: 'Ngọc Anh', student_age: 8, child_gender: 'girl', turnstile_token: 'tok-1' });
   assert.deepEqual(Object.keys(JSON.parse(call.init.body)).sort(), ['child_gender', 'student_age', 'student_name', 'turnstile_token']);
-  assert.deepEqual(p.assigned, ['https://app.test/r2l/start?link=abc']);
+  const link = 'https://app.test/r2l/start?link=abc';
+  assert.deepEqual(p.assigned, []);
+  assert.equal(p.get('signup-saved').hidden, false);
+  assert.equal(p.get('signup-form').hidden, true);
+  assert.equal(p.get('signup-title').hidden, true);
+  assert.equal(p.get('signup-intro').hidden, true);
+  assert.equal(p.get('signup-saved-code').textContent, 'R2L-BIN-4821');
+  assert.equal(p.get('signup-saved-link').textContent, link);
+  await p.submit();
+  assert.equal(signupCalls(p).length, 1); // no second code
+  await p.get('signup-copy').events.click();
+  assert.deepEqual(copied, [link]);
+  assert.equal(p.get('signup-copy').textContent, 'Đã chép ✓');
+  refuse = true;
+  await p.get('signup-copy').events.click(); // must not throw
+  assert.match(p.get('signup-copy-help').textContent, /nhấn giữ vào link/);
+  p.get('signup-enter').events.click();
+  assert.deepEqual(p.assigned, [link]);
+  p.listeners.pageshow({ persisted: true }); // back button: a fresh form again
+  await settle();
+  assert.equal(p.get('signup-saved').hidden, true);
+  assert.equal(p.get('signup-form').hidden, false);
+  assert.equal(p.get('signup-submit').disabled, false);
+});
+
+test('a success answer without a code or link keeps the fallback message', async () => {
+  for (const body of [{ ok: true, link: '/r2l/start?link=abc' }, { ok: true, code: 'R2L-A-1' }]) {
+    const p = page({ signup: async () => Response.json(body) });
+    await settle();
+    p.fill(); p.renders[0].callback('t');
+    await p.submit();
+    assert.match(p.get('signup-message').textContent, /chưa mở được link/);
+    assert.equal(p.assigned.length, 0);
+    assert.equal(p.get('signup-submit').disabled, false);
+  }
 });
 
 test('error: shows the server Vietnamese message and resets Turnstile; the code box is untouched (503 signup_disabled)', async () => {
@@ -170,14 +207,15 @@ test('no test-key fallback in src; build without a site key has no sign-up card'
 });
 
 test('success: the button stays disabled and a second submit sends no second POST', async () => {
-  const p = page({ signup: async () => Response.json({ ok: true, link: 'https://app.test/r2l/start?link=abc' }) });
+  const p = page({ signup: async () => Response.json({ ok: true, code: 'R2L-BIN-4821', link: 'https://app.test/r2l/start?link=abc' }) });
   await settle(); p.fill(); p.renders[0].callback('t');
   await p.submit();
-  assert.equal(p.assigned.length, 1);
+  assert.equal(p.assigned.length, 0);
+  assert.equal(p.get('signup-saved').hidden, false);
   assert.equal(p.get('signup-submit').disabled, true);
   await p.submit();
   assert.equal(signupCalls(p).length, 1);
-  assert.equal(p.assigned.length, 1);
+  assert.equal(p.assigned.length, 0);
 });
 
 test('Turnstile script loads but never draws: after ~10s a kind Vietnamese message appears and the code box stays usable', async () => {
@@ -211,7 +249,7 @@ test('script fails to load: kind Vietnamese message, no POST, code box usable; a
 });
 
 test('bfcache restore (pageshow persisted) re-enables the sign-up after a successful submit', async () => {
-  const p = page({ signup: async () => Response.json({ ok: true, link: 'https://app.test/r2l/start?link=abc' }) });
+  const p = page({ signup: async () => Response.json({ ok: true, code: 'R2L-BIN-4821', link: 'https://app.test/r2l/start?link=abc' }) });
   await settle(); p.fill(); p.renders[0].callback('t');
   await p.submit();
   assert.equal(p.get('signup-submit').disabled, true);

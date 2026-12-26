@@ -65,7 +65,7 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
         </div>
         {TURNSTILE_SITE_KEY && <div id="signup-card" class="r2l-card-f ph-signup" data-design="parents.signup" data-design-col data-turnstile-sitekey={TURNSTILE_SITE_KEY}>
           <h2 id="signup-title" class="r2l-d ph-h2">Chưa có mã? Tạo mã miễn phí</h2>
-          <p class="r2l-b-l ph-p">Con điền vài thông tin nhỏ, Minny sẽ mở góc đọc sách cho con ngay.</p>
+          <p id="signup-intro" class="r2l-b-l ph-p">Con điền vài thông tin nhỏ, Minny sẽ mở góc đọc sách cho con ngay.</p>
           <form id="signup-form" class="ph-form" novalidate>
             <div class="ph-field">
               <label for="signup-name" class="r2l-lab">Tên của con</label>
@@ -92,6 +92,15 @@ const TURNSTILE_SITE_KEY = String(import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '
             <p id="signup-message" class="ph-alert" role="alert"></p>
             <button id="signup-submit" class="r2l-btn r2l-btn-leaf r2l-btn-w" type="submit">Tạo mã miễn phí <span aria-hidden="true">→</span></button>
           </form>
+          <div id="signup-saved" class="ph-saved" hidden>
+            <h2 id="signup-saved-title" class="r2l-d ph-h2" tabindex="-1">Lưu mã của con để lần sau vào học</h2>
+            <p id="signup-saved-code" class="r2l-d ph-saved-code" data-clarity-mask="true"></p>
+            <p id="signup-saved-link" class="ph-saved-link" data-clarity-mask="true"></p>
+            <button id="signup-copy" class="r2l-btn r2l-btn-w" type="button">Sao chép link</button>
+            <p id="signup-copy-help" class="ph-alert" role="status"></p>
+            <p class="ph-note">Ba mẹ hãy sao chép link và lưu mã này (chụp màn hình cũng được). Lần sau mở link, hoặc nhập mã ở ô "Nhập mã", để vào học.</p>
+            <button id="signup-enter" class="r2l-btn r2l-btn-leaf r2l-btn-w" type="button">Vào học <span aria-hidden="true">→</span></button>
+          </div>
         </div>}
       </div>
       <div id="donate-card" class="ph-donate" data-design="parents.donate">

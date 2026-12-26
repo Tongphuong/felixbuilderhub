@@ -491,6 +491,13 @@
 .ph-gender-opt input:focus-visible + span { outline: 3px solid var(--r2l-ink); outline-offset: 3px; }
 .ph-turnstile { min-height: 65px; display: flex; align-items: center; justify-content: center; }
 .ph-turnstile:empty { border: 2px dashed var(--r2l-ink); border-radius: 12px; }
+/* ---- save the code and link (after sign-up) ---- */
+.ph-signup [hidden] { display: none !important; }
+.ph-saved { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ph-saved .ph-h2 { text-align: center; outline: none; }
+.ph-saved-code, .ph-saved-link { margin: 0; border: 3px solid var(--r2l-ink); border-radius: 18px; text-align: center; color: var(--r2l-ink); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+.ph-saved-code { padding: 14px 8px; background: var(--r2l-sand); font-size: 34px; line-height: 1.15; }
+.ph-saved-link { padding: 12px; background: #fff; border-style: dashed; font-size: 16px; font-weight: 800; line-height: 1.4; }
 .ph-donate { background: var(--r2l-sand); border: 3px solid var(--r2l-ink); border-radius: 32px; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .ph-donate-text { display: contents; }
 .ph-donate .ph-h2 { order: 1; }

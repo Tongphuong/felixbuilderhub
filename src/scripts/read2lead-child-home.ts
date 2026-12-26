@@ -437,6 +437,31 @@ if (root) {
       return target.origin === location.origin ? target.href : '';
     } catch { return ''; }
   };
+  // After a sign-up the family stays here until "Vào học", so they can keep the code and link.
+  let savedLink = '';
+  const showSaved = (on: boolean) => {
+    for (const id of ['signup-title', 'signup-intro', 'signup-form']) el(id).hidden = on;
+    el('signup-saved').hidden = !on;
+    el('signup-copy').textContent = 'Sao chép link';
+    el('signup-copy-help').textContent = '';
+  };
+  el('signup-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(savedLink);
+      el('signup-copy').textContent = 'Đã chép ✓';
+      el('signup-copy-help').textContent = '';
+    } catch {
+      // No clipboard, or the browser refused: select the link so it can be copied by hand.
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(el('signup-saved-link'));
+        const selection = window.getSelection();
+        selection?.removeAllRanges(); selection?.addRange(range);
+      } catch { /* the link stays on screen and selectable */ }
+      el('signup-copy-help').textContent = 'Ba mẹ nhấn giữ vào link để sao chép nhé.';
+    }
+  });
+  el('signup-enter')?.addEventListener('click', () => { if (savedLink) location.assign(savedLink); });
   el('signup-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if (signupBusy) return;
@@ -458,9 +483,18 @@ if (root) {
       let data: any = {};
       try { data = await response.json(); } catch { data = {}; }
       if (response.ok && data.ok === true) {
-        const target = safeSignupTarget(data.link);
-        // Success: stay disabled and busy while the browser navigates, so a second tap cannot mint a second code.
-        if (target) { signupNavigating = true; location.assign(target); return; }
+        const target = data.link ? safeSignupTarget(data.link) : '';
+        const code = typeof data.code === 'string' ? data.code : '';
+        // Success: stay disabled and busy, so a second tap cannot mint a second code.
+        if (target && code) {
+          signupNavigating = true; savedLink = target;
+          el('signup-saved-code').textContent = code;
+          el('signup-saved-link').textContent = target;
+          showSaved(true);
+          el('signup-card').scrollIntoView?.({ block: 'start' });
+          el('signup-saved-title').focus({ preventScroll: true });
+          return;
+        }
         signupMessage('Mã đã tạo nhưng mình chưa mở được link. Con thử lại nhé.'); resetTurnstile(); return;
       }
       // 503 signup_disabled and every other refusal: show the message; the code box above stays usable.
@@ -477,6 +511,7 @@ if (root) {
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       // Back/forward cache: a sign-up that navigated away must be usable again (a fresh token is needed).
+      if (document.getElementById('signup-card')) { savedLink = ''; showSaved(false); }
       signupNavigating = false; signupBusy = false;
       const signupButton = document.getElementById('signup-submit') as HTMLButtonElement | null;
       if (signupButton) signupButton.disabled = false;
