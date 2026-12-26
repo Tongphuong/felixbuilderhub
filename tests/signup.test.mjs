@@ -277,7 +277,7 @@ test('valid signup (flag on, Turnstile pass) mints a self_serve code with the sp
   const expiresAt = body.record.expires_at;
   const issuedAt = body.record.issued_at;
   const daysBetween = (Date.parse(expiresAt) - Date.parse(issuedAt)) / (24 * 60 * 60 * 1000);
-  assert.ok(Math.abs(daysBetween - 90) <= 1, `expiry_days must be ~90, got ${daysBetween}`);
+  assert.ok(Math.abs(daysBetween - 365) <= 1, `expiry_days must be ~365, got ${daysBetween}`);
 });
 
 test('optional parent_zalo is stored when provided, blank when omitted', async () => {
@@ -329,14 +329,14 @@ test('resolving the signup magic link does not spend uses_remaining on the code'
   assert.equal(stored.uses_remaining, 3, 'opening the magic link must never spend a use');
 });
 
-test('the magic link expiry matches the code\'s 90-day expiry (links.js already accepts expiry_days in its POST body, judgment call 2 follow-up)', async () => {
+test('the magic link expiry matches the code\'s 365-day expiry (links.js already accepts expiry_days in its POST body, judgment call 2 follow-up)', async () => {
   const kv = makeKv({ 'config:signup_enabled': true });
   const { body } = await callSignup({ kv, fetchImpl: passingFetch() });
 
   const token = new URL(body.link).searchParams.get('t');
   const linkRecord = JSON.parse(kv.store.get(`r2l_link:${token}`));
   const linkDays = (Date.parse(linkRecord.expires_at) - Date.parse(linkRecord.created_at)) / (24 * 60 * 60 * 1000);
-  assert.ok(Math.abs(linkDays - 90) <= 1, `link expiry must match the code's 90-day expiry, got ${linkDays} days`);
+  assert.ok(Math.abs(linkDays - 365) <= 1, `link expiry must match the code's 365-day expiry, got ${linkDays} days`);
 });
 
 test('kv_missing binding → 500, never proceeds', async () => {

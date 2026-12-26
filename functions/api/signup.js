@@ -26,7 +26,7 @@ import { onRequestPost as mintLinkForCode, linkKey } from './admin/codes/[code]/
 import { getClientIp, reserveSignupIp, readSignupIpCount, SIGNUP_IP_LIMIT } from './_rate-limit.js';
 
 const SIGNUP_USES_TOTAL = 3;
-const SIGNUP_EXPIRY_DAYS = 90;
+const SIGNUP_EXPIRY_DAYS = 365;
 export const DEFAULT_DAILY_CAP = 50;
 const GLOBAL_COUNTER_TTL_SECONDS = 60 * 60 * 48; // mirrors minny-conversation.js's daily/global counter TTL
 
@@ -370,7 +370,7 @@ export async function onRequestPost(context) {
   // --- Mint the magic link by reusing the existing admin mint handler wholesale
   // (same token generation, KV record shape, and reverse index the resolver
   // in r2l-link.js already knows how to read). Its expiry_days is passed to
-  // match the code's own 90-day expiry, since the handler already accepts
+  // match the code's own 365-day expiry, since the handler already accepts
   // that field in its POST body. ---
   const linkRequest = new Request(request.url, {
     method: 'POST',
