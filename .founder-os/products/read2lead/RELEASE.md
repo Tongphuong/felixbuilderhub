@@ -1,6 +1,16 @@
 # Release — Read2Lead
 
-## Current release — R2L-LIVE-MAKE (prepared 2026-12-25, released 2026-12-25)
+## Current release — R2L-SIGNUP-SAVE (prepared 2026-12-26)
+
+- Task: R2L-SIGNUP-SAVE — after a public sign-up, show the child's code + personal link to save ("Sao chép link", then "Vào học"); self-serve codes + links last 365 days instead of 90 (new sign-ups only; existing codes untouched).
+- Buffet approved: 1a881c8e — round 3 (1-year change, no findings + release check of feffd265..1a881c8e, 10 files; MUST: new Worker because /api/signup runs on the Worker account host) — report _ops/outbox/r2l-signup-save/buffet-round3-1a881c8e.md; before it 59bd9525 round 2 (approve, 1 LOW accepted: code hidden if "Vào học" never signs the child in) and da753b80 round 1 (approve; MEDIUM back-button finding fixed in 59bd9525).
+- Phương said deploy: 2026-12-26 — "deploy"; then "change to 1 year" (same release).
+- Ships with it: R2L-TEST-ROBOTS 8f80d806 (test scripts only) + docs.
+- Rollback: Worker read2lead-story-private-preview back to f94f3670-2ab8-4b92-8340-9800185b91b2 (`npx wrangler@4.129.0 versions deploy f94f3670-2ab8-4b92-8340-9800185b91b2@100% --config ~/work/r2l-candidates/make-rc1/wrangler.release.json -y`); Pages back to deployment 6cb920c7-d3ca-470a-9c09-bd7e25c3d6b8 (main feffd265) in the Cloudflare dashboard. No data or config change; codes minted with 365 days stay valid after a rollback (harmless).
+- Candidate: ~/work/r2l-candidates/signup-save-rc1 (repo 1a881c8e; base make-rc1 = live Worker f94f3670, manifest sha 80d23611… checked; --full-verify PASS; protected files 2092 verified; sourceChanged functions/api/signup.js (365 days); changed assets = /read2lead + /r2l/start html, child-home script, start css (save-screen styles only), and 3 chunks renamed only (classes, osad-board, osad-results-view: content identical to live with hashes normalised); unshipped pages allowed as in make-rc1). Rehearsal PASS (smoke, 5 assets byte-identical, outbound 0). On main: npm test 5059 / 5055 pass / 0 fail / 4 skipped (Buffet, built tree).
+- Release steps (only after his words): 1) wrangler versions upload signup-save-rc1; 2) push main → Pages; 3) versions deploy @100%; 4) probes: /read2lead/ and / 200, new child-home chunk 200 on Pages and holds "Lưu mã của con", Worker chunk 200. Cost: USD 0.
+
+## Previous release — R2L-LIVE-MAKE (prepared 2026-12-25, released 2026-12-25)
 
 - Task: R2L-LIVE-MAKE
 - Buffet approved: a01c990e — release check of main, approve, no MUST (report _ops/outbox/osad-live-make/review-notes/buffet-release-a01c990e.md; SHOULD: live-e2e clicks every 60 ms and the 350 ms tap lock drops them when step 7 rolls Ghế nóng/Đặt câu hỏi — test-only, fixed after the release; with 500 ms clicks 44 team + 20 solo PASS); before it 5e159dcf — lane S round 2, no MUST/SHOULD (2 NITs: pay-button lock across teams; long team names on the podium); before it lane S round 1 3ab6477e (approve + SHOULD double-tap lock, fixed), lane M b9e85f5e (approve, SHOULD test limits → 97f942ed approve, no findings)
