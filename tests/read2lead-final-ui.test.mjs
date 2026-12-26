@@ -253,12 +253,33 @@ test('bfcache restore (pageshow persisted) re-enables the sign-up after a succes
   await settle(); p.fill(); p.renders[0].callback('t');
   await p.submit();
   assert.equal(p.get('signup-submit').disabled, true);
+  p.get('signup-enter').events.click();
   p.listeners.pageshow({ persisted: true }); await settle();
+  assert.equal(p.get('signup-saved').hidden, true);
+  assert.equal(p.get('signup-form').hidden, false);
   assert.equal(p.get('signup-submit').disabled, false);
   assert.deepEqual(p.resets, ['w1']);
   p.fill(); p.renders[0].callback('t2');
   await p.submit();
   assert.equal(signupCalls(p).length, 2);
+});
+
+test('back after leaving without "Vào học" keeps the code and link and makes no second code', async () => {
+  const p = page({ signup: async () => Response.json({ ok: true, code: 'R2L-BIN-4821', link: 'https://app.test/r2l/start?link=abc' }) });
+  await settle(); p.fill(); p.renders[0].callback('t');
+  await p.submit();
+  p.listeners.pageshow({ persisted: true }); await settle(); // e.g. opened the Zalo link, then back
+  assert.equal(p.get('signup-saved').hidden, false);
+  assert.equal(p.get('signup-form').hidden, true);
+  assert.equal(p.get('signup-saved-code').textContent, 'R2L-BIN-4821');
+  assert.equal(p.get('signup-saved-link').textContent, 'https://app.test/r2l/start?link=abc');
+  assert.equal(p.get('signup-submit').disabled, true);
+  assert.deepEqual(p.resets, ['w1']);
+  p.renders[0].callback('t2');
+  await p.submit();
+  assert.equal(signupCalls(p).length, 1);
+  p.get('signup-enter').events.click(); // the link is still the saved one
+  assert.deepEqual(p.assigned, ['https://app.test/r2l/start?link=abc']);
 });
 
 test('the watchdog message clears when the Turnstile token arrives late', async () => {

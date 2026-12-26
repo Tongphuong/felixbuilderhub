@@ -438,7 +438,7 @@ if (root) {
     } catch { return ''; }
   };
   // After a sign-up the family stays here until "Vào học", so they can keep the code and link.
-  let savedLink = '';
+  let savedLink = '', leftByEnter = false;
   const showSaved = (on: boolean) => {
     for (const id of ['signup-title', 'signup-intro', 'signup-form']) el(id).hidden = on;
     el('signup-saved').hidden = !on;
@@ -461,7 +461,7 @@ if (root) {
       el('signup-copy-help').textContent = 'Ba mẹ nhấn giữ vào link để sao chép nhé.';
     }
   });
-  el('signup-enter')?.addEventListener('click', () => { if (savedLink) location.assign(savedLink); });
+  el('signup-enter')?.addEventListener('click', () => { if (savedLink) { leftByEnter = true; location.assign(savedLink); } });
   el('signup-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if (signupBusy) return;
@@ -510,11 +510,14 @@ if (root) {
   el('home-retry').addEventListener('click', load);
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
-      // Back/forward cache: a sign-up that navigated away must be usable again (a fresh token is needed).
-      if (document.getElementById('signup-card')) { savedLink = ''; showSaved(false); }
-      signupNavigating = false; signupBusy = false;
-      const signupButton = document.getElementById('signup-submit') as HTMLButtonElement | null;
-      if (signupButton) signupButton.disabled = false;
+      // Back/forward cache: after "Vào học" the sign-up must be usable again (a fresh token is needed).
+      // A family that left any other way keeps the code and link, and the form stays locked (no 2nd code).
+      if (!savedLink || leftByEnter) {
+        if (document.getElementById('signup-card')) { savedLink = ''; leftByEnter = false; showSaved(false); }
+        signupNavigating = false; signupBusy = false;
+        const signupButton = document.getElementById('signup-submit') as HTMLButtonElement | null;
+        if (signupButton) signupButton.disabled = false;
+      }
       resetTurnstile();
       busy = false; el('home-action-status').textContent = ''; void load(); }
   });
