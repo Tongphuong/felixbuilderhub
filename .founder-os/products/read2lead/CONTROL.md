@@ -24,6 +24,15 @@
 
 ## Current task
 
+- Task: R2L-TEST-ROBOTS-2 — the last two self-reading robot problems (test file only, app unchanged): listenAll sets 4x speed before the tap that loads the sound (speed resets to 1x → 30 s wait can time out); the B10 screenshot sampler loops never stop when the game step fails, so a failed run freezes instead of exiting.
+- Phương's OK: 2026-12-26 — "fix the two remaining robot problems too"; plan approved 2026-12-26 (plan mode).
+- Files: scripts/osad/self-read-e2e.mjs only (listenAll ~l.276; sampler blocks ~l.1038 and ~l.1088; final finally ~l.1166). Lane mark-robots2 (Mark); brief _ops/outbox/r2l-test-robots/BRIEF-mark-robots2.md.
+- Done when: cause of the listen timeout confirmed (playbackRate after tap); forced B10 failure ends with FAIL + non-zero exit (no hang); self-read-e2e 3 full runs PASS in a row (1800 s limit each); npm test 0 fail; Buffet approves; merged on local main (no push).
+- Token budget: Mark ~80k, Buffet ~80k (Max plan, not metered). Runtime cost: none.
+- Status: stopped 2026-12-26 before any work — Phương: "log and end this session, no need to test anymore". No lane created, no code changed. Pick up only if he asks.
+
+## Previous task — R2L-TEST-ROBOTS (done 2026-12-26)
+
 - Task: R2L-TEST-ROBOTS — make two flaky browser test robots reliable (test files only, app unchanged): live-e2e whole-lesson walk taps every 60 ms vs the 350 ms step-7 tap lock; self-read-e2e checks the "Dừng" label before it updates.
 - Phương's OK: 2026-12-25 — "ok, fix the test robots"; plan approved 2026-12-25 (plan mode).
 - Files: scripts/osad/live-e2e.mjs (advance ~l.1247: 450 ms gap, pin step 7 = seat via window.__lineup; any other step-7 60 ms tap loop), scripts/osad/self-read-e2e.mjs (l.511, l.584: wait for "Dừng" then check). Lane mark-robots (Mark); brief _ops/outbox/r2l-test-robots/BRIEF-mark-robots.md.
