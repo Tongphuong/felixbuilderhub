@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/live-mix-rc1** (2026-12-22 R2L-LIVE-MIX, code dd885372, live Worker 87d1eff3; before it: ~/work/r2l-candidates/speak-fair-rc1, R2L-SPEAK-FAIR, code 30e3ccf0, Worker da890029; before that: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/signup-save-rc1** (2026-12-26 R2L-SIGNUP-SAVE, code 1a881c8e, live Worker e55e8e4f + Pages 4f2a3dd4; before it make-rc1 = Worker f94f3670, R2L-LIVE-MAKE). Older: **~/work/r2l-candidates/live-mix-rc1** (2026-12-22 R2L-LIVE-MIX, code dd885372, live Worker 87d1eff3; before it: ~/work/r2l-candidates/speak-fair-rc1, R2L-SPEAK-FAIR, code 30e3ccf0, Worker da890029; before that: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -29,8 +29,9 @@
 - Files: src/components/Read2LeadChildHome.astro (save block inside #signup-card), src/scripts/read2lead-child-home.ts (sign-up success branch ~l.466), src/styles/read2lead-home-island.css, tests/read2lead-final-ui.test.mjs. Lane steve-signup-save (Steve); brief _ops/outbox/r2l-signup-save/BRIEF-steve-signup-save.md.
 - Done when: a successful sign-up shows code + link and does NOT navigate until "Vào học" is pressed; copy works or falls back to selecting the link; second tap can't mint a second code; npm test 0 fail; phone-size screenshot taken; Buffet approves; merged on local main (no push until Phương says deploy).
 - Addendum 2026-12-26: self-serve code + link expiry 90 → 365 days. Phương, asked "keep 90 days or change to one year?": "change to 1 year". Files: functions/api/signup.js (SIGNUP_EXPIRY_DAYS + comment), tests/signup.test.mjs (the two 90-day checks). Lane intern-signup-year. Ships in the same release (Phương said "deploy" 2026-12-26). Existing self-serve codes are NOT changed (production data; ask him separately).
-- Token budget: Steve ~60k, Buffet ~60k (Max plan, not metered). Runtime cost: none.
-- Status: active
+- Token budget: Steve ~60k, Buffet ~60k (Max plan, not metered). Runtime cost: none. Actual: Steve ~283k, Buffet ~425k (3 rounds), Intern ~49k; USD 0.
+- Released 2026-12-26: main 518b42ed → Pages 4f2a3dd4; Worker e55e8e4f @100% (signup-save-rc1). Probes: / and /read2lead/ 200; live /read2lead/ holds the save block; its child-home chunk (200) holds "Đã chép"; start css (200) holds the save styles; /r2l/start/ 200; /api/signup GET 405. Not verified live: a real sign-up's 365-day expiry (would create a real record; the candidate source holds 365, Buffet minted 2027-12-26 locally); phone clipboard / iPhone Safari / Zalo browser.
+- Status: complete
 
 ## Previous task — R2L-TEST-ROBOTS-2 (stopped 2026-12-26)
 

@@ -1,6 +1,8 @@
 # Release — Read2Lead
 
-## Current release — R2L-SIGNUP-SAVE (prepared 2026-12-26)
+## Current release — R2L-SIGNUP-SAVE (prepared 2026-12-26, released 2026-12-26)
+
+- Released 2026-12-26: Worker version e55e8e4f-8830-48dc-bc85-370027352f13 uploaded then deployed at 100% (signup-save-rc1); main 518b42ed pushed → Pages deployment 4f2a3dd4-d259-4a09-b996-29c027a5b3e1 (Production). Probes: / and /read2lead/ 200; live /read2lead/ holds the save block; child-home chunk CbCcewJT 200 holds "Đã chép"; start.CttECJA_.css 200 holds the save styles; /r2l/start/ 200; GET /api/signup 405. Cost USD 0. Not probed live: a real sign-up's 365-day expiry (would create a real record).
 
 - Task: R2L-SIGNUP-SAVE — after a public sign-up, show the child's code + personal link to save ("Sao chép link", then "Vào học"); self-serve codes + links last 365 days instead of 90 (new sign-ups only; existing codes untouched).
 - Buffet approved: 1a881c8e — round 3 (1-year change, no findings + release check of feffd265..1a881c8e, 10 files; MUST: new Worker because /api/signup runs on the Worker account host) — report _ops/outbox/r2l-signup-save/buffet-round3-1a881c8e.md; before it 59bd9525 round 2 (approve, 1 LOW accepted: code hidden if "Vào học" never signs the child in) and da753b80 round 1 (approve; MEDIUM back-button finding fixed in 59bd9525).
