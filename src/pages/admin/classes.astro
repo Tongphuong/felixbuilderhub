@@ -48,6 +48,7 @@ import '../../styles/osad-results.css';
             <button id="save-class-name" type="button" class="rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">Lưu tên lớp</button>
             <button id="assign-class-homework" type="button" class="rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">📚 Giao bài tập</button>
             <a id="osad-board-link" href="/admin/osad-board" class="inline-flex min-h-[44px] items-center rounded-lg border border-accent/50 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10">📊 Bài về nhà tuần</a>
+            <button id="delete-class" type="button" class="min-h-[44px] rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-60">Xóa lớp</button>
           </div>
 
           <form id="add-student-form" class="mt-4 flex flex-wrap items-end gap-3">
@@ -595,6 +596,31 @@ import '../../styles/osad-results.css';
       if (!btn) return;
       classState.selectedId = btn.dataset.classId;
       renderClasses();
+    });
+
+    const deleteClassBtn = document.getElementById('delete-class') as HTMLButtonElement;
+    deleteClassBtn.addEventListener('click', async () => {
+      const klass = currentClass();
+      if (!klass) return;
+      const count = klass.students?.length || klass.student_codes?.length || 0;
+      if (!confirm(`Xóa lớp ${klass.name}? ${count} học sinh vẫn giữ mã, kim cương và bài đã học.`)) return;
+      deleteClassBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/admin/classes/${encodeURIComponent(klass.id)}`, { method: 'DELETE' });
+        const result = await res.json();
+        // already gone counts as deleted: the list is drawn again without it
+        if (!(res.ok && result.ok) && res.status !== 404) {
+          alert(result.message || 'Không xóa được lớp. Thử lại nhé.');
+          return;
+        }
+        classState.classes = classState.classes.filter((item) => item.id !== klass.id);
+        classState.selectedId = classState.classes[0]?.id || '';
+        renderClasses();
+      } catch {
+        alert('Lỗi mạng: chưa xóa được lớp. Thử lại nhé.');
+      } finally {
+        deleteClassBtn.disabled = false;
+      }
     });
 
     saveClassNameBtn.addEventListener('click', async () => {

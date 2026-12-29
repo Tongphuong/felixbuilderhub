@@ -9,7 +9,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
 >
   <section class="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10">
     <h1 class="admin-page-title font-display text-3xl font-bold text-cream">Quản lý mã Read2Lead</h1>
-    <p class="mt-2 text-cream-muted">Tạo mã mới + xem danh sách + edit/revoke.</p>
+    <p class="mt-2 text-cream-muted">Tạo mã mới + xem danh sách + sửa/xóa.</p>
 
     <!-- Create new code -->
     <div class="mt-8 rounded-2xl border border-cream-dim/20 bg-navy-900/70 p-6">
@@ -86,7 +86,10 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     <!-- Search & filters -->
     <div class="mt-10">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-display text-xl font-bold text-cream">Danh sách mã</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="font-display text-xl font-bold text-cream">Danh sách mã</h2>
+          <button id="cleanup-open" type="button" class="min-h-[44px] rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/10">🧹 Dọn dẹp</button>
+        </div>
         <div class="flex flex-wrap gap-2">
           <button id="sync-bot-presets" type="button" class="rounded-lg border border-purple-400/40 px-3 py-1.5 text-sm text-purple-200 transition hover:bg-purple-500/10">🤖 Sync bot (Pilot + Ong)</button>
           <button id="reset-levels" type="button" class="rounded-lg border border-red-500/40 px-3 py-1.5 text-sm text-red-300 transition hover:bg-red-500/10">Reset tất cả về L1</button>
@@ -94,6 +97,8 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
           <button id="refresh-list" type="button" class="rounded-lg border border-cream-dim/30 px-3 py-1.5 text-sm text-cream transition hover:border-accent hover:text-accent">↻ Tải lại</button>
         </div>
       </div>
+
+      <p id="codes-summary" class="mt-3 hidden rounded-lg border border-accent/30 bg-accent/10 px-4 py-2 text-sm font-semibold text-cream"></p>
 
       <div class="mt-4 flex flex-wrap items-center gap-3">
         <div class="relative flex-1 min-w-[240px]">
@@ -108,12 +113,13 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
           </svg>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          <button type="button" data-filter="all" class="filter-chip rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent transition hover:bg-accent/25">Tất cả</button>
-          <button type="button" data-filter="active" class="filter-chip rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-green-400/40 hover:text-green-300">Hoạt động</button>
-          <button type="button" data-filter="expired" class="filter-chip rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-red-400/40 hover:text-red-300">Hết hạn</button>
-          <button type="button" data-filter="exhausted" class="filter-chip rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-amber-400/40 hover:text-amber-300">Hết lượt</button>
-          <button type="button" data-filter="test" class="filter-chip rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-yellow-400/40 hover:text-yellow-300">Test</button>
-          <button type="button" data-filter="shared" class="filter-chip rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-blue-400/40 hover:text-blue-300">Shared</button>
+          <button type="button" data-filter="all" class="filter-chip min-h-[44px] rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent transition hover:bg-accent/25">Tất cả</button>
+          <button type="button" data-filter="active" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-green-400/40 hover:text-green-300">Hoạt động</button>
+          <button type="button" data-filter="expired" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-red-400/40 hover:text-red-300">Hết hạn</button>
+          <button type="button" data-filter="exhausted" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-amber-400/40 hover:text-amber-300">Hết lượt</button>
+          <button type="button" data-filter="test" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-yellow-400/40 hover:text-yellow-300">Test</button>
+          <button type="button" data-filter="shared" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-blue-400/40 hover:text-blue-300">Shared</button>
+          <button type="button" data-filter="returned" class="filter-chip min-h-[44px] rounded-full border border-cream-dim/20 bg-navy-950/60 px-3 py-1 text-xs font-semibold text-cream-muted transition hover:border-green-400/40 hover:text-green-300">Quay lại học</button>
         </div>
       </div>
 
@@ -126,6 +132,20 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
   </section>
 
   <EditCodeModal />
+
+  <dialog id="cleanup-modal" class="m-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-2xl border border-cream-dim/20 bg-navy-900 p-0 text-cream shadow-2xl shadow-navy-950/50 backdrop:bg-navy-950/70 backdrop:backdrop-blur" aria-labelledby="cleanup-title">
+    <div class="flex max-h-[85vh] flex-col">
+      <div class="flex items-center justify-between border-b border-cream-dim/15 px-5 py-3">
+        <h2 id="cleanup-title" class="font-display text-lg font-bold text-cream">🧹 Dọn dẹp mã</h2>
+        <button type="button" data-cleanup-close class="min-h-[44px] min-w-[44px] rounded-md text-cream-dim transition hover:text-cream" aria-label="Đóng">✕</button>
+      </div>
+      <div id="cleanup-body" class="min-h-0 flex-1 overflow-y-auto px-5 py-4" role="status" aria-live="polite"></div>
+      <div class="flex flex-wrap items-center justify-end gap-2 border-t border-cream-dim/15 px-5 py-3">
+        <button type="button" data-cleanup-close class="min-h-[44px] rounded-lg border border-cream-dim/30 px-4 py-2 text-sm font-medium text-cream transition hover:border-accent hover:text-accent">Đóng</button>
+        <button id="cleanup-run" type="button" class="hidden min-h-[44px] rounded-lg border border-red-500/40 bg-red-500/10 px-5 py-2 text-sm font-semibold text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"></button>
+      </div>
+    </div>
+  </dialog>
 
   <script>
     import { escapeHtml, formatDate, TEST_LEVELS } from '../../lib/admin-shared.mjs';
@@ -156,7 +176,15 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       is_bot?: boolean;
       student_profile?: CodeProfile | null;
       progress?: CodeProgress | null;
+      origin?: string;
+      issued_at?: string | null;
+      last_active?: string | null;
+      stories_done?: number;
+      active_days?: number;
+      in_class?: string | null;
     };
+    type CleanupItem = { code: string; student_name?: string; issued_at?: string | null };
+    type LinkItem = { token: string; created_at?: string; expires_at?: string; last_used_at?: string | null; is_expired?: boolean };
     type CodePatch = {
       uses_remaining?: number;
       expires_at?: string;
@@ -240,7 +268,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
           createForm.reset();
           createForm.querySelector<HTMLInputElement>('[name=uses]')!.value = '10';
           createForm.querySelector<HTMLInputElement>('[name=expiry_days]')!.value = '60';
-          await loadList();
+          await loadAll();
         } else {
           showCreateError(result.message || result.error || 'Lỗi không xác định');
         }
@@ -251,6 +279,22 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         submitBtn.textContent = 'Tạo mã';
       }
     });
+
+    function cameBack(item: AdminCode) {
+      return !!item.last_active && !!item.issued_at && item.last_active > item.issued_at.slice(0, 10);
+    }
+
+    function dayMonth(iso: string) {
+      return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+    }
+
+    function renderSummary() {
+      const box = document.getElementById('codes-summary') as HTMLElement;
+      const signed = allItems.filter((it) => it.origin === 'self_serve' && !it.is_test);
+      box.textContent = `Đăng ký công khai: ${signed.length} · đã học: ${signed.filter((it) => it.last_active).length} · quay lại ngày khác: ${signed.filter(cameBack).length}`
+        + (listComplete ? '' : ' (chưa tải hết danh sách: bấm "Tải thêm")');
+      box.classList.toggle('hidden', allItems.length === 0);
+    }
 
     function filterItems() {
       const q = searchQuery.toLowerCase().trim();
@@ -277,9 +321,11 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         else if (activeFilter === 'exhausted') matchesFilter = exhausted;
         else if (activeFilter === 'test') matchesFilter = item.is_test;
         else if (activeFilter === 'shared') matchesFilter = item.is_shared;
+        else if (activeFilter === 'returned') matchesFilter = cameBack(item);
 
         return matchesSearch && matchesFilter;
       });
+      renderSummary();
       renderFilteredItems();
     }
 
@@ -376,19 +422,25 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
             <div><span class="text-cream-dim">Level:</span> ${escapeHtml(studentLevel || '—')}</div>
             <div><span class="text-cream-dim">Hết hạn:</span> ${escapeHtml(formatDate(item.expires_at))}</div>
             <div><span class="text-cream-dim">Dùng lần cuối:</span> ${escapeHtml(formatDate(item.last_used_at))}</div>
+            <div><span class="text-cream-dim">Học gần nhất:</span> ${item.last_active ? escapeHtml(dayMonth(item.last_active)) : 'Chưa học'}</div>
+            <div><span class="text-cream-dim">Truyện:</span> ${Number(item.stories_done) || 0}</div>
+            <div><span class="text-cream-dim">Số ngày học:</span> ${Number(item.active_days) || 0}</div>
+            ${item.in_class ? `<div><span class="text-cream-dim">Lớp:</span> ${escapeHtml(item.in_class)}</div>` : ''}
           </div>
           <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" data-action="edit" class="rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">✏️ Sửa</button>
-            <button type="button" data-action="refund" class="rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">+1 lượt</button>
-            <button type="button" data-action="extend" class="rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">+30 ngày</button>
-            <button type="button" data-action="toggle-test" class="rounded border border-yellow-500/40 px-3 py-1 text-xs text-yellow-300 transition hover:bg-yellow-500/10">${item.is_test ? 'Test OFF' : 'Test ON'}</button>
-            <button type="button" data-action="toggle-shared" class="rounded border border-blue-500/40 px-3 py-1 text-xs text-blue-300 transition hover:bg-blue-500/10">${item.is_shared ? 'Shared OFF' : 'Shared ON'}</button>
-            <button type="button" data-action="copy" class="rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">📋 Copy</button>
-            <button type="button" data-action="create-link" class="rounded border border-purple-500/40 px-3 py-1 text-xs text-purple-300 transition hover:bg-purple-500/10">🔗 Link</button>
-            <button type="button" data-action="revoke" class="rounded border border-red-500/40 px-3 py-1 text-xs text-red-300 transition hover:bg-red-500/10">🗑️ Revoke</button>
+            <button type="button" data-action="edit" class="min-h-[44px] rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">✏️ Sửa</button>
+            <button type="button" data-action="refund" class="min-h-[44px] rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">+1 lượt</button>
+            <button type="button" data-action="extend" class="min-h-[44px] rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">+30 ngày</button>
+            <button type="button" data-action="toggle-test" class="min-h-[44px] rounded border border-yellow-500/40 px-3 py-1 text-xs text-yellow-300 transition hover:bg-yellow-500/10">${item.is_test ? 'Test OFF' : 'Test ON'}</button>
+            <button type="button" data-action="toggle-shared" class="min-h-[44px] rounded border border-blue-500/40 px-3 py-1 text-xs text-blue-300 transition hover:bg-blue-500/10">${item.is_shared ? 'Shared OFF' : 'Shared ON'}</button>
+            <button type="button" data-action="copy" class="min-h-[44px] rounded border border-cream-dim/30 px-3 py-1 text-xs text-cream transition hover:border-accent hover:text-accent">📋 Copy</button>
+            <button type="button" data-action="create-link" class="min-h-[44px] rounded border border-purple-500/40 px-3 py-1 text-xs text-purple-300 transition hover:bg-purple-500/10">🔗 Link</button>
+            <button type="button" data-action="links" aria-expanded="false" class="min-h-[44px] rounded border border-purple-500/40 px-3 py-1 text-xs text-purple-300 transition hover:bg-purple-500/10">📎 Link đã tạo</button>
+            <button type="button" data-action="revoke" class="min-h-[44px] rounded border border-red-500/40 px-3 py-1 text-xs text-red-300 transition hover:bg-red-500/10">🗑️ Xóa</button>
           </div>
           ${testLevelControls}
           ${botStatsControls}
+          <div data-links class="mt-3 hidden rounded-lg border border-purple-500/30 bg-purple-500/5 p-3"></div>
           <div data-link-result class="mt-3 hidden rounded-lg border border-purple-500/30 bg-purple-500/10 p-3">
             <p class="text-xs text-cream-muted">Magic link (bấm để copy):</p>
             <button type="button" data-role="copy-link" class="mt-1 block w-full break-all rounded bg-navy-950 px-3 py-2 text-left font-mono text-sm text-purple-200 transition hover:bg-navy-800"></button>
@@ -451,6 +503,20 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
 
     loadMoreBtn.addEventListener('click', loadMore);
 
+    // The whole list, page after page (the summary and the filters need every code). "Tải thêm" stays only as the retry when a page fails.
+    let listQueue: Promise<void> = Promise.resolve();
+    function loadAll() {
+      listQueue = listQueue.then(async () => {
+        await loadList();
+        while (!listComplete && nextCursor) {
+          const before = nextCursor;
+          await loadMore();
+          if (nextCursor === before) break;
+        }
+      });
+      return listQueue;
+    }
+
     async function patchCode(code: string, body: CodePatch) {
       const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}`, {
         method: 'PATCH',
@@ -465,6 +531,104 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       d.setUTCDate(d.getUTCDate() + days);
       return d.toISOString().slice(0, 10);
     }
+
+    async function showLinks(code: string, box: HTMLElement) {
+      box.innerHTML = '<p class="text-xs text-cream-muted">Đang tải link...</p>';
+      try {
+        const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}/links`);
+        const result = await res.json();
+        if (!res.ok || !result.ok) throw new Error('links');
+        const items: LinkItem[] = result.items || [];
+        box.innerHTML = items.length
+          ? items.map((link) => `
+              <div data-link-row class="flex flex-wrap items-center justify-between gap-2 border-b border-cream-dim/10 py-1 text-xs text-cream-muted last:border-0">
+                <span><span class="font-mono text-purple-200">…${escapeHtml(link.token.slice(-6))}</span> · tạo ${escapeHtml(formatDate(link.created_at))} · ${link.is_expired ? 'đã hết hạn' : 'hạn ' + escapeHtml(formatDate(link.expires_at))} · ${link.last_used_at ? 'mở lần cuối ' + escapeHtml(formatDate(link.last_used_at.slice(0, 10))) : 'chưa ai mở'}</span>
+                <button type="button" data-action="delete-link" data-token="${escapeHtml(link.token)}" class="min-h-[44px] rounded border border-red-500/40 px-3 py-1 text-xs text-red-300 transition hover:bg-red-500/10">Xóa link</button>
+              </div>`).join('')
+          : '<p class="text-xs text-cream-muted">Mã này chưa có link nào.</p>';
+      } catch {
+        box.innerHTML = '<p class="text-xs text-red-300">Không tải được link. Bấm "Link đã tạo" hai lần để thử lại.</p>';
+      }
+    }
+
+    const cleanupModal = document.getElementById('cleanup-modal') as HTMLDialogElement;
+    const cleanupBody = document.getElementById('cleanup-body') as HTMLElement;
+    const cleanupRun = document.getElementById('cleanup-run') as HTMLButtonElement;
+    const CLEANUP_GROUPS = [['test', 'Mã test'], ['expired', 'Hết hạn'], ['dormant', 'Đăng ký nhưng chưa học (quá 30 ngày)']];
+    const SKIP_REASON: Record<string, string> = { in_class: 'đang ở một lớp', no_longer_matches: 'vừa có hoạt động', not_found: 'không còn' };
+
+    async function cleanupRequest(body: { dry_run: boolean; codes?: string[] }) {
+      const res = await fetch('/api/admin/codes/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const result = await res.json();
+      if (!res.ok || !result.ok) throw new Error('cleanup', { cause: result.message });
+      return result;
+    }
+
+    const checkedCodes = () => Array.from(cleanupBody.querySelectorAll<HTMLInputElement>('input[data-cleanup-code]')).filter((i) => i.checked).map((i) => i.value);
+
+    function updateCleanupButton() {
+      const n = checkedCodes().length;
+      cleanupRun.textContent = `Xóa ${n} mã`;
+      cleanupRun.disabled = n === 0;
+    }
+
+    async function openCleanup() {
+      cleanupRun.classList.add('hidden');
+      cleanupBody.innerHTML = '<p class="text-sm text-cream-muted">Đang kiểm tra...</p>';
+      if (!cleanupModal.open) cleanupModal.showModal();
+      try {
+        const result = await cleanupRequest({ dry_run: true });
+        cleanupBody.innerHTML = CLEANUP_GROUPS.map(([key, label]) => {
+          const items: CleanupItem[] = result.groups?.[key] || [];
+          return `
+            <section class="mb-4" data-cleanup-group="${key}">
+              <h3 class="font-semibold text-cream">${label} (${items.length})</h3>
+              ${items.length ? items.map((it) => `
+                <label class="flex min-h-[44px] cursor-pointer items-center gap-3 border-b border-cream-dim/10 text-sm">
+                  <input type="checkbox" checked data-cleanup-code value="${escapeHtml(it.code)}" class="h-5 w-5 shrink-0 accent-accent" />
+                  <span class="min-w-0 flex-1"><strong>${escapeHtml(it.student_name || '(chưa có tên)')}</strong> · <span class="break-all font-mono text-gold-light">${escapeHtml(it.code)}</span></span>
+                  <span class="shrink-0 text-xs text-cream-dim">tạo ${escapeHtml(formatDate(it.issued_at?.slice(0, 10)))}</span>
+                </label>`).join('') : '<p class="mt-1 text-sm text-cream-dim">Không có</p>'}
+            </section>`;
+        }).join('');
+        cleanupRun.classList.remove('hidden');
+        updateCleanupButton();
+      } catch (err) {
+        const message = String((err as Error).cause || 'Không kiểm tra được. Đóng rồi bấm "Dọn dẹp" để thử lại.');
+        cleanupBody.innerHTML = `<p class="text-sm text-red-300">${escapeHtml(message)}</p>`;
+      }
+    }
+
+    async function runCleanup() {
+      const codes = checkedCodes();
+      if (!codes.length) return;
+      if (!confirm(`Xóa vĩnh viễn ${codes.length} mã? Kim cương và bài đã học của các mã này sẽ mất, không khôi phục được.`)) return;
+      cleanupRun.disabled = true;
+      cleanupRun.textContent = 'Đang xóa...';
+      const deleted: string[] = [];
+      const skipped: { code: string; reason: string }[] = [];
+      let failed = '';
+      try {
+        for (let i = 0; i < codes.length; i += 200) { // the server takes at most 200 a time
+          const result = await cleanupRequest({ dry_run: false, codes: codes.slice(i, i + 200) });
+          deleted.push(...(result.deleted || []));
+          skipped.push(...(result.skipped || []));
+        }
+      } catch {
+        failed = 'Bị gián đoạn: một số mã chưa được xóa. Bấm "Dọn dẹp" để kiểm tra lại.';
+      }
+      cleanupRun.classList.add('hidden');
+      cleanupBody.innerHTML = `
+        <p class="text-base font-semibold text-cream">Đã xóa ${deleted.length} mã</p>
+        ${failed ? `<p class="mt-2 text-sm text-red-300">${failed}</p>` : ''}
+        ${skipped.length ? `<p class="mt-3 text-sm text-cream-muted">Chưa xóa ${skipped.length} mã:</p><ul class="mt-1 space-y-1 text-sm">${skipped.map((it) => `<li><span class="font-mono text-gold-light">${escapeHtml(it.code)}</span>: ${SKIP_REASON[it.reason] || 'không xóa được'}</li>`).join('')}</ul>` : ''}`;
+      await loadAll();
+    }
+
+    document.getElementById('cleanup-open')!.addEventListener('click', openCleanup);
+    cleanupRun.addEventListener('click', runCleanup);
+    cleanupBody.addEventListener('change', updateCleanupButton);
+    document.querySelectorAll('[data-cleanup-close]').forEach((b) => b.addEventListener('click', () => cleanupModal.close()));
 
     listEl.addEventListener('click', async (e) => {
       const copyLinkBtn = (e.target as Element).closest<HTMLButtonElement>('[data-role="copy-link"]');
@@ -516,9 +680,11 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
               copyLinkBtn.textContent = result.link;
               linkResult.classList.remove('hidden');
               if (linkStatus) linkStatus.textContent = 'Bấm vào link để copy. Gửi link này qua Zalo cho phụ huynh.';
+              const box = article.querySelector<HTMLElement>('[data-links]');
+              if (box && !box.classList.contains('hidden')) await showLinks(code, box);
             }
           } else {
-            alert('Lỗi tạo link: ' + (result.error || 'Không xác định'));
+            alert(result.message || 'Không tạo được link. Thử lại nhé.');
           }
         } catch (err) {
           alert('Lỗi mạng: ' + (err as Error).message);
@@ -530,13 +696,51 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       }
 
       if (action === 'revoke') {
-        if (!confirm(`Revoke mã ${code}? Không thể khôi phục.`)) return;
-        const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}`, { method: 'DELETE' });
-        const result = await res.json();
-        if (res.ok && result.ok) {
-          await loadList();
-        } else {
-          alert('Lỗi: ' + (result.error || 'Không revoke được'));
+        const current = allItems.find((it) => it.code === code);
+        const name = current?.student_profile?.student_name || current?.progress?.student_name || current?.parent_name || '';
+        if (!confirm(`Xóa vĩnh viễn mã ${code}${name ? ` của ${name}` : ''}? Kim cương và bài đã học sẽ mất.`)) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}`, { method: 'DELETE' });
+          const result = await res.json();
+          if (res.ok && result.ok) await loadAll();
+          else alert(result.message || 'Không xóa được mã này. Thử lại nhé.');
+        } catch {
+          alert('Lỗi mạng: chưa xóa được. Thử lại nhé.');
+        } finally {
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      if (action === 'links') {
+        const box = article.querySelector<HTMLElement>('[data-links]')!;
+        const opening = box.classList.contains('hidden');
+        box.classList.toggle('hidden', !opening);
+        btn.setAttribute('aria-expanded', String(opening));
+        if (opening) await showLinks(code, box);
+        return;
+      }
+
+      if (action === 'delete-link') {
+        if (!confirm('Xóa link này? Ai đang dùng link sẽ phải nhập mã.')) return;
+        const token = btn.dataset.token || '';
+        btn.disabled = true;
+        try {
+          const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}/links?token=${encodeURIComponent(token)}`, { method: 'DELETE' });
+          const result = await res.json();
+          // already gone (404) counts as deleted
+          if (!(res.ok && result.ok) && res.status !== 404) {
+            alert(result.message || 'Không xóa được link này. Thử lại nhé.');
+            btn.disabled = false;
+            return;
+          }
+          const made = article.querySelector('[data-role="copy-link"]');
+          if (token && made?.textContent?.includes(token)) article.querySelector('[data-link-result]')?.classList.add('hidden');
+          await showLinks(code, article.querySelector<HTMLElement>('[data-links]')!);
+        } catch {
+          alert('Lỗi mạng: chưa xóa được link. Thử lại nhé.');
+          btn.disabled = false;
         }
         return;
       }
@@ -545,7 +749,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         const current = allItems.find((it) => it.code === code);
         if (!current) return;
         const result = await patchCode(code, { uses_remaining: (current.uses_remaining ?? 0) + 1 });
-        if (result.ok) await loadList();
+        if (result.ok) await loadAll();
         else alert('Lỗi: ' + (result.error || 'patch failed'));
         return;
       }
@@ -557,7 +761,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         const base = (current.expires_at || today) < today ? today : current.expires_at || today;
         const newExpiry = addDaysToISO(base, 30);
         const result = await patchCode(code, { expires_at: newExpiry });
-        if (result.ok) await loadList();
+        if (result.ok) await loadAll();
         else alert('Lỗi: ' + (result.error || 'patch failed'));
         return;
       }
@@ -567,7 +771,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         if (!current) return;
         const field = action === 'toggle-test' ? 'is_test' : 'is_shared';
         const result = await patchCode(code, { [field]: !current[field] });
-        if (result.ok) await loadList();
+        if (result.ok) await loadAll();
         else alert('Lỗi: ' + (result.error || 'patch failed'));
         return;
       }
@@ -590,7 +794,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
             alert(result.message || result.error || 'Không set level được');
             return;
           }
-          await loadList();
+          await loadAll();
         } catch (err) {
           alert('Lỗi mạng: ' + (err as Error).message);
         } finally {
@@ -626,7 +830,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
             alert(result.message || result.error || 'Không set được bot stats');
             return;
           }
-          await loadList();
+          await loadAll();
         } catch (err) {
           alert('Lỗi mạng: ' + (err as Error).message);
         } finally {
@@ -670,13 +874,13 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       const result = await patchCode(code, body);
       if (result.ok) {
         editModal.close();
-        await loadList();
+        await loadAll();
       } else {
         alert('Lỗi: ' + (result.error || 'patch failed'));
       }
     });
 
-    refreshBtn.addEventListener('click', loadList);
+    refreshBtn.addEventListener('click', loadAll);
 
     syncBotPresetsBtn.addEventListener('click', async () => {
       if (!confirm('Áp dụng stats cố định cho Pilot (Vàng II, 39 bài) và Ong (Vàng III, 19 bài)?')) return;
@@ -694,7 +898,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
           .filter((row: BotPresetResult) => row.ok)
           .map((row: BotPresetResult) => `${row.display_name}: ${row.rank_label_vi} · ${row.completed_packs} bài · ${row.coins} xu`);
         alert(`Đã sync ${result.applied} bot.\n${lines.join('\n')}`);
-        await loadList();
+        await loadAll();
       } catch (err) {
         alert('Lỗi sync bot: ' + (err as Error).message);
       } finally {
@@ -736,7 +940,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         const result = await res.json();
         if (!res.ok || !result.ok) throw new Error(result.error || 'đổi thất bại');
         alert(`✓ Xong! Đã dừng ${result.cleared_count} bài và hoàn ${result.refunded_use_count} lượt.\nCon vào lại sẽ nhận truyện mới theo số trang.`);
-        await loadList();
+        await loadAll();
       } catch (err) {
         alert('Lỗi: ' + (err as Error).message);
       } finally {
@@ -754,7 +958,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         const result = await res.json();
         if (!res.ok || !result.ok) throw new Error(result.error || 'reset failed');
         alert(`Đã reset ${result.reset} / ${result.scanned} mã về L1.`);
-        await loadList();
+        await loadAll();
       } catch (err) {
         alert('Lỗi reset: ' + (err as Error).message);
       } finally {
@@ -763,6 +967,6 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       }
     });
 
-    loadList();
+    loadAll();
   </script>
 </AdminLayout>
