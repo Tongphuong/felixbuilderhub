@@ -116,28 +116,28 @@ ui('codes: every page is loaded by itself, the summary counts, the row facts and
 
 ui('codes: clean-up lists three groups, keeps unticked codes, confirms, reports skipped reasons and reloads', async () => {
   const item = (c, name) => ({ code: c, student_name: name, issued_at: '2026-10-01' });
-  const state = { pages: [ITEMS], groups: { test: [item('R2L-TEST-4', 'Thu'), item('T2', 'Tí'), item('T3', 'Tèo'), item('T4', 'Na')], expired: [], dormant: [item('R2L-CU-3', 'Cu')] }, deleted: ['R2L-TEST-4'], skipped: [{ code: 'T2', reason: 'in_class' }, { code: 'T3', reason: 'no_longer_matches' }, { code: 'T4', reason: 'not_found' }] };
+  const state = { pages: [ITEMS], groups: { test: [item('R2L-TEST-4', 'Thu'), item('T2', 'Tí'), item('T3', 'Tèo'), item('T4', 'Na'), item('T5', 'Vy')], expired: [], dormant: [item('R2L-CU-3', 'Cu')] }, deleted: ['R2L-TEST-4'], skipped: [{ code: 'T2', reason: 'in_class' }, { code: 'T3', reason: 'no_longer_matches' }, { code: 'T4', reason: 'not_found' }, { code: 'T5', reason: 'protected' }] };
   const { page, log, context } = await open('/admin/codes/', codesApi(state));
   await page.waitForSelector('#codes-list article');
   await page.click('#cleanup-open');
   await page.waitForSelector('[data-cleanup-group]');
-  assert.deepEqual(await page.locator('[data-cleanup-group] h3').allInnerTexts(), ['Mã test (4)', 'Hết hạn (0)', 'Đăng ký nhưng chưa học (quá 30 ngày) (1)']);
+  assert.deepEqual(await page.locator('[data-cleanup-group] h3').allInnerTexts(), ['Mã test (5)', 'Hết hạn (0)', 'Đăng ký nhưng chưa học (quá 30 ngày) (1)']);
   assert.match(await page.locator('[data-cleanup-group="expired"]').innerText(), /Không có/);
-  assert.equal(await page.locator('input[data-cleanup-code]:checked').count(), 5);
+  assert.equal(await page.locator('input[data-cleanup-code]:checked').count(), 6);
   await page.uncheck('input[value="R2L-CU-3"]');
-  assert.equal(await page.locator('#cleanup-run').innerText(), 'Xóa 4 mã');
+  assert.equal(await page.locator('#cleanup-run').innerText(), 'Xóa 5 mã');
   log.answer = false;
   await page.click('#cleanup-run');
-  assert.equal(log.dialogs.at(-1), 'Xóa vĩnh viễn 4 mã? Kim cương, bài đã học và video của các mã này sẽ mất, không khôi phục được.');
+  assert.equal(log.dialogs.at(-1), 'Xóa vĩnh viễn 5 mã? Kim cương, bài đã học và video của các mã này sẽ mất, không khôi phục được.');
   assert.equal(log.calls.filter((c) => c.body?.dry_run === false).length, 0, 'cancel deletes nothing');
   log.answer = true;
   const lists = () => log.calls.filter((c) => c.method === 'GET' && c.path === '/api/admin/codes').length;
   const before = lists();
   await page.click('#cleanup-run');
   await page.waitForSelector('text=Đã xóa 1 mã');
-  assert.deepEqual(log.calls.find((c) => c.body?.dry_run === false).body.codes, ['R2L-TEST-4', 'T2', 'T3', 'T4']);
+  assert.deepEqual(log.calls.find((c) => c.body?.dry_run === false).body.codes, ['R2L-TEST-4', 'T2', 'T3', 'T4', 'T5']);
   const out = await page.locator('#cleanup-body').innerText();
-  for (const t of ['T2: đang ở một lớp', 'T3: vừa có hoạt động', 'T4: không còn']) assert.ok(out.includes(t), t);
+  for (const t of ['T2: đang ở một lớp', 'T3: vừa có hoạt động', 'T4: không còn', 'T5: mã quản trị, không xóa được']) assert.ok(out.includes(t), t);
   await page.waitForFunction(() => !document.querySelector('#list-status').textContent.includes('Đang tải'));
   assert.ok(lists() > before, 'the list is loaded again');
   assert.deepEqual(log.errors, []);

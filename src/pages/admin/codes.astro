@@ -555,7 +555,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     const cleanupBody = document.getElementById('cleanup-body') as HTMLElement;
     const cleanupRun = document.getElementById('cleanup-run') as HTMLButtonElement;
     const CLEANUP_GROUPS = [['test', 'Mã test'], ['expired', 'Hết hạn'], ['dormant', 'Đăng ký nhưng chưa học (quá 30 ngày)']];
-    const SKIP_REASON: Record<string, string> = { in_class: 'đang ở một lớp', no_longer_matches: 'vừa có hoạt động', not_found: 'không còn' };
+    const SKIP_REASON: Record<string, string> = { in_class: 'đang ở một lớp', no_longer_matches: 'vừa có hoạt động', not_found: 'không còn', protected: 'mã quản trị, không xóa được' };
 
     async function cleanupRequest(body: { dry_run: boolean; codes?: string[] }) {
       const res = await fetch('/api/admin/codes/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
