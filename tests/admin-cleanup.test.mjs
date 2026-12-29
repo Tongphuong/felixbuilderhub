@@ -298,3 +298,78 @@ test('no R2 binding or an R2 failure: the delete fails and every record stays', 
     assert.deepEqual([...kv.values], before);
   }
 });
+
+test('links beyond the newest 20 are deleted too, and only this code\'s', async () => {
+  const links = (c, from, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`r2l_link:${from}-${i}`, { access_code: c }]));
+  const kv = makeKv({
+    'R2L-MANY-1111': code({ is_test: true }),
+    'r2l_links:R2L-MANY-1111': Array.from({ length: 20 }, (_, i) => ({ token: `mine-${i + 3}` })),
+    ...links('R2L-MANY-1111', 'mine', 23),
+    ...links('R2L-MANY-11112', 'longer', 2),
+    ...links('r2l-many-1111', 'other-case', 1),
+    'r2l_link:damaged': '{not json',
+  });
+  const out = await call(deleteCode, { READ2LEAD_CODES: kv, R2L_MEDIA: makeR2() }, { method: 'DELETE', params: { code: 'R2L-MANY-1111' } });
+  assert.equal(out.body.removed, 25);
+  assert.deepEqual([...kv.values.keys()].sort(), ['r2l_link:damaged', 'r2l_link:longer-0', 'r2l_link:longer-1', 'r2l_link:other-case-0']);
+});
+
+test('founder, test-account and testbot codes are never listed and never deleted', async () => {
+  const codes = ['R2L-FOUNDER-1111', 'R2L-LEGACY-2222', 'R2L-TESTBOT-UPVW', 'R2L-PLAIN-3333'];
+  const kv = makeKv(Object.fromEntries(codes.map((c) => [c, code({ is_test: true })])));
+  const env = { READ2LEAD_CODES: kv, R2L_MEDIA: makeR2(), R2L_PROTECTED_CODES: ' r2l-founder-1111 ', R2L_TEST_ACCOUNT_CODE: 'R2L-LEGACY-2222' };
+  const dry = await call(cleanup, env, { body: { dry_run: true } });
+  assert.deepEqual(dry.body.groups.test.map((i) => i.code), ['R2L-PLAIN-3333']);
+  for (const c of codes.slice(0, 3)) {
+    const out = await call(deleteCode, env, { method: 'DELETE', params: { code: c } });
+    assert.equal(out.status, 409);
+    assert.deepEqual(out.body, { ok: false, error: 'code_protected', message: 'Mã này là mã quản trị, không xóa được.' });
+  }
+  const bulk = await call(cleanup, env, { body: { dry_run: false, codes: codes.slice(0, 3) } });
+  assert.deepEqual(bulk.body.skipped, codes.slice(0, 3).map((c) => ({ code: c, reason: 'protected' })));
+  assert.equal(kv.values.size, 4);
+});
+
+test('a missing or empty protected value protects nothing extra', async () => {
+  for (const extra of [{}, { R2L_PROTECTED_CODES: '', R2L_TEST_ACCOUNT_CODE: '' }, { R2L_PROTECTED_CODES: ' , ', R2L_TEST_ACCOUNT_CODE: undefined }]) {
+    const kv = makeKv({ 'R2L-PLAIN-3333': code({ is_test: true }), 'R2L-TESTBOT-UPVW': code({ is_test: true }) });
+    const env = { READ2LEAD_CODES: kv, R2L_MEDIA: makeR2(), ...extra };
+    const dry = await call(cleanup, env, { body: { dry_run: true } });
+    assert.deepEqual(dry.body.groups.test.map((i) => i.code), ['R2L-PLAIN-3333']);
+    assert.equal((await call(deleteCode, env, { method: 'DELETE', params: { code: 'R2L-PLAIN-3333' } })).status, 200);
+    assert.deepEqual([...kv.values.keys()], ['R2L-TESTBOT-UPVW']);
+  }
+});
+
+test('a later delete that fails leaves the code record, so the delete can be run again', async () => {
+  const kv = makeKv(everything('R2L-GONE-1111'));
+  const remove = kv.delete;
+  let count = 0;
+  kv.delete = async (key) => {
+    if (key === 'progress:R2L-GONE-1111') throw new Error('kv down');
+    count += 1;
+    await remove(key);
+  };
+  const env = { READ2LEAD_CODES: kv, R2L_MEDIA: makeR2() };
+  const out = await call(deleteCode, env, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } });
+  assert.equal(out.status, 500);
+  assert.ok(count > 0 && kv.values.has('R2L-GONE-1111'));
+  kv.delete = remove;
+  assert.equal((await call(deleteCode, env, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } })).status, 200);
+  assert.equal(kv.values.size, 0);
+});
+
+test('the R2 failure message says whether some videos are already gone', async () => {
+  const none = 'Chưa xóa được video của mã này nên mã vẫn còn. Thử lại nhé.';
+  const some = 'Chưa xóa xong. Một số video đã được xóa. Bấm xóa lại để hoàn tất.';
+  const run = async (failAt) => {
+    const kv = makeKv({ 'R2L-ONE-1111': code({ is_test: true }), 'R2L-TWO-2222': code({ is_test: true }) });
+    const media = makeR2(['osad/subs/R2L-ONE-1111/a.mp4', 'osad/subs/R2L-TWO-2222/b.mp4']);
+    const real = media.delete.bind(media);
+    let call_ = 0;
+    media.delete = async (batch) => { if (++call_ === failAt) throw new Error('r2 down'); await real(batch); };
+    return call(cleanup, { READ2LEAD_CODES: kv, R2L_MEDIA: media }, { body: { dry_run: false, codes: ['R2L-ONE-1111', 'R2L-TWO-2222'] } });
+  };
+  assert.equal((await run(1)).body.message, none);
+  assert.equal((await run(2)).body.message, some);
+});

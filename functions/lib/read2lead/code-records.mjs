@@ -20,8 +20,23 @@ export const SAY_COUNTER_PREFIXES = Object.freeze(['selfsay-rl:', 'hwsay-rl:']);
 // The child's own files in R2 (R2L_MEDIA): homework videos and portfolio videos.
 const codeFolders = (code) => [`osad/subs/${code}/`, `portfolio/${code}/`];
 const R2_DELETE_BATCH = 1000;
-export const FILES_FAILED = Object.freeze({ ok: false, error: 'storage_error', message: 'Chưa xóa được video của mã này nên mã vẫn còn. Thử lại nhé.' });
-export class CodeFilesError extends Error {}
+/** `partial` = some videos are already gone. */
+export class CodeFilesError extends Error {
+  constructor(partial, options) {
+    super('code_files_not_deleted', options);
+    this.partial = partial;
+  }
+}
+export const filesFailed = (partial) => ({ ok: false, error: 'storage_error', message: partial
+  ? 'Chưa xóa xong. Một số video đã được xóa. Bấm xóa lại để hoàn tất.'
+  : 'Chưa xóa được video của mã này nên mã vẫn còn. Thử lại nhé.' });
+
+/** The founder's and the test robot's codes: the clean-up never lists them and no delete touches them. */
+export function isProtectedCode(env, code) {
+  const clean = normalizeCode(code);
+  return clean.startsWith('R2L-TESTBOT-') || [env.R2L_PROTECTED_CODES, env.R2L_TEST_ACCOUNT_CODE]
+    .flatMap((value) => String(value || '').split(',')).map(normalizeCode).filter(Boolean).includes(clean);
+}
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const progressKv = (env) => env.READ2LEAD_PROGRESS || env.READ2LEAD_CODES;
@@ -59,25 +74,36 @@ export function codeRecordKeys(code, record, linkTokens = []) {
     .concat({ space: 'progress', key: progressKey(upper) }, { space: 'codes', key: code });
 }
 
+async function eachKey(kv, prefix, visit) {
+  let cursor;
+  do {
+    const page = await kv.list({ prefix, cursor });
+    for (const { name } of page.keys || []) if (name.startsWith(prefix)) await visit(name);
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+}
+
 /** One pass over the listed families: Map(CODE -> [key]) for the wanted codes only. */
 export async function scanCodeKeys(kv, codes) {
-  const wanted = new Set([...codes].map(normalizeCode));
+  const exact = new Set(codes);
+  const wanted = new Set([...exact].map(normalizeCode));
   const found = new Map();
+  const add = (owner, name) => {
+    if (!found.has(owner)) found.set(owner, []);
+    found.get(owner).push(name);
+  };
   for (const prefix of LISTED_PREFIXES) {
-    let cursor;
-    do {
-      const page = await kv.list({ prefix, cursor });
-      for (const { name } of page.keys || []) {
-        if (!name.startsWith(prefix)) continue;
-        // parent_tasks:{CODE}:{week} · convo-daily:{CODE}:{date} · dropoff:{day}:{CODE}:{pack}
-        const owner = normalizeCode(name.split(':')[prefix === 'dropoff:' ? 2 : 1]);
-        if (!wanted.has(owner)) continue;
-        if (!found.has(owner)) found.set(owner, []);
-        found.get(owner).push(name);
-      }
-      cursor = page.list_complete ? null : page.cursor;
-    } while (cursor);
+    await eachKey(kv, prefix, (name) => {
+      // parent_tasks:{CODE}:{week} · convo-daily:{CODE}:{date} · dropoff:{day}:{CODE}:{pack}
+      const owner = normalizeCode(name.split(':')[prefix === 'dropoff:' ? 2 : 1]);
+      if (wanted.has(owner)) add(owner, name);
+    });
   }
+  // A link's name is only its token, and the per-code index keeps the newest 20: read every link.
+  await eachKey(kv, linkKey(''), async (name) => {
+    const link = await readJson(kv, name);
+    if (exact.has(link?.access_code)) add(normalizeCode(link.access_code), name);
+  });
   return found;
 }
 
@@ -87,6 +113,7 @@ export async function scanCodeKeys(kv, codes) {
  * pointing at them. The trailing slash keeps ABC from matching ABCD.
  */
 async function deleteCodeFiles(env, code) {
+  let gone = 0;
   try {
     const bucket = env.R2L_MEDIA;
     const keys = [];
@@ -98,10 +125,14 @@ async function deleteCodeFiles(env, code) {
         cursor = page.truncated ? page.cursor : null;
       } while (cursor);
     }
-    for (let i = 0; i < keys.length; i += R2_DELETE_BATCH) await bucket.delete(keys.slice(i, i + R2_DELETE_BATCH));
-    return keys.length;
+    for (let i = 0; i < keys.length; i += R2_DELETE_BATCH) {
+      const batch = keys.slice(i, i + R2_DELETE_BATCH);
+      await bucket.delete(batch);
+      gone += batch.length;
+    }
+    return gone;
   } catch (cause) {
-    throw new CodeFilesError('code_files_not_deleted', { cause });
+    throw new CodeFilesError(gone > 0, { cause });
   }
 }
 
@@ -112,6 +143,7 @@ async function deleteCodeFiles(env, code) {
 export async function deleteCodeRecords(env, code, record, scanned) {
   const kv = env.READ2LEAD_CODES;
   const filesRemoved = await deleteCodeFiles(env, code);
+  await env.R2L_STORY_RECORDS?.purge(normalizeCode(code)); // only the account host has story rows
   const index = await readJson(kv, `r2l_links:${code}`);
   const tokens = (Array.isArray(index) ? index : []).map((entry) => entry?.token).filter(Boolean);
   const listed = (scanned.get(normalizeCode(code)) || []).map((key) => ({ space: 'codes', key }));
@@ -197,7 +229,8 @@ const daysAgo = (today, n) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86
  * node:child_process, which the Worker cannot bundle), plus "no sign of use".
  */
 export async function cleanupCandidate(env, code, record, classes, today = todayVN()) {
-  if (!isAccessCodeKey(code) || !record || typeof record !== 'object' || classes.has(normalizeCode(code))) return null;
+  if (!isAccessCodeKey(code) || !record || typeof record !== 'object' || classes.has(normalizeCode(code))
+    || isProtectedCode(env, code)) return null;
   const expires = String(record.expires_at || '').slice(0, 10);
   const issued = String(record.issued_at || '').slice(0, 10);
   let group = null;

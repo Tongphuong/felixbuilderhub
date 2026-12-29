@@ -401,3 +401,15 @@ test('failed shared content verification retries the source without accepting ch
   await assert.rejects(loader.load(),/preview_package_changed/);
   assert.equal((await loader.load()).package.lesson.id,f.packages[0].lesson.id);assert.equal(reads,2);
 });
+
+test('admin delete and clean-up refuse the founder code through the unified app',async t=>{
+  const f=await fixture(t);const admin={authorization:'Basic '+btoa('admin:synthetic-admin')};
+  const media={list:async()=>({objects:[],truncated:false}),delete:async()=>{}};
+  f.restart({infrastructure:{...f.options.infrastructure,R2L_MEDIA:media}});
+  const single=await f.handle(new Request(origin+'/api/admin/codes/'+QA,{method:'DELETE',headers:{Origin:origin,...admin}}));
+  assert.equal(single.status,409,await single.clone().text());assert.equal((await single.json()).error,'code_protected');
+  const dry=await f.call('/api/admin/codes/cleanup',{dry_run:true},admin);assert.equal(dry.status,200,await dry.clone().text());
+  const listed=(await dry.json()).groups.test.map(item=>item.code);assert.ok(listed.includes(OTHER_TEST)&&!listed.includes(QA));
+  const bulk=await f.call('/api/admin/codes/cleanup',{dry_run:false,codes:[QA]},admin);
+  assert.deepEqual((await bulk.json()).skipped,[{code:QA,reason:'protected'}]);assert.ok(f.value(QA));
+});

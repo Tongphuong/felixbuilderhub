@@ -1,3 +1,5 @@
+import { purgeStoryOwner } from './story-store.mjs';
+
 /** Transaction boundary for existing account handlers, not a public route.
  * The host supplies SQLite + a synchronous atomic transaction (DO transactionSync).
  * All participating readers/writers must use the same authoritative store/host.
@@ -15,9 +17,9 @@ export function createAccountTransactionRunner({ db, transaction, now = () => Da
   let tail = Promise.resolve();
   const unavailable = () => Response.json({ ok: false, error: 'account_transaction_unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
 
-  async function execute(work, { allowErrorResponse } = {}) {
+  async function execute(work, { allowErrorResponse, conflictMessage } = {}) {
     let active = true, storageFailed = false;
-    const pending = new Map();
+    const pending = new Map(), storyPurges = new Set();
     const started = now(), originalRevision = revision();
     const access = fn => {
       if (!active) throw Error('account_transaction_closed');
@@ -98,7 +100,9 @@ export function createAccountTransactionRunner({ db, transaction, now = () => Da
       };
     }
     const codes = namespaceStore('codes');
-    const env = { READ2LEAD_CODES: codes, READ2LEAD_PROGRESS: progressInCodes ? codes : namespaceStore('progress') };
+    const env = { READ2LEAD_CODES: codes, READ2LEAD_PROGRESS: progressInCodes ? codes : namespaceStore('progress'),
+      // A deleted learner's story rows are outside the KV table; they go in the same commit.
+      R2L_STORY_RECORDS: { async purge(owner) { access(() => storyPurges.add(keyOf(owner))); } } };
     try {
       const response = await work(env);
       active = false;
@@ -115,13 +119,14 @@ export function createAccountTransactionRunner({ db, transaction, now = () => Da
           if (row === null) db.prepare('DELETE FROM read2lead_account_kv WHERE namespace=? AND key=?').run(namespace, key);
           else db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,?,?) ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value,expires=excluded.expires,metadata=excluded.metadata').run(namespace, key, row.value, row.expires, row.metadata);
         }
-        if (pending.size) {
+        for (const owner of storyPurges) purgeStoryOwner(db, owner);
+        if (pending.size || storyPurges.size) {
           if (!Number.isSafeInteger(originalRevision + 1)) throw Error('account_revision_limit');
           db.prepare('UPDATE read2lead_account_revision SET revision=? WHERE id=1').run(originalRevision + 1);
         }
         return true;
       });
-      if (!committed) return Response.json({ ok: false, error: 'account_changed_retry' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+      if (!committed) return Response.json({ ok: false, error: 'account_changed_retry', ...(conflictMessage ? { message: conflictMessage } : {}) }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
       return response;
     } catch { return unavailable(); }
     finally { active = false; }

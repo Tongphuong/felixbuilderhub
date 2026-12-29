@@ -12,6 +12,7 @@ import { accountMediaEffects } from './account-media-effects.mjs';
 /** The read-only R2 capability a media-read route gets: get() and list() only (put/delete are absent). */
 export const mediaReadBinding = bucket => Object.freeze({ get: (...args) => bucket.get(...args), list: (...args) => bucket.list(...args) });
 const json = (body, status, headers = {}) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
+const DELETE_ROUTES = new Set(['DELETE /api/admin/codes/[code]', 'POST /api/admin/codes/cleanup', 'DELETE /api/admin/classes/[id]']);
 // Explicit routes precede parameter routes (e.g. reset-levels vs [code]).
 const routes = [...ACCOUNT_ROUTES].sort((a, b) => {
   const literal = route => route.pattern.split('/').filter(part => part && !part.startsWith('[')).length;
@@ -96,7 +97,8 @@ export function createRead2LeadAccountService({ db, transaction, now, progressIn
         },
       });
       return backgroundAttempted ? json({ ok: false, error: 'account_background_route_not_integrated' }, 503) : result;
-    }, { allowErrorResponse: response => response === committedFailure });
+    }, { allowErrorResponse: response => response === committedFailure,
+      conflictMessage: DELETE_ROUTES.has(method + ' ' + route.pattern) ? 'Dữ liệu vừa thay đổi. Bấm xóa lại để hoàn tất.' : undefined });
     if (effects) {
       const cleanup = await effects.finish(response.ok);
       if (response.ok && cleanup.cleanupFailed && route.execution === 'media-delete') {

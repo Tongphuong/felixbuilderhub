@@ -141,6 +141,7 @@ export function createUnifiedAccountApp({db,transaction,assets,packageSha256,exp
       // Explicit capability construction prevents accidental inherited QA,
       // maintenance routing recursion or a legacy account-storage fallback.
       for (const key of ['R2L_PRIVATE_QA','R2L_TEST_ACCOUNT_CODE','R2L_MAINTENANCE_STATE','R2L_ACCOUNT_MODE','R2L_CONTENT_SOURCE','R2L_STORY_CATALOGUE']) delete base[key];
+      base.R2L_PROTECTED_CODES = [founderCode, infrastructure.R2L_TEST_ACCOUNT_CODE].filter(Boolean).join(','); // admin delete refuses these
       const normalEnv = {...base,R2L_CONTENT_SOURCE:'combined',R2L_STORY_CATALOGUE:ordinaryCatalogue};
       const founderEnv = {...base,R2L_CONTENT_SOURCE:content.contentSource,R2L_PRIVATE_QA:'adult-isolated',R2L_STORY_CATALOGUE:{get:async key=>content.storyValue(key)}};
       const service = (environment,voiceConfig) => createRead2LeadAccountService({db,transaction,now,progressInCodes,

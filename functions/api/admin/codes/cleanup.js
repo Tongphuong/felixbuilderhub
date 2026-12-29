@@ -4,7 +4,7 @@
 
 import { isAccessCodeKey } from '../../_read2lead-v2-state.js';
 import { json, normalizeCode } from '../_classes.js';
-import { CodeFilesError, FILES_FAILED, classByCode, cleanupCandidate, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
+import { CodeFilesError, filesFailed, isProtectedCode, classByCode, cleanupCandidate, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
 
 const MAX_CODES = 200;
 const BAD_CODES = { ok: false, error: 'codes_invalid', message: 'Danh sách mã không hợp lệ (tối đa 200 mã mỗi lần).' };
@@ -47,10 +47,16 @@ async function remove(env, codes) {
   for (const code of codes) {
     const record = isAccessCodeKey(code) ? await readRecord(kv, code) : null;
     if (!record) skipped.push({ code, reason: 'not_found' });
+    else if (isProtectedCode(env, code)) skipped.push({ code, reason: 'protected' });
     else if (classes.has(normalizeCode(code))) skipped.push({ code, reason: 'in_class' });
     else if (!await cleanupCandidate(env, code, record, classes)) skipped.push({ code, reason: 'no_longer_matches' });
     else {
-      filesRemoved += (await deleteCodeRecords(env, code, record, scanned)).files_removed;
+      try {
+        filesRemoved += (await deleteCodeRecords(env, code, record, scanned)).files_removed;
+      } catch (error) {
+        if (error instanceof CodeFilesError && filesRemoved > 0) error.partial = true; // earlier codes' videos are gone
+        throw error;
+      }
       deleted.push(code);
     }
   }
@@ -81,7 +87,7 @@ export async function onRequestPost(context) {
     return dry === true ? await dryRun(env) : await remove(env, [...new Set(codes.map((code) => code.trim()))]);
   } catch (error) {
     // 5xx: the account host then commits none of this request's record deletes, so it can simply be run again.
-    if (error instanceof CodeFilesError) return json(FILES_FAILED, 502);
+    if (error instanceof CodeFilesError) return json(filesFailed(error.partial), 502);
     return json({ ok: false, error: 'server_error', message: 'Chưa dọn được. Thử lại nhé.' }, 500);
   }
 }

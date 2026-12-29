@@ -1,5 +1,5 @@
 import { isStoryPack } from '../../../lib/read2lead/story-catalogue.mjs';
-import { CodeFilesError, FILES_FAILED, classByCode, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
+import { CodeFilesError, filesFailed, isProtectedCode, classByCode, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
 import { isAccessCodeKey } from '../../_read2lead-v2-state.js';
 import { normalizeCode } from '../_classes.js';
 // Per-code admin endpoints.
@@ -144,6 +144,9 @@ export async function onRequestDelete(context) {
   try {
     const raw = await env.READ2LEAD_CODES.get(code);
     if (raw === null) return notFound();
+    if (isProtectedCode(env, code)) {
+      return json({ ok: false, error: 'code_protected', message: 'Mã này là mã quản trị, không xóa được.' }, 409);
+    }
     const klass = (await classByCode(env)).get(normalizeCode(code));
     if (klass) {
       return json({ ok: false, error: 'code_in_class', class_id: klass.id, class_name: klass.name,
@@ -158,7 +161,7 @@ export async function onRequestDelete(context) {
     const counts = await deleteCodeRecords(env, code, record, await scanCodeKeys(env.READ2LEAD_CODES, [code]));
     return json({ ok: true, code, ...counts });
   } catch (error) {
-    if (error instanceof CodeFilesError) return json(FILES_FAILED, 502);
+    if (error instanceof CodeFilesError) return json(filesFailed(error.partial), 502);
     return json({ ok: false, error: 'server_error', message: 'Chưa xóa được. Thử lại nhé.' }, 500);
   }
 }

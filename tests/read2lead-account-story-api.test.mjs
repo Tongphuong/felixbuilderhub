@@ -245,3 +245,64 @@ test('simultaneous HTTP story completion and shop retain both results after any 
   assert.equal(f.get(CODE).progress.review_history.length, 2); assert.equal((await actions[0]()).body.replayed, true);
   assert.equal(f.get('progress:' + CODE).diamonds, 3000);
 });
+
+test('deleting a code removes every story row of that child, spoken answers included, and no other child\'s', async t => {
+  const f = await fixture(t); await scopedVoice(f); await f.throughRetell();
+  const tables = ['story_sessions', 'story_events', 'story_speech_turns', 'story_prompt_audio', 'story_assessed_progress',
+    'story_recall_assessments', 'story_attempt_history', 'story_test_wallets', 'story_picture_rewards'];
+  const bySession = tables.slice(1, 7);
+  const count = table => f.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  const mine = f.db.prepare('SELECT id FROM story_sessions WHERE owner=?').get(CODE).id;
+  assert.ok(count('story_speech_turns') >= 1 && count('story_events') >= 1);
+  // Fill the tables this run left empty, and give the other child one row everywhere.
+  f.db.prepare("INSERT INTO story_sessions VALUES('other-session',?,'s','1','{}')").run(OTHER);
+  for (const session of [mine, 'other-session']) {
+    f.db.prepare("INSERT OR REPLACE INTO story_prompt_audio VALUES(?,'seed','p','r','done',1,NULL)").run(session);
+    f.db.prepare("INSERT OR REPLACE INTO story_assessed_progress VALUES(?,'e','a',1)").run(session);
+    f.db.prepare("INSERT OR REPLACE INTO story_recall_assessments VALUES(?,'e','a',1)").run(session);
+    f.db.prepare("INSERT OR REPLACE INTO story_attempt_history VALUES(?,99,'{}',1)").run(session);
+  }
+  f.db.prepare("INSERT INTO story_events VALUES('other-session','r','{}','{}')").run();
+  f.db.prepare("INSERT INTO story_speech_turns VALUES('other-session','r',1,'f','t','done',1,'words')").run();
+  for (const owner of [CODE, OTHER]) {
+    f.db.prepare("INSERT OR REPLACE INTO story_test_wallets VALUES(?,1,1,'{}')").run(owner);
+    f.db.prepare("INSERT OR REPLACE INTO story_picture_rewards VALUES(?,'seed','{}')").run(owner);
+  }
+  const others = () => tables.map(table => f.db.prepare(table === 'story_sessions' || table.endsWith('wallets') || table.endsWith('rewards')
+    ? `SELECT * FROM ${table} WHERE owner=?` : `SELECT * FROM ${table} WHERE session=?`)
+    .all(bySession.includes(table) ? 'other-session' : OTHER).map(row => ({ ...row })));
+  const kept = others();
+
+  f.options.infrastructure.ADMIN_PASSWORD = 'synthetic-admin';
+  f.options.infrastructure.R2L_MEDIA = { list: async () => ({ objects: [], truncated: false }), delete: async () => {} };
+  f.restart();
+  const service = createRead2LeadAccountService(f.options);
+  const response = await service(new Request(`${origin}/api/admin/codes/${CODE}`, { method: 'DELETE',
+    headers: { Authorization: `Basic ${btoa('admin:synthetic-admin')}`, Origin: origin } }));
+  assert.equal(response.status, 200, await response.clone().text());
+
+  for (const table of bySession) assert.equal(f.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE session=?`).get(mine).n, 0, table);
+  for (const table of ['story_sessions', 'story_test_wallets', 'story_picture_rewards']) {
+    assert.equal(f.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE owner=?`).get(CODE).n, 0, table);
+  }
+  assert.deepEqual(others(), kept);
+  assert.ok(kept.every(rows => rows.length === 1));
+});
+
+test('a refused commit answers in Vietnamese and keeps the story rows', async t => {
+  const f = await fixture(t); await f.open();
+  f.options.infrastructure.ADMIN_PASSWORD = 'synthetic-admin';
+  f.options.infrastructure.R2L_MEDIA = { list: async () => {
+    f.db.prepare('UPDATE read2lead_account_revision SET revision=revision+1 WHERE id=1').run(); // another request wrote
+    return { objects: [], truncated: false };
+  }, delete: async () => {} };
+  const service = createRead2LeadAccountService(f.options);
+  const send = (path, method, body) => service(new Request(origin + path, { method,
+    headers: { Authorization: `Basic ${btoa('admin:synthetic-admin')}`, Origin: origin, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}) }));
+  const response = await send(`/api/admin/codes/${CODE}`, 'DELETE');
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { ok: false, error: 'account_changed_retry', message: 'Dữ liệu vừa thay đổi. Bấm xóa lại để hoàn tất.' });
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM story_sessions WHERE owner=?').get(CODE).n, 1);
+  assert.ok(f.get(CODE));
+});

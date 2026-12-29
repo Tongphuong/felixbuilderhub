@@ -4,12 +4,7 @@ import { completeStoryMission, completeStoryRecall, emptyStoryRewardLedger } fro
 import { activeStoryVoiceTask, savedStoryAttempt, storyRubric, validateStoryDiscussionSupport } from './story-rubric.mjs';
 import {pictureRetellResult,PICTURE_RETELL_DIAMONDS} from './picture-retell.mjs';
 
-/** Shared private-preview transactions; never connects to production wallets. */
-export class StorySqlStore {
-  constructor(db,{now=()=>Date.now(),transaction,uuid=()=>crypto.randomUUID()}={}) {
-    if(typeof transaction!=='function')throw Error('story_transaction_required');
-    this.db=db;this.now=now;this.runTransaction=transaction;this.uuid=uuid;
-    this.db.exec(`
+const STORY_SCHEMA=`
       CREATE TABLE IF NOT EXISTS story_picture_rewards (owner TEXT NOT NULL, source TEXT NOT NULL,
         receipt TEXT NOT NULL, PRIMARY KEY(owner,source));
       CREATE TABLE IF NOT EXISTS story_sessions (id TEXT PRIMARY KEY, owner TEXT NOT NULL,
@@ -28,7 +23,27 @@ export class StorySqlStore {
         started_at INTEGER NOT NULL, result TEXT, PRIMARY KEY(session,request));
       CREATE TABLE IF NOT EXISTS story_prompt_audio (session TEXT NOT NULL, task TEXT NOT NULL,
         prompt TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL,
-        started_at INTEGER NOT NULL, result TEXT, PRIMARY KEY(session,task));`);
+        started_at INTEGER NOT NULL, result TEXT, PRIMARY KEY(session,task));`;
+
+// What a learner said, answered and earned in story missions. The voice budget tables are NOT here: they are the
+// spending ledger (session ids and amounts, no code and no words) and removing rows would reopen spent budget.
+const SESSION_TABLES=['story_events','story_assessed_progress','story_recall_assessments','story_attempt_history','story_speech_turns','story_prompt_audio'];
+const OWNER_TABLES=['story_sessions','story_test_wallets','story_picture_rewards'];
+
+/** Deletes every story row of one owner. The caller holds the transaction. */
+export function purgeStoryOwner(db,owner) {
+  db.exec(STORY_SCHEMA);
+  // Children first: they are found through the owner's sessions.
+  for(const table of SESSION_TABLES)db.prepare(`DELETE FROM ${table} WHERE session IN (SELECT id FROM story_sessions WHERE owner=?)`).run(owner);
+  for(const table of OWNER_TABLES)db.prepare(`DELETE FROM ${table} WHERE owner=?`).run(owner);
+}
+
+/** Shared private-preview transactions; never connects to production wallets. */
+export class StorySqlStore {
+  constructor(db,{now=()=>Date.now(),transaction,uuid=()=>crypto.randomUUID()}={}) {
+    if(typeof transaction!=='function')throw Error('story_transaction_required');
+    this.db=db;this.now=now;this.runTransaction=transaction;this.uuid=uuid;
+    this.db.exec(STORY_SCHEMA);
   }
   transaction(fn) {return this.runTransaction(fn);}
 
