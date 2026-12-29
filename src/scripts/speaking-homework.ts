@@ -689,8 +689,9 @@ async function runCheck() {
   if (mine !== checkRun) { if (ok && pend === p) pend = null; return; }   // the child stopped waiting: keep the news, leave the screen alone
   stopWaiting();
   if (ok) { pend = null; discard(); checkedNow = true; go('task'); void loadState(true); return; }
-  // The sound copy itself was refused: send the check without it, so the try still reaches Coach Felix.
-  if ((st === 411 || st === 413 || st === 415) && p.sound) { p.sound = undefined; return void runCheck(); }
+  // The sound copy itself was refused (too big, wrong type): only then drop it, so the try still reaches Coach Felix.
+  // Any other failure keeps it, because a video check without a body ends the week unjudged.
+  if ((st === 413 || st === 415) && p.sound) { p.sound = undefined; return void runCheck(); }
   if (st === 409 || st === 404) { pend = null; discard(); go('task'); void loadState(); return; }
   net = { step: 'check', before: 0, text: st === 0 ? '' : body?.message ? String(body.message) : 'Máy chưa trả lời.' };
   mode = 'net'; focusNext = true; render();

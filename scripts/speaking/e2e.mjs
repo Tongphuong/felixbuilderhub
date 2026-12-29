@@ -1117,6 +1117,21 @@ async function loopRun(videoBytes) {
       assert.equal(F.flags.checks.length - before, 3); assert.equal(F.D.records.get('s_minh000001/w09').loop.tries.length, 1); await ctx.close();
     });
 
+    await T('Loop: a retried video check carries the sound copy again; polling stops once the week has ended', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 0, 1]];
+      const sizes = [];
+      await page.route('**/api/speaking/check*', async r => { sizes.push(r.request().postDataBuffer()?.length || 0); if (sizes.length === 1) return r.fulfill({ status: 411, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'length_required', message: 'Thiếu độ dài file.' }) }); if (sizes.length === 2) return r.abort('failed'); return r.continue(); });
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('[data-act=resend]');
+      await late(page.locator('[data-act=resend]')); await page.waitForFunction(() => /Mạng đang mất/.test(document.body.innerText));
+      await page.getByRole('button', { name: 'Về trang chính' }).click(); await toWeek(page);
+      F.flags.busy = 1000; await page.locator('[data-act=check]').click(); await page.waitForSelector('.spin'); await sleep(3500);
+      assert.equal(sizes.length, 4); assert.ok(sizes[0] > 100 && sizes.every(n => n === sizes[0]), 'same sound copy every time: ' + sizes);
+      // the week ends elsewhere while this try is still 'pending': stop asking, show the end screen
+      const r = F.D.records.get('s_minh000001/w09'); r.loop.state = 'help'; await page.waitForSelector('.spin', { state: 'detached', timeout: 8000 });
+      assert.equal(r.loop.tries.at(-1).status, 'pending'); const t = await text(page); assert.match(t, /Bài tuần này đã xong/); assert.ok(!/đủ 3 lượt/.test(t));
+      const after = sizes.length; await sleep(4000); assert.equal(sizes.length, after, 'no more polling'); F.flags.busy = 0; await ctx.close();
+    });
+
     await T('Loop: offline at upload and at check, "Gửi lại" resumes and never costs a second try', async () => {
       fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 0, 1]];
       await recordOnce(page, '[data-act=record]');
