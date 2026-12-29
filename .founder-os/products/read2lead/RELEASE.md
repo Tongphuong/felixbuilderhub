@@ -1,6 +1,15 @@
 # Release — Read2Lead
 
-## Current release — R2L-SIGNUP-SAVE (prepared 2026-12-26, released 2026-12-26)
+## Current release — R2L-ADMIN-TIDY (prepared and released 2026-12-29)
+
+- Released 2026-12-29: Worker version 44948dc8-0eab-4c1e-8f08-977953cb0a20 uploaded then deployed at 100% (admin-tidy-rc1); main 2494fcc7 pushed → Pages. Probes: / /read2lead/ /r2l/start/ 200; /admin/codes, /admin/live, /api/admin/codes and POST cleanup 401 without login; new CSS classes.BWWNGcew + speaking.14B2DpNr 200; live admin-shared chunk escapes (&amp; &lt;), codes chunk has "Dọn dẹp", live chunk has "Chọn truyện khác". Worker tail 2 min: 0 requests, 0 errors. Cost USD 0.
+- Phương said deploy: 2026-12-29 — "go ahead".
+- Buffet approved: mark-admin-tidy 9d1d6ee0 (round 2), steve-admin-tidy b574ff5a (round 3, incl. the live admin XSS fix: escapeHtml was a no-op since ac515a13). Reports in the session scratchpad (buffet-*-admin-tidy*.md).
+- Candidate: ~/work/r2l-candidates/admin-tidy-rc1 (repo 2494fcc7, base signup-save-rc1 = live e55e8e4f, manifest sha checked; --full-verify PASS; protected 2092 verified; source changed = Mark's 9 files + 2 new; child pages changed only to point at 2 shared CSS files that gained 12 admin utility rules, 0 removed). Rehearsal PASS (smoke, outbound 0).
+- Not checked live: a real clean-up or delete (would delete real data), the admin pages behind login.
+- Rollback: Worker back to e55e8e4f-8830-48dc-bc85-370027352f13 (`npx wrangler@4.129.0 versions deploy e55e8e4f-8830-48dc-bc85-370027352f13@100% --config ~/work/r2l-candidates/signup-save-rc1/wrangler.release.json -y`); Pages back to deployment 4f2a3dd4 (main 518b42ed) in the dashboard. A rollback brings the admin XSS hole back. Deletes already made cannot be undone by a rollback.
+
+## Previous release — R2L-SIGNUP-SAVE (prepared 2026-12-26, released 2026-12-26)
 
 - Released 2026-12-26: Worker version e55e8e4f-8830-48dc-bc85-370027352f13 uploaded then deployed at 100% (signup-save-rc1); main 518b42ed pushed → Pages deployment 4f2a3dd4-d259-4a09-b996-29c027a5b3e1 (Production). Probes: / and /read2lead/ 200; live /read2lead/ holds the save block; child-home chunk CbCcewJT 200 holds "Đã chép"; start.CttECJA_.css 200 holds the save styles; /r2l/start/ 200; GET /api/signup 405. Cost USD 0. Not probed live: a real sign-up's 365-day expiry (would create a real record).
 

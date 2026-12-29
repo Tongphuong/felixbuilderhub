@@ -19,7 +19,7 @@
 - Operating model: Phương → Elon (plan/dispatch/review/integrate) → Mark/Steve build → Buffet reviews → Phương sees result before release. Codex retired 2026-10-16.
 - Start here: _ops/outbox/R2L_MAINTENANCE.md, then _ops/outbox/CLAUDE_TAKEOVER_MAP_2026-10-16.md (architecture, Worker deploy recipe, landmines).
   - SQL in the Worker is authoritative; never restore KV.
-  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/signup-save-rc1** (2026-12-26 R2L-SIGNUP-SAVE, code 1a881c8e, live Worker e55e8e4f + Pages 4f2a3dd4; before it make-rc1 = Worker f94f3670, R2L-LIVE-MAKE). Older: **~/work/r2l-candidates/live-mix-rc1** (2026-12-22 R2L-LIVE-MIX, code dd885372, live Worker 87d1eff3; before it: ~/work/r2l-candidates/speak-fair-rc1, R2L-SPEAK-FAIR, code 30e3ccf0, Worker da890029; before that: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
+  - Worker releases: docs/R2L_WORKER_RELEASE.md. The base is now **~/work/r2l-candidates/admin-tidy-rc1** (2026-12-29 R2L-ADMIN-TIDY, Worker 44948dc8); before it **~/work/r2l-candidates/signup-save-rc1** (2026-12-26 R2L-SIGNUP-SAVE, code 1a881c8e, live Worker e55e8e4f + Pages 4f2a3dd4; before it make-rc1 = Worker f94f3670, R2L-LIVE-MAKE). Older: **~/work/r2l-candidates/live-mix-rc1** (2026-12-22 R2L-LIVE-MIX, code dd885372, live Worker 87d1eff3; before it: ~/work/r2l-candidates/speak-fair-rc1, R2L-SPEAK-FAIR, code 30e3ccf0, Worker da890029; before that: ~/work/r2l-candidates/self-path-rc2) (2026-12-17 story path, code 9c800ef8, manifest 6f61cc36…; its wrangler.release.json holds absolute paths — do not move it); live Worker **563626c3** + Pages **14a865b1** (rollback Worker a9dbc1ac + Pages f07eb74f, candidate self-read-rc1; never 36dc714f, it breaks the homework games; before Homework mode: 4244f9ec + Pages f9aa62a).
   - Release checks must load a homework page through the real Worker headers (the 2026-12-10 P0: header-free local tests missed a CSP block). Follow-up: add a header-aware smoke check.
 
 ## Current task
@@ -34,7 +34,8 @@
 - Review 2026-12-29: mark-admin-tidy APPROVED r2 (9d1d6ee0), merged local main, lane closed. steve-admin-tidy REJECT r2 (e8e4e26d): src/lib/admin-shared.mjs escapeHtml is a no-op (on main since ac515a13, LIVE) → a public sign-up's parent_zalo can run script in the admin page; Steve round 3 fixes it + summary wording (đã mở link / đã học truyện) + 5 LOWs. Release must include the fix.
 - Review 2026-12-29: steve-admin-tidy APPROVED r3 (b574ff5a; XSS attack re-run fails, no other unescaped admin sink reachable from sign-up). Merged local main b268ba7f, both lanes closed. npm test 5097 / 0 fail, build, live-e2e 44+20 on the merge. Open LOWs: row labels 'Chưa học truyện' ignores class homework, 'Học gần nhất' set by a link open alone; stale comment admin-gifts.ts:9-11.
 - Release OK: Phương 2026-12-29, asked "Do you want me to deploy Part A … to production?": "go ahead".
-- Status: Part A RELEASING (local main b268ba7f → Pages + Worker). Part B: drawings next.
+- Released 2026-12-29: main 2494fcc7 → Pages; Worker 44948dc8 @100% (admin-tidy-rc1). Rollback Worker e55e8e4f + Pages 4f2a3dd4. New Worker release base: ~/work/r2l-candidates/admin-tidy-rc1.
+- Status: Part A RELEASED 2026-12-29. Part B (R2L-UNDERSTAND-LOOP): Steve's phone drawings next, build only after Phương's OK. Part B: drawings next.
 
 ## Previous task — R2L-SIGNUP-SAVE (released 2026-12-26)
 
