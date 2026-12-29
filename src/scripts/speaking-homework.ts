@@ -10,7 +10,7 @@ import { MAX_TRIES, bestTry, checkRows, clock, dayVi, extFor, fileProblem, highl
 const TOKEN_KEY = 'spk_token_v1';
 const app = document.getElementById('app') as HTMLElement;
 
-type Mode = 'boot' | 'view' | 'record' | 'review' | 'checking' | 'net' | 'problem' | 'waited' | 'fatal';
+type Mode = 'boot' | 'view' | 'record' | 'review' | 'checking' | 'net' | 'problem' | 'fatal';
 type Screen = 'home' | 'task' | 'lessons' | 'recs' | 'words' | 'replay';
 let token = '';
 let S: any = null;              // the last good /state answer
@@ -35,7 +35,7 @@ let levels: number[] = new Array(22).fill(0);
 let recWeekId = '';
 let retrying = false;
 // the redo loop (SPK-LOOP spec 4-5): what is still waiting for the machine, and where "Gửi lại" picks up
-let pend: { weekId: string; n: number; sound?: Blob } | null = null;
+let pend: { weekId: string; n: number; sound?: Blob; lost?: boolean } | null = null;   // lost: a reload took the sound copy
 let net: { step: 'submit' | 'check' | 'wrong'; text: string; before: number } | null = null;
 let checkRun = 0, slowTimer = 0;
 let sheet = false;             // "Máy nghe sai à?"
@@ -43,6 +43,7 @@ let checkedNow = false;        // this visit's check or file send ended the week
 let sentFile = false;
 const SLOW_MS = 25000;
 const AGAIN_MS = 3000;
+const BUSY_TRIES = 5;
 
 const picker = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true' }) as HTMLInputElement;
 document.body.appendChild(picker);
@@ -206,7 +207,6 @@ function render() {
   if (mode === 'checking') return renderChecking();
   if (mode === 'net') return renderNet();
   if (mode === 'problem') return renderProblem();
-  if (mode === 'waited') return renderStopped(weekById(recWeekId), true);
   if (screen === 'lessons') return renderLessons();
   if (screen === 'recs') return renderRecs();
   if (screen === 'words') return renderWords();
@@ -318,7 +318,16 @@ function renderLoop(wk: any) {
   if (at === 'help') return renderHelp(wk);
   if (at === 'stopped') return renderStopped(wk);
   if (at === 'pending') return renderPending(wk);
+  if (latestTry(wk.record.loop).status === 'check_failed') return renderUnheard(wk);
   return renderResult(wk);
+}
+/** The machine could not hear the latest try, but the week is still open: record again. */
+function renderUnheard(wk: any) {
+  const loop = wk.record.loop, t = latestTry(loop), task = wk.task;
+  const again = canRecord(task.media) ? btn(t.n >= MAX_TRIES - 1 ? 'Thử lại · lượt cuối' : 'Thử lại', '', afterGuard(() => void beginRecord(wk)), { 'data-act': 'again' })
+    : btn(task.media === 'audio' ? C.pickAudio : C.pickFile, '', () => pickFor(task), { 'data-act': 'pick' });
+  badgePage('send', 'Máy chưa nghe được lượt này.', 'Con quay lại nhé.',
+    [again, ...(loop.tries.some((x: any) => x.status === 'checked') ? [wordsLink()] : []), lnk('Về trang chính', goHome)]);
 }
 function renderResult(wk: any) {
   const loop = wk.record.loop, rubric = rubricOf(wk), t = latestTry(loop), prev = tryByN(loop, t.n - 1);
@@ -345,9 +354,12 @@ function renderResult(wk: any) {
 /** A try that reached us but was never judged (the page was closed or the network fell in between). */
 function renderPending(wk: any) {
   const t = latestTry(wk.record.loop);
+  const held = pend?.weekId === wk.id && pend?.n === t.n ? pend : null;
+  const run = () => { pend = { weekId: wk.id, n: t.n, sound: held?.sound, lost: wk.task.media === 'video' && !held }; recWeekId = wk.id; void runCheck(); };
+  // A video whose sound copy went with a reload can never be heard: tell the server at once, so the child can record again.
+  if (wk.task.media === 'video' && !held) { queueMicrotask(() => { if (mode === 'view' && screen === 'task') run(); }); return; }
   badgePage('send', 'Bài của con đã gửi lên.', 'Máy chưa nghe xong bài này. Con bấm nút dưới để máy nghe nhé.',
-    [btn('Cho máy nghe', '', () => { pend = { weekId: wk.id, n: t.n, sound: pend?.weekId === wk.id && pend?.n === t.n ? pend.sound : undefined }; recWeekId = wk.id; void runCheck(); }, { 'data-act': 'check' }),
-      lnk('Về trang chính', goHome)]);
+    [btn('Cho máy nghe', '', run, { 'data-act': 'check' }), lnk('Về trang chính', goHome)]);
 }
 function badgePage(ic: string, head: string, text: string, foot: Node[], more: Node[] = [], tone = 'soft') {
   shell({}, [h('div', { class: 'badge badge--' + tone, 'aria-hidden': 'true' }, icon(ic)), h('h1', { class: 'mid' }, head), h('p', { class: 'sub mid' }, text), ...more], foot);
@@ -365,7 +377,7 @@ function renderHelp(wk: any) {
   const loop = wk.record.loop, rubric = rubricOf(wk), best = bestTry(loop);
   const judged = best?.status === 'checked';
   const met = judged ? checkRows(rubric, best).filter((r: any) => r.met) : [];
-  const more: Node[] = judged ? [h('p', { class: 'lab sl' }, 'Lượt tốt nhất: được ' + met.length + ' trên ' + rubric.length), meter(rubric, best), resList(rubric, best)] : [];
+  const more: Node[] = judged ? [h('p', { class: 'lab sl' }, met.length ? 'Lượt tốt nhất: được ' + met.length + ' trên ' + rubric.length : 'Coach Felix sẽ giúp con phần còn lại.'), meter(rubric, best), resList(rubric, best)] : [];
   if (met.length) more.push(h('section', { class: 'note' }, h('p', {}, 'Tuần này con đã làm được: ' + met.map((r: any) => r.label).join('; ') + '.')));
   if (wk.record.mark) more.push(...markBlock(wk.record.mark));
   // Coach Felix may mark before the three tries are used (that ends the week too): never claim three then.
@@ -375,11 +387,11 @@ function renderHelp(wk: any) {
   badgePage('send', head, text, [btn('Về trang chính', '', goHome), ...(judged ? [wordsLink()] : [])], more);
 }
 /** B: the week is over without a machine result ("Máy nghe sai", the machine failed, or a chosen video). */
-function renderStopped(wk: any, waited = false) {
+function renderStopped(wk: any) {
   const state = wk?.record?.loop?.state;
   const text = state === 'heard_wrong' ? 'Coach Felix sẽ tự nghe bài này. Con không cần quay thêm.'
     : sentFile ? 'Thầy sẽ tự xem video này. Máy không kiểm tra video có sẵn.'
-    : (checkedNow || waited ? 'Hôm nay máy' : 'Máy') + ' chưa nghe được bài. Không phải lỗi của con. Thầy sẽ tự nghe.';
+    : (checkedNow ? 'Hôm nay máy' : 'Máy') + ' chưa nghe được bài. Không phải lỗi của con. Thầy sẽ tự nghe.';
   const more = wk?.record?.mark ? markBlock(wk.record.mark) : [];
   const foot = [btn('Về trang chính', '', goHome)];
   if (wk?.record?.media_url) foot.push(lnk(wk.task?.media === 'audio' ? 'Nghe lại bài' : 'Xem lại video', () => { recWeekId = wk.id; go('replay'); }, { 'data-act': 'replay' }));
@@ -674,42 +686,57 @@ async function runCheck() {
   stopWaiting(); const mine = checkRun;
   slowTimer = window.setTimeout(() => { slowDue = true; const b = document.getElementById('slow'); if (b) b.hidden = false; }, SLOW_MS);
   mode = 'checking'; focusNext = true; render();
+  const same = () => mine === checkRun;
+  const wait = () => new Promise(r => setTimeout(r, AGAIN_MS));
+  const waiting = (record: any) => record?.loop?.state === 'open' && record.loop.tries.find((t: any) => t.n === p.n)?.status === 'pending';
+  const keep = (record: any) => { const w = weekById(p.weekId); if (w) w.record = record; };
+  const url = '/api/speaking/check?week=' + encodeURIComponent(p.weekId) + '&try=' + p.n + (p.lost ? '&reason=reload' : '');
   let st = 0, body: any = null, ok = false;
-  for (;;) {
-    ({ status: st, body } = await api('/api/speaking/check?week=' + encodeURIComponent(p.weekId) + '&try=' + p.n,
-      p.sound ? { method: 'POST', body: p.sound, headers: { 'Content-Type': p.sound.type } } : { method: 'POST' }));
+  for (let busy = 0; ; busy += 1) {
+    ({ status: st, body } = await api(url, p.sound ? { method: 'POST', body: p.sound, headers: { 'Content-Type': p.sound.type } } : { method: 'POST' }));
     ok = st === 200 && body?.ok && body.record;
-    if (ok) { const w = weekById(p.weekId); if (w) w.record = body.record; }
-    // Still 'pending' in an open week: another request is already listening to this try. Ask again shortly.
-    const loop = ok ? body.record.loop : null;
-    if (!(loop?.state === 'open' && loop.tries.find((t: any) => t.n === p.n)?.status === 'pending') || mine !== checkRun) break;
-    await new Promise(r => setTimeout(r, AGAIN_MS));
-    if (mine !== checkRun) return;
+    if (ok) keep(body.record);
+    // 'busy_retry': the server asks for the same call again, sound and all.
+    if (body?.error !== 'busy_retry' || busy >= BUSY_TRIES || !same()) break;
+    await wait();
+    if (!same()) return;
   }
-  if (mine !== checkRun) { if (ok && pend === p) pend = null; return; }   // the child stopped waiting: keep the news, leave the screen alone
+  // Still 'pending' in an open week: another request is listening to this try. Watch the state, without sending the sound again.
+  let record = ok ? body.record : null;
+  while (waiting(record) && same()) {
+    await wait();
+    if (!same()) return;
+    const r = await api('/api/speaking/state');
+    const fresh = r.status === 200 && r.body?.ok ? r.body.weeks?.find((w: any) => w.id === p.weekId)?.record : null;
+    if (fresh && same()) { record = fresh; keep(fresh); }
+  }
+  if (!same()) { if (ok && pend === p) pend = null; return; }   // the child stopped waiting: keep the news, leave the screen alone
   stopWaiting();
   if (ok) { pend = null; discard(); checkedNow = true; go('task'); void loadState(true); return; }
   // The sound copy itself was refused (too big, wrong type): only then drop it, so the try still reaches Coach Felix.
   // Any other failure keeps it, because a video check without a body ends the week unjudged.
   if ((st === 413 || st === 415) && p.sound) { p.sound = undefined; return void runCheck(); }
-  if (st === 409 || st === 404) { pend = null; discard(); go('task'); void loadState(); return; }
-  net = { step: 'check', before: 0, text: st === 0 ? '' : body?.message ? String(body.message) : 'Máy chưa trả lời.' };
+  if ((st === 409 && body?.error !== 'busy_retry') || st === 404) { pend = null; discard(); go('task'); void loadState(); return; }
+  // Never show the server's own words here (they ask for a reload, which would lose the sound copy).
+  net = { step: 'check', before: 0, text: st === 0 ? '' : 'Máy chưa trả lời.' };
   mode = 'net'; focusNext = true; render();
 }
+/** "Chờ lâu quá?": the week ends and Coach Felix is told, even before any try was checked. */
 function tooSlow() {
-  const wk = weekById(recWeekId);
   stopWaiting();
-  if (wk?.record?.loop?.tries?.some((t: any) => t.status === 'checked')) return void heardWrong(wk.id);
-  discard(); mode = 'waited'; focusNext = true; render();
+  void heardWrong(recWeekId);
 }
+let sendingWrong = false;
 async function heardWrong(weekId: string) {
-  recWeekId = weekId; sheet = false;
+  if (sendingWrong) return;
+  recWeekId = weekId; sheet = false; sendingWrong = true;
   const { status: st, body } = await api('/api/speaking/heard-wrong?week=' + encodeURIComponent(weekId), { method: 'POST' });
+  sendingWrong = false;
   if (st === 200 && body?.ok) {
     const w = weekById(weekId); if (w && body.record) w.record = body.record;
     pend = null; discard(); go('task'); void loadState(true); return;
   }
-  if (st === 0 || st >= 500) { net = { step: 'wrong', before: 0, text: '' }; mode = 'net'; focusNext = true; render(); return; }
+  if (st === 0 || st >= 500 || body?.error === 'busy_retry') { net = { step: 'wrong', before: 0, text: st === 0 ? '' : 'Máy chưa trả lời.' }; mode = 'net'; focusNext = true; render(); return; }
   go('task'); void loadState();
 }
 let resuming = false;
@@ -723,7 +750,7 @@ async function resume() {
   const { status: st, body } = await api('/api/speaking/state');
   resuming = false;
   if (net !== at) return;
-  if (st !== 200 || !body?.ok) return;           // still no answer: stay here, never risk a second copy
+  if (st !== 200 || !body?.ok) { focusNext = true; render(); return; }   // still no answer: say so again, never risk a second copy
   const record = body.weeks?.find((w: any) => w.id === recWeekId)?.record;
   if (record?.loop && record.loop.tries.length > at.before) return sent(recWeekId, record, !!rec?.file);
   net = null;

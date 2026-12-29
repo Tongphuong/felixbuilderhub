@@ -121,3 +121,15 @@ test('the video still records when the sound copy cannot start or comes out empt
     assert.ok(r.blob?.size, JSON.stringify(fake)); assert.equal(r.sound, undefined, JSON.stringify(fake));
   }
 });
+
+test('reminders: a child with an open loop is on the list, with their own line', async () => {
+  const { waiting, reminderMessage, openLoopLine } = await import('../src/lib/speaking/reminder.mjs');
+  const classes = [{ id: 'c', current: 'w1', weeks: [{ id: 'w1', opened_at: 'x', task: {} }] }];
+  const kid = (name, status, try_n) => ({ name, class_id: 'c', link_path: '/bai-noi/#t', current: { week_id: 'w1', status, try_n } });
+  const list = waiting([kid('A', 'loop_open', 1), kid('B', 'done'), kid('C', 'none'), kid('D', 'loop_open', 3)], '', classes);
+  assert.deepEqual(list.map(s => s.name), ['A', 'C', 'D']);
+  assert.equal(openLoopLine(list[0]), 'Con đang làm dở bài tuần này (còn 2 lượt).');
+  assert.equal(openLoopLine(list[2]), 'Con đang làm dở bài tuần này.');
+  assert.equal(openLoopLine(list[1]), '');
+  assert.match(reminderMessage(list[0], 'https://x.test'), /Con đang làm dở bài tuần này \(còn 2 lượt\)\. .*https:\/\/x\.test\/bai-noi\/#t/);
+});

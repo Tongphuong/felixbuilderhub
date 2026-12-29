@@ -5,7 +5,7 @@ import { h, mount } from './speaking/dom';
 import { copyDeck } from './speaking/deck-copy';
 import { bestTry, checkRows, clock, highlight, loopStatus, tryByN, whenVi } from '../lib/speaking/format.mjs';
 import { parsePlanText, planDiff } from '../lib/speaking/plan-import.mjs';
-import { reminderAll, reminderMessage, statusKey, statusLabel, waiting } from '../lib/speaking/reminder.mjs';
+import { openLoopLine, reminderAll, reminderMessage, statusKey, statusLabel, waiting } from '../lib/speaking/reminder.mjs';
 
 const root = document.getElementById('adm') as HTMLElement;
 type View = 'mark' | 'roster' | 'plan' | 'remind';
@@ -249,11 +249,12 @@ function markForm(s: any, c: any, week: any, rec: any) {
     }
   }
   const open = rec.loop?.state === 'open';
-  if (open) box.append(h('p', { class: 'msg', role: 'status' }, 'Con chưa làm xong (lượt ' + rec.loop.tries.length + '/3) — thầy vẫn chấm được.'));
+  if (open) box.append(h('p', { class: 'msg', role: 'status' }, 'Con chưa làm xong (lượt ' + rec.loop.tries.length + '/3). Thầy chấm bây giờ thì tuần này của con sẽ kết thúc.'));
   const row = h('div', { class: 'inline', style: 'margin-top:20px' },
     h('button', { type: 'button', class: 'btn', 'data-act': 'save', disabled: f.saving || null, onclick: () => void saveMark(s, week, rec, c) }, rec.mark ? 'Lưu lại và gửi cho con' : 'Lưu và gửi cho con'));
-  if (rec.mark) row.append(h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'unmark', onclick: () => void unmark(s, week, rec) }, 'Mở khóa cho con quay lại'));
+  if (rec.mark) row.append(h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'unmark', onclick: () => void unmark(s, week, rec) }, rec.loop ? 'Bỏ chấm' : 'Mở khóa cho con quay lại'));
   box.append(row);
+  if (rec.mark && rec.loop) box.append(h('p', { class: 'mut sm' }, 'Con vẫn xem được bài, tuần này không mở lại.'));
   if (rec.mark) box.append(h('p', { class: 'mut sm' }, 'Đã chấm ' + whenVi(rec.mark.marked_at) + '. Con đang thấy lời nhận xét này.'));
   return box;
 }
@@ -272,13 +273,14 @@ async function saveMark(s: any, week: any, rec: any, c: any) {
   const r = await call('POST', 'mark', body);
   f.saving = false;
   if (r.body?.ok) { await refresh(rec.id); return say('ok', 'Đã lưu. Con sẽ thấy nhận xét ngay khi mở link.'); }
-  if (r.status === 409 && r.body?.error === 'record_changed') { await loadRecords(true); drafts.delete(rec.id); return say('err', 'Con vừa nộp lại bài khác. Thầy xem bài mới rồi chấm lại nhé.'); }
+  if (r.status === 409 && r.body?.error === 'record_changed') { await loadRecords(true); drafts.delete(rec.id); return say('err', 'Bài này vừa thay đổi. Thầy mở lại bài mới nhất rồi chấm nhé.'); }
   say('err', errText(r));
 }
 async function unmark(s: any, week: any, rec: any) {
-  if (!confirm('Mở khóa để ' + s.name + ' quay lại bài này? Nhận xét hiện tại sẽ bị gỡ khỏi trang của con.')) return;
+  if (!confirm(rec.loop ? 'Bỏ chấm bài của ' + s.name + '? Nhận xét hiện tại sẽ bị gỡ khỏi trang của con. Con vẫn xem được bài, tuần này không mở lại.'
+    : 'Mở khóa để ' + s.name + ' quay lại bài này? Nhận xét hiện tại sẽ bị gỡ khỏi trang của con.')) return;
   const r = await call('POST', 'unmark', { student_id: s.id, week_id: week.id, record_id: rec.id });
-  if (r.body?.ok) { await refresh(rec.id); return say('ok', 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
+  if (r.body?.ok) { await refresh(rec.id); return say('ok', rec.loop ? 'Đã bỏ chấm bài của ' + s.name + '.' : 'Đã mở khóa. ' + s.name + ' có thể quay lại.'); }
   say('err', errText(r));
 }
 
@@ -384,10 +386,10 @@ function remindView(): Node[] {
     h('option', { value: '' }, 'Tất cả các lớp'), ...(A.classes || []).map((c: any) => h('option', { value: c.id }, c.name))) as HTMLSelectElement;
   csel.value = classId; out.push(csel);
   if (!list.length) return [...out, h('p', { class: 'empty', role: 'status' }, 'Ai cũng nộp bài rồi. Giỏi quá!')];
-  out.push(h('p', { class: 'mut' }, list.length + ' bạn chưa nộp: ' + list.map((s: any) => s.name).join(', ') + '.'),
+  out.push(h('p', { class: 'mut' }, list.length + ' bạn chưa nộp xong: ' + list.map((s: any) => s.name).join(', ') + '.'),
     h('button', { type: 'button', class: 'btn', 'data-act': 'copy-all', onclick: async () => { await copy(reminderAll(list, location.origin)); say('ok', 'Đã chép tin nhắn cho ' + list.length + ' bạn. Thầy dán vào Zalo nhé.'); } }, 'Chép tin nhắn cho tất cả'));
   const ul = h('ul', { class: 'rows' });
-  for (const s of list) ul.append(h('li', {}, h('span', { class: 'nm' }, s.name), h('button', { type: 'button', class: 'btn btn--o', onclick: async () => { await copy(reminderMessage(s, location.origin)); say('ok', 'Đã chép tin nhắn cho ' + s.name + '.'); } }, 'Chép tin nhắn')));
+  for (const s of list) ul.append(h('li', {}, h('span', { class: 'nm' }, s.name, openLoopLine(s) ? h('span', { class: 'mut sm', style: 'display:block' }, openLoopLine(s)) : null), h('button', { type: 'button', class: 'btn btn--o', onclick: async () => { await copy(reminderMessage(s, location.origin)); say('ok', 'Đã chép tin nhắn cho ' + s.name + '.'); } }, 'Chép tin nhắn')));
   out.push(ul);
   return out;
 }
