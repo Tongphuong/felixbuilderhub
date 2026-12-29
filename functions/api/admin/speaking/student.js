@@ -4,6 +4,14 @@ import { loadPlan, loadRecord, loadRoster, newestFirst } from '../../../lib/spea
 import { makeUrlSigner } from '../../../lib/speaking/media.mjs';
 import { ID } from '../../../lib/speaking/validate.mjs';
 
+/** The first and best tries get a playable URL (the marking page shows them side by side). */
+async function adminLoop(loop, urlFor) {
+  return {
+    ...loop,
+    tries: await Promise.all(loop.tries.map(async (t) => ({ ...t, media_url: t.key && (t.n === loop.first || t.n === loop.best) ? await urlFor(t.key) : null }))),
+  };
+}
+
 export async function onRequestGet(context) {
   return guarded(async () => {
     const gate = adminGate(context);
@@ -21,7 +29,7 @@ export async function onRequestGet(context) {
       try { r = await loadRecord(bucket, student.id, w.id); } catch { r = { state: 'bad' }; }
       if (r.state === 'missing') return;
       records[i] = r.state === 'ok'
-        ? { week_id: w.id, title: w.title, ...r.record, media_url: await urlFor(r.record.key) }
+        ? { week_id: w.id, title: w.title, ...r.record, ...(r.record.loop ? { loop: await adminLoop(r.record.loop, urlFor) } : {}), media_url: await urlFor(r.record.key) }
         : { week_id: w.id, title: w.title, unreadable: true, message: 'Không đọc được bài này', media_url: null };
     }));
     return ok({ records: records.filter(Boolean) });

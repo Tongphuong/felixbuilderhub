@@ -111,8 +111,22 @@ export const currentWeek = (weeks) => openedWeeks(weeks).find((w) => w.task) ?? 
 export const recordKey = (sid, weekId) => `work/${sid}/${weekId}/record.json`;
 export const uploadsKey = (sid, date) => `work/${sid}/uploads-${date}.json`;
 const WORK_KEY_OK = /^work\/s_[a-z0-9]{10}\/w\d{2}\/r_[a-z0-9]{12}\.[a-z0-9]{2,4}$/;
+const workKeyOk = (key, sid, weekId) => typeof key === 'string' && WORK_KEY_OK.test(key) && key.startsWith(`work/${sid}/${weekId}/`);
+const LOOP_STATES = ['open', 'done', 'help', 'heard_wrong', 'no_check'];
+const TRY_STATUS = ['pending', 'checked', 'check_failed'];
+const checkOk = (c) => c && typeof c.id === 'string' && typeof c.met === 'boolean' && typeof c.quote === 'string';
+function loopShapeOk(loop, sid, weekId) {
+  const numberOk = (n) => n === null || (Number.isInteger(n) && n >= 1 && n <= loop.tries.length);
+  return loop && LOOP_STATES.includes(loop.state) && (loop.ended_at === null || typeof loop.ended_at === 'string') &&
+    Array.isArray(loop.tries) && loop.tries.length >= 1 && loop.tries.length <= 3 && loop.first === 1 && numberOk(loop.best) &&
+    loop.tries.every((t, i) => t && t.n === i + 1 && ID.rec.test(t.id) && (t.key === null || workKeyOk(t.key, sid, weekId)) &&
+      typeof t.type === 'string' && Number.isFinite(t.size) && Number.isFinite(t.duration_s) && typeof t.sent_at === 'string' &&
+      TRY_STATUS.includes(t.status) && (t.checking_at === undefined || typeof t.checking_at === 'string') && (t.transcript === null || typeof t.transcript === 'string') &&
+      (t.checks === null ? t.status !== 'checked' : Array.isArray(t.checks) && t.checks.every(checkOk)) &&
+      (t.fix === null || (t.fix && typeof t.fix.en === 'string' && typeof t.fix.vi === 'string')));
+}
 export function recordShapeOk(r, sid, weekId) {
-  return r && ID.rec.test(r.id) && typeof r.key === 'string' && WORK_KEY_OK.test(r.key) && r.key.startsWith(`work/${sid}/${weekId}/`) &&
+  return r && ID.rec.test(r.id) && workKeyOk(r.key, sid, weekId) && (r.loop === undefined || loopShapeOk(r.loop, sid, weekId)) &&
     typeof r.type === 'string' && Number.isFinite(r.size) && typeof r.sent_at === 'string' && Number.isInteger(r.tries) &&
     Number.isFinite(r.duration_s) && (r.mark === null || (r.mark && typeof r.mark === 'object' && typeof r.mark.fix === 'string'));
 }
@@ -149,11 +163,33 @@ export async function getMediaKey(bucket) {
   throw new Error('media_key_busy');
 }
 
-/** The record as the child sees it (ChildWeek.record). */
+export async function deleteKeys(bucket, keys) {
+  for (const key of keys) { try { await bucket.delete(key); } catch { /* unreferenced private object */ } }
+}
+
+/** The opened week with a task, or null. */
+export async function openTaskWeek(bucket, classId, weekId) {
+  if (!ID.week.test(weekId)) return null;
+  const week = (await loadPlan(bucket, classId)).find((w) => w.id === weekId);
+  return week?.opened_at && week.task ? week : null;
+}
+
+async function childLoop(loop, urlFor) {
+  return {
+    state: loop.state, ended_at: loop.ended_at, best: loop.best,
+    tries: await Promise.all(loop.tries.map(async (t) => ({
+      n: t.n, sent_at: t.sent_at, duration_s: t.duration_s, status: t.status, transcript: t.transcript, checks: t.checks, fix: t.fix,
+      media_url: t.key ? await urlFor(t.key) : null,
+    }))),
+  };
+}
+
+/** The record as the child sees it (ChildWeek.record). `loop` only on rubric weeks. */
 export async function childRecord(record, urlFor) {
   return {
     sent_at: record.sent_at, duration_s: record.duration_s, type: record.type, media_url: await urlFor(record.key),
     locked: record.mark !== null,
+    ...(record.loop ? { loop: await childLoop(record.loop, urlFor) } : {}),
     mark: record.mark ? {
       good: record.mark.good ?? '', fix: record.mark.fix, level: record.mark.level ?? null, correct10: record.mark.correct10 ?? null,
       weakest: record.mark.weakest ?? null, band: record.mark.band ?? null,

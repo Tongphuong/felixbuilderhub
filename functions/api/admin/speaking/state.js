@@ -26,17 +26,22 @@ export async function onRequestGet(context) {
     });
     const students = await Promise.all(roster.students.map(async (s) => {
       const week = currentByClass.get(s.class_id);
-      let status = 'none', sentAt = null;
+      let status = 'none', sentAt = null, tryN = null;
       if (week) {
         try {
           const r = await loadRecord(bucket, s.id, week.id);
           if (r.state === 'bad') status = 'unreadable';
-          else if (r.record) { status = r.record.mark ? 'marked' : 'sent'; sentAt = r.record.sent_at; }
+          else if (r.record) {
+            const { mark, loop } = r.record;
+            status = mark ? 'marked' : !loop ? 'sent' : loop.state === 'open' ? 'loop_open' : loop.state;
+            if (status === 'loop_open') tryN = loop.tries.length;
+            sentAt = r.record.sent_at;
+          }
         } catch { status = 'unreadable'; }
       }
       return {
         id: s.id, class_id: s.class_id, name: s.name, paused: s.paused === true, link_path: `/bai-noi/#${s.token}`,
-        current: { week_id: week ? week.id : null, status, sent_at: sentAt },
+        current: { week_id: week ? week.id : null, status, sent_at: sentAt, ...(tryN ? { try_n: tryN } : {}) },
       };
     }));
     return ok({ storage: true, classes, students });
