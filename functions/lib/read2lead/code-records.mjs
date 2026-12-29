@@ -2,7 +2,6 @@
 // and the codes list and the clean-up share the activity reading.
 //
 // Not covered here, on purpose:
-//  - R2 objects (osad/subs/{CODE}/ homework videos, portfolio/{CODE}/ videos): the delete routes have no R2 binding.
 //  - shared lists that only MENTION a code (gift queue, class attendance, honors, leaderboard cache).
 //  - rows keyed by something else (rl:{ip}, convo-session:{id}: minutes-long).
 import { isAccessCodeKey, progressKey, vietnamDateKey } from '../../api/_read2lead-v2-state.js';
@@ -18,6 +17,11 @@ const LISTED_PREFIXES = Object.freeze(['parent_tasks:', 'convo-daily:', 'dropoff
 // SELF_SAY_RATE_PREFIX / SAY_RATE_PREFIX, written out: importing those routes would pull the speech engines into
 // every admin route. tests/admin-cleanup.test.mjs pins them to the originals.
 export const SAY_COUNTER_PREFIXES = Object.freeze(['selfsay-rl:', 'hwsay-rl:']);
+// The child's own files in R2 (R2L_MEDIA): homework videos and portfolio videos.
+const codeFolders = (code) => [`osad/subs/${code}/`, `portfolio/${code}/`];
+const R2_DELETE_BATCH = 1000;
+export const FILES_FAILED = Object.freeze({ ok: false, error: 'storage_error', message: 'Chưa xóa được video của mã này nên mã vẫn còn. Thử lại nhé.' });
+export class CodeFilesError extends Error {}
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const progressKv = (env) => env.READ2LEAD_PROGRESS || env.READ2LEAD_CODES;
@@ -77,9 +81,37 @@ export async function scanCodeKeys(kv, codes) {
   return found;
 }
 
-/** Deletes every record of one child. `scanned` = scanCodeKeys() output. Returns how many keys existed. */
+/**
+ * Removes the child's R2 files and returns how many there were. A missing binding or any R2 failure throws
+ * CodeFilesError: the caller must not go on to delete the records, or the files would be left with nothing
+ * pointing at them. The trailing slash keeps ABC from matching ABCD.
+ */
+async function deleteCodeFiles(env, code) {
+  try {
+    const bucket = env.R2L_MEDIA;
+    const keys = [];
+    for (const prefix of codeFolders(normalizeCode(code))) {
+      let cursor;
+      do {
+        const page = await bucket.list({ prefix, cursor });
+        keys.push(...page.objects.map((object) => object.key).filter((key) => key.startsWith(prefix)));
+        cursor = page.truncated ? page.cursor : null;
+      } while (cursor);
+    }
+    for (let i = 0; i < keys.length; i += R2_DELETE_BATCH) await bucket.delete(keys.slice(i, i + R2_DELETE_BATCH));
+    return keys.length;
+  } catch (cause) {
+    throw new CodeFilesError('code_files_not_deleted', { cause });
+  }
+}
+
+/**
+ * Deletes every file and record of one child: R2 files first, the code record last. `scanned` = scanCodeKeys()
+ * output. Returns { removed: keys that existed, files_removed }.
+ */
 export async function deleteCodeRecords(env, code, record, scanned) {
   const kv = env.READ2LEAD_CODES;
+  const filesRemoved = await deleteCodeFiles(env, code);
   const index = await readJson(kv, `r2l_links:${code}`);
   const tokens = (Array.isArray(index) ? index : []).map((entry) => entry?.token).filter(Boolean);
   const listed = (scanned.get(normalizeCode(code)) || []).map((key) => ({ space: 'codes', key }));
@@ -90,7 +122,7 @@ export async function deleteCodeRecords(env, code, record, scanned) {
     await store.delete(key);
     removed += 1;
   }
-  return removed;
+  return { removed, files_removed: filesRemoved };
 }
 
 /** Map(CODE -> class) of every child who is in a class. */

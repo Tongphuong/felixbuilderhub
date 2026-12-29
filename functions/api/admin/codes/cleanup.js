@@ -4,7 +4,7 @@
 
 import { isAccessCodeKey } from '../../_read2lead-v2-state.js';
 import { json, normalizeCode } from '../_classes.js';
-import { classByCode, cleanupCandidate, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
+import { CodeFilesError, FILES_FAILED, classByCode, cleanupCandidate, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
 
 const MAX_CODES = 200;
 const BAD_CODES = { ok: false, error: 'codes_invalid', message: 'Danh sách mã không hợp lệ (tối đa 200 mã mỗi lần).' };
@@ -43,17 +43,18 @@ async function remove(env, codes) {
   const scanned = await scanCodeKeys(kv, codes);
   const deleted = [];
   const skipped = [];
+  let filesRemoved = 0;
   for (const code of codes) {
     const record = isAccessCodeKey(code) ? await readRecord(kv, code) : null;
     if (!record) skipped.push({ code, reason: 'not_found' });
     else if (classes.has(normalizeCode(code))) skipped.push({ code, reason: 'in_class' });
     else if (!await cleanupCandidate(env, code, record, classes)) skipped.push({ code, reason: 'no_longer_matches' });
     else {
-      await deleteCodeRecords(env, code, record, scanned);
+      filesRemoved += (await deleteCodeRecords(env, code, record, scanned)).files_removed;
       deleted.push(code);
     }
   }
-  return json({ ok: true, deleted, skipped });
+  return json({ ok: true, deleted, skipped, files_removed: filesRemoved });
 }
 
 export async function onRequestPost(context) {
@@ -78,7 +79,9 @@ export async function onRequestPost(context) {
 
   try {
     return dry === true ? await dryRun(env) : await remove(env, [...new Set(codes.map((code) => code.trim()))]);
-  } catch {
+  } catch (error) {
+    // 5xx: the account host then commits none of this request's record deletes, so it can simply be run again.
+    if (error instanceof CodeFilesError) return json(FILES_FAILED, 502);
     return json({ ok: false, error: 'server_error', message: 'Chưa dọn được. Thử lại nhé.' }, 500);
   }
 }

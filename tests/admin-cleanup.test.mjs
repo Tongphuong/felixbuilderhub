@@ -37,6 +37,26 @@ function makeKv(initial = {}) {
   };
 }
 
+/** An R2 mock: prefix listing in pages of 1000 with a cursor, array delete capped at 1000 like the real one. */
+function makeR2(keys = []) {
+  const objects = new Set(keys);
+  return {
+    objects, batches: [], fail: null,
+    async list({ prefix = '', cursor } = {}) {
+      if (this.fail === 'list') throw new Error('r2 down');
+      const rest = [...objects].filter((k) => k.startsWith(prefix) && (!cursor || k > cursor)).sort();
+      const page = rest.slice(0, 1000);
+      return { objects: page.map((key) => ({ key })), truncated: rest.length > 1000, cursor: rest.length > 1000 ? page.at(-1) : undefined };
+    },
+    async delete(batch) {
+      if (this.fail === 'delete') throw new Error('r2 down');
+      assert.ok(Array.isArray(batch) && batch.length <= 1000, 'array form, at most 1000 keys');
+      this.batches.push(batch.length);
+      for (const key of batch) objects.delete(key);
+    },
+  };
+}
+
 const code = (extra = {}) => ({
   origin: 'self_serve', issued_at: daysAgo(40), expires_at: daysAgo(-100), last_used_at: null,
   student_profile: { student_name: 'Kid' }, progress: { packs_created: 0 }, ...extra,
@@ -128,7 +148,7 @@ test('delete re-checks every code and removes only the ones that still match', a
     'progress:R2L-USED-1111': { schema_version: 2 },
   });
   const keep = [...kv.values].filter(([k]) => !k.includes('R2L-GONE-1111') && !k.includes('tok-R2L-GONE') && !k.includes('task-R2L-GONE'));
-  const out = await call(cleanup, { READ2LEAD_CODES: kv }, {
+  const out = await call(cleanup, { READ2LEAD_CODES: kv, R2L_MEDIA: makeR2() }, {
     body: { dry_run: false, codes: ['R2L-GONE-1111', 'R2L-CLASS-1111', 'R2L-USED-1111', 'R2L-NOPE-0000', 'admin:classes:v1', 'R2L-GONE-1111'] },
   });
   assert.deepEqual(out.body, { ok: true, deleted: ['R2L-GONE-1111'], skipped: [
@@ -136,7 +156,7 @@ test('delete re-checks every code and removes only the ones that still match', a
     { code: 'R2L-USED-1111', reason: 'no_longer_matches' },
     { code: 'R2L-NOPE-0000', reason: 'not_found' },
     { code: 'admin:classes:v1', reason: 'not_found' },
-  ] });
+  ], files_removed: 0 });
   assert.deepEqual([...kv.values], keep, 'every record of the deleted code is gone and nothing else');
 });
 
@@ -161,8 +181,8 @@ test('single delete removes every record of that child and nothing of another', 
   const progressKv = makeKv({ 'progress:R2L-GONE-1111': { schema_version: 2 } });
   kv.values.delete('progress:R2L-GONE-1111');
   const other = [...kv.values].filter(([k]) => /11112/.test(k));
-  const out = await call(deleteCode, { READ2LEAD_CODES: kv, READ2LEAD_PROGRESS: progressKv }, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } });
-  assert.deepEqual(out.body, { ok: true, code: 'R2L-GONE-1111', removed: Object.keys(everything('R2L-GONE-1111')).length });
+  const out = await call(deleteCode, { READ2LEAD_CODES: kv, READ2LEAD_PROGRESS: progressKv, R2L_MEDIA: makeR2() }, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } });
+  assert.deepEqual(out.body, { ok: true, code: 'R2L-GONE-1111', removed: Object.keys(everything('R2L-GONE-1111')).length, files_removed: 0 });
   assert.deepEqual([...kv.values], other);
   assert.equal(progressKv.values.size, 0);
 });
@@ -213,7 +233,8 @@ test('the unified account host serves clean-up, full delete and class delete', a
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   const transaction = (work) => { db.exec('BEGIN'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
-  const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD: 'pw' } });
+  const media = makeR2(['osad/subs/R2L-ONE-1111/a.mp4', 'portfolio/R2L-TWO-2222/b.mp4', 'homework/class-a/c.jpg']);
+  const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD: 'pw', R2L_MEDIA: media } });
   const rows = (ns) => db.prepare('SELECT key FROM read2lead_account_kv WHERE namespace=? ORDER BY key').all(ns).map((r) => r.key);
   const put = (key, value, ns = 'codes') => db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run(ns, key, JSON.stringify(value));
   const send = async (path, method, body) => {
@@ -231,9 +252,49 @@ test('the unified account host serves clean-up, full delete and class delete', a
 
   const dry = await send('/api/admin/codes/cleanup', 'POST', { dry_run: true });
   assert.deepEqual(dry.body.groups.test.map((i) => i.code).sort(), ['R2L-ONE-1111', 'R2L-TWO-2222']);
-  assert.deepEqual((await send('/api/admin/codes/cleanup', 'POST', { dry_run: false, codes: ['R2L-ONE-1111'] })).body.deleted, ['R2L-ONE-1111']);
-  assert.equal((await send('/api/admin/codes/R2L-TWO-2222', 'DELETE')).body.removed, 3);
+  const before = rows('codes');
+  media.fail = 'delete';
+  assert.equal((await send('/api/admin/codes/cleanup', 'POST', { dry_run: false, codes: ['R2L-ONE-1111', 'R2L-TWO-2222'] })).status, 502);
+  assert.equal((await send('/api/admin/codes/R2L-TWO-2222', 'DELETE')).status, 502);
+  assert.deepEqual(rows('codes'), before, 'no record goes while its files are still there');
+  media.fail = null;
+  const cleaned = await send('/api/admin/codes/cleanup', 'POST', { dry_run: false, codes: ['R2L-ONE-1111'] });
+  assert.deepEqual([cleaned.body.deleted, cleaned.body.files_removed], [['R2L-ONE-1111'], 1]);
+  const single = await send('/api/admin/codes/R2L-TWO-2222', 'DELETE');
+  assert.deepEqual([single.body.removed, single.body.files_removed], [3, 1]);
+  assert.deepEqual([...media.objects], ['homework/class-a/c.jpg']);
   assert.equal((await send('/api/admin/classes/class-a', 'DELETE')).body.ok, true);
   assert.deepEqual(rows('codes'), ['admin:classes:v1']);
   assert.deepEqual(rows('progress'), []);
+});
+
+test('code delete removes that code\'s videos only, over more than 1000 files', async () => {
+  const kv = makeKv({ 'R2L-ABC': code({ is_test: true }), 'R2L-ABCD': code({ is_test: true }) });
+  const others = ['osad/subs/R2L-ABCD/1.mp4', 'portfolio/R2L-ABCD/2.mp4', 'portfolio/old.mp4', 'homework/class-a/3.jpg', 'osad/stories/s.mp4'];
+  const mine = [...Array.from({ length: 2100 }, (_, i) => `osad/subs/R2L-ABC/${String(i).padStart(4, '0')}.mp4`), 'portfolio/R2L-ABC/p.mp4'];
+  const media = makeR2([...mine, ...others]);
+  const out = await call(deleteCode, { READ2LEAD_CODES: kv, R2L_MEDIA: media }, { method: 'DELETE', params: { code: 'R2L-ABC' } });
+  assert.deepEqual(out.body, { ok: true, code: 'R2L-ABC', removed: 1, files_removed: 2101 });
+  assert.deepEqual([...media.objects].sort(), [...others].sort());
+  assert.deepEqual(media.batches, [1000, 1000, 101]);
+  assert.deepEqual([...kv.values.keys()], ['R2L-ABCD']);
+});
+
+test('no R2 binding or an R2 failure: the delete fails and every record stays', async () => {
+  const kv = makeKv(everything('R2L-GONE-1111'));
+  const before = [...kv.values];
+  const video = 'osad/subs/R2L-GONE-1111/a.mp4';
+  const broken = [undefined, Object.assign(makeR2([video]), { fail: 'list' }), Object.assign(makeR2([video]), { fail: 'delete' })];
+  for (const media of broken) {
+    const env = { READ2LEAD_CODES: kv, R2L_MEDIA: media };
+    for (const out of [
+      await call(deleteCode, env, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } }),
+      await call(cleanup, env, { body: { dry_run: false, codes: ['R2L-GONE-1111'] } }),
+    ]) {
+      assert.equal(out.status, 502);
+      assert.equal(out.body.error, 'storage_error');
+      assert.match(out.body.message, /video/);
+    }
+    assert.deepEqual([...kv.values], before);
+  }
 });
