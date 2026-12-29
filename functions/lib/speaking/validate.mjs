@@ -84,7 +84,49 @@ function textField(value, label, { max, min = 0, week }) {
   return good(text);
 }
 
-/** Task = { question, hint, steps:[{label, starter}] (3-6), media, max_s (5-150), due }. `week` names it in errors. */
+/** SPK-LOOP rubric: 2-4 checks, ids c1-c4, unique. Only the fields of each check's kind are kept. */
+function validateRubric(rubric, maxS, week) {
+  if (!Array.isArray(rubric) || rubric.length < 2 || rubric.length > 4) return bad('plan_invalid', `${week}: "rubric" cần từ 2 đến 4 tiêu chí.`);
+  const seen = new Set();
+  const out = [];
+  for (const [i, c] of rubric.entries()) {
+    const at = `rubric[${i}]`;
+    if (!c || typeof c !== 'object' || !/^c[1-4]$/.test(c.id) || seen.has(c.id)) return bad('plan_invalid', `${week}: "${at}.id" phải là c1 đến c4 và không trùng.`);
+    seen.add(c.id);
+    const item = { id: c.id, kind: c.kind };
+    for (const key of ['label', 'fix_en', 'fix_vi']) {
+      const t = textField(c[key], `${at}.${key}`, { max: 160, min: 1, week });
+      if (!t.ok) return t;
+      item[key] = t.value;
+    }
+    if (c.kind === 'phrases') {
+      if (!Array.isArray(c.phrases) || c.phrases.length < 1 || c.phrases.length > 8) return bad('plan_invalid', `${week}: "${at}.phrases" cần từ 1 đến 8 cụm từ.`);
+      item.phrases = [];
+      for (const [k, p] of c.phrases.entries()) {
+        const t = textField(p, `${at}.phrases[${k}]`, { max: 60, min: 1, week });
+        if (!t.ok) return t;
+        if (!/[\p{L}\p{N}]/u.test(t.value)) return bad('plan_invalid', `${week}: "${at}.phrases[${k}]" phải có chữ.`);
+        item.phrases.push(t.value);
+      }
+      if (!isInt(c.min, 1, item.phrases.length)) return bad('plan_invalid', `${week}: "${at}.min" phải là số từ 1 đến ${item.phrases.length}.`);
+      item.min = c.min;
+    } else if (c.kind === 'idea') {
+      const t = textField(c.meaning, `${at}.meaning`, { max: 300, min: 10, week });
+      if (!t.ok) return t;
+      if (length(t.value) < 10) return bad('plan_invalid', `${week}: "${at}.meaning" cần ít nhất 10 ký tự.`);
+      item.meaning = t.value;
+    } else if (c.kind === 'min_seconds') {
+      if (!isInt(c.seconds, 5, maxS)) return bad('plan_invalid', `${week}: "${at}.seconds" phải là số giây từ 5 đến ${maxS}.`);
+      item.seconds = c.seconds;
+    } else {
+      return bad('plan_invalid', `${week}: "${at}.kind" phải là phrases, idea hoặc min_seconds.`);
+    }
+    out.push(item);
+  }
+  return good(out);
+}
+
+/** Task = { question, hint, steps:[{label, starter}] (3-6), media, max_s (5-150), due, rubric? }. `week` names it in errors. */
 export function validateTask(task, week = 'Bài') {
   if (!task || typeof task !== 'object' || Array.isArray(task)) return bad('plan_invalid', `${week}: bài nói phải là một nhóm thông tin.`);
   const q = textField(task.question, 'question', { max: 600, min: 1, week });
@@ -106,7 +148,13 @@ export function validateTask(task, week = 'Bài') {
   if (task.media !== 'video' && task.media !== 'audio') return bad('plan_invalid', `${week}: "media" phải là video hoặc audio.`);
   if (!isInt(task.max_s, 5, 150)) return bad('plan_invalid', `${week}: "max_s" phải là số giây từ 5 đến 150.`);
   if (!isDate(task.due)) return bad('plan_invalid', `${week}: "due" phải có dạng YYYY-MM-DD.`);
-  return good({ question: q.value, hint: hint.value, steps, media: task.media, max_s: task.max_s, due: task.due });
+  const out = { question: q.value, hint: hint.value, steps, media: task.media, max_s: task.max_s, due: task.due };
+  if (task.rubric !== undefined && task.rubric !== null) {
+    const rubric = validateRubric(task.rubric, task.max_s, week);
+    if (!rubric.ok) return rubric;
+    out.rubric = rubric.value;
+  }
+  return good(out);
 }
 
 /** Deck = { title, doc, from?, to? }. from/to are 1-based page numbers, both optional. */

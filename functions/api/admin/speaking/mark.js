@@ -16,6 +16,7 @@ export async function onRequestPost(context) {
     if (!roster.students.some((s) => s.id === body.student_id)) return fail(404, 'student_not_found', 'Không tìm thấy học sinh này.');
     const r = await updateJson(gate.bucket, recordKey(body.student_id, body.week_id), (cur) => {
       if (!cur || !recordShapeOk(cur, body.student_id, body.week_id)) return { abort: fail(404, 'record_unreadable', 'Không đọc được bài này.') };
+      if (cur.loop?.state === 'open') return { abort: fail(409, 'loop_open', 'Con đang làm bài này dở. Thầy chấm sau khi con làm xong nhé.') };
       if (cur.id !== body.record_id) return { abort: fail(409, 'record_changed', 'Con vừa gửi lại bài khác. Thầy mở lại bài mới nhất rồi chấm nhé.') };
       return { write: { ...cur, mark: { ...mark.value, marked_at: new Date(clock(context)).toISOString() } } };
     });

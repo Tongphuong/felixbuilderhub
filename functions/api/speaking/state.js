@@ -3,6 +3,9 @@ import { authChild, clock, fail, guarded, ok } from '../../lib/speaking/access.m
 import { childRecord, currentWeek, loadManifest, loadPlan, loadRecord, openedWeeks, slideKey, deckStoreId } from '../../lib/speaking/store.mjs';
 import { makeUrlSigner } from '../../lib/speaking/media.mjs';
 
+/** The child sees each check's label only, never the phrases, the meaning or the fixes in advance. */
+const childTask = (task) => (task?.rubric ? { ...task, rubric: task.rubric.map((c) => ({ id: c.id, label: c.label })) } : task);
+
 export async function onRequestGet(context) {
   return guarded(async () => {
     const auth = await authChild(context);
@@ -41,7 +44,7 @@ export async function onRequestGet(context) {
         }
       }
       childWeeks.push({
-        id: w.id, title: w.title, starts: w.starts, kind: w.kind, task: w.task,
+        id: w.id, title: w.title, starts: w.starts, kind: w.kind, task: childTask(w.task),
         record: records[i] ? await childRecord(records[i], urlFor) : null, lessons,
       });
     }
