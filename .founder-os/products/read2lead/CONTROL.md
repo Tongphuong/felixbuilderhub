@@ -145,7 +145,14 @@
 - Done when: step 1 — style choices + the full journey drawn and approved by Phương; build — loop live after Buffet, a pretend-child check on the real site (then deleted) and his "deploy".
 - Weekly checks (rubrics): APPROVED by Phương 2026-12-29 ("approved, the weekly checks look good"). File is kept off the repo at `~/talklab-build-tmp/next/rubrics-13w-APPROVED-2026-12-29.json`. Load them into the live plan only AFTER the new screens are live, and on his word that day.
 - Token budget: Steve pictures ~120k; build estimated in the spec. Runtime cost: Workers AI (Whisper + gpt-oss-120b) well under USD 1/month.
-- Status: active — step 2 (spec + build). Pictures APPROVED by Phương 2026-12-29: "yes, approved, start building". Step 1 history: round A: Phương picked style A "Phòng tối" (dark, calm) 2026-12-29 ("go with the dark calm style"); round B drawn 2026-12-29 (`_ops/outbox/speaking-loop/journey.png`, `screens-390.png`, `screens-1280.png`). Phương's choices 2026-12-29: marking page = first try + best try (most checks passed, tie → later); after Done or 3 tries the week is closed; Vietnamese buttons/messages for all students incl. IELTS.
+- Status: active — step 3 (BUILT + REVIEWED). Phương 2026-12-29: "deploy, i'll test later" → release (Pages, push main). His tests (iPhone video week) come later; Elon's live pretend-child check waits for the admin password from him.
+  - Merged on local main: Mark 44312ae0 (Buffet approve on 1e1484fb) and Steve aea32331 (Buffet approve on f34ed535). Reports are in ~/.claude/company-os/reviews/felixbuilderhub/.
+  - Local main: build OK, npm test 5141 pass / 0 fail, e2e 48/48. Both lanes are closed.
+  - Spec: `_ops/specs/SPEC_SPEAKING_LOOP.md`, with the §4 amendments.
+  - Release: Pages only (push main).
+  - After release: (1) Elon's live check with a pretend class and child, then remove only those entries; (2) Phương tests one video rubric week on a real iPhone; (3) load the 13-week plan + approved rubrics, on his word.
+  - Not verifiable here: real Workers AI reply shapes and the Whisper size limit, real Telegram, an iPhone running two MediaRecorders.
+- Step 2 history: pictures APPROVED by Phương 2026-12-29: "yes, approved, start building". Step 1 history: round A: Phương picked style A "Phòng tối" (dark, calm) 2026-12-29 ("go with the dark calm style"); round B drawn 2026-12-29 (`_ops/outbox/speaking-loop/journey.png`, `screens-390.png`, `screens-1280.png`). Phương's choices 2026-12-29: marking page = first try + best try (most checks passed, tie → later); after Done or 3 tries the week is closed; Vietnamese buttons/messages for all students incl. IELTS.
 
 ## Live task — SPK-HW (live since 2026-12-22; Part 0 of the learning hub)
 
