@@ -1,4 +1,5 @@
-// POST /api/speaking/check?week={id}&try={n}  (SPK-LOOP §4.2). Body: the sound copy for video tasks, empty for audio tasks.
+// POST /api/speaking/check?week={id}&try={n}[&reason=reload]  (SPK-LOOP §4.2). Body: the sound copy for video tasks, empty for audio tasks.
+// reason=reload + empty body on a video try = the page lost the sound: that try fails, but the child may record again.
 // Transcribes and judges a pending try, saves the verdict on it and applies the end rules. Calling it again returns the stored result.
 // At most one AI run per try: the try is claimed (checking_at) first. A `pending` answer means "still checking, call again in 3 s";
 // a claim older than 180 s can be taken over.
@@ -8,22 +9,22 @@ import { childRecord, deleteKeys, loadRecord, openTaskWeek, recordKey, recordSha
 import { makeUrlSigner } from '../../lib/speaking/media.mjs';
 import { sendLoopAlert } from '../../lib/speaking/alert.mjs';
 import { MAX_SOUND_BYTES, judgeIdeas, transcribe } from '../../lib/speaking/judge.mjs';
-import { anyAllMet, bestN, endState, evaluate, settle } from '../../lib/speaking/loop.mjs';
+import { MAX_TRIES, anyAllMet, bestN, endState, evaluate, settle } from '../../lib/speaking/loop.mjs';
 import { bareType } from '../../lib/speaking/validate.mjs';
 
 const SOUND_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg'];
 const AGAIN_VI = 'Con tải lại trang rồi gửi lại nhé.';
 const CLAIM_MS = 180 * 1000;
 
-/** { blob } (null = no usable sound) or { response } for a request the client can repeat. */
+/** { blob, empty? } (blob null = no usable sound; empty = nothing was sent) or { response } for a request the client can repeat. */
 async function soundCopy(request) {
   const drop = () => { try { request.body?.cancel().catch(() => {}); } catch { /* nothing to cancel */ } };
   const refuse = (status, error) => { drop(); return { response: fail(status, error, AGAIN_VI) }; };
   const header = request.headers.get('content-length');
-  if (header === null) return request.body ? refuse(411, 'length_required') : { blob: null };
+  if (header === null) return request.body ? refuse(411, 'length_required') : { blob: null, empty: true };
   if (!/^\d+$/.test(header)) return refuse(411, 'length_required');
   const size = Number(header);
-  if (size === 0 || size > MAX_SOUND_BYTES) { drop(); return { blob: null }; }
+  if (size === 0 || size > MAX_SOUND_BYTES) { drop(); return { blob: null, empty: size === 0 }; }
   const type = bareType(request.headers.get('content-type'));
   if (!SOUND_TYPES.includes(type)) return refuse(415, 'type_invalid');
   const bytes = await request.arrayBuffer();
@@ -56,7 +57,7 @@ async function judge({ ai, blob, rubric, duration_s }) {
  * Puts a verdict on try n. A verdict is never thrown away, even when a newer try exists or the loop has ended meanwhile.
  * Returns { record, drop, ended } (ended = this save closed the loop).
  */
-function saveVerdict(cur, n, result, nowIso) {
+function saveVerdict(cur, n, result, nowIso, lost) {
   const tries = cur.loop.tries.map((x) => {
     if (x.n !== n) return x;
     const { checking_at: _claim, ...rest } = x;
@@ -69,7 +70,9 @@ function saveVerdict(cur, n, result, nowIso) {
   const open = cur.loop.state === 'open';
   let state = cur.loop.state;
   // A failed check only ends the loop when it is the latest try; a newer one supersedes it.
-  if (open) state = result.status === 'checked' ? endState(tries) : n === tries.length ? 'no_check' : null;
+  // A sound copy lost to a page reload does not end it either while the child still has a try left.
+  const closes = n === tries.length && !(lost && tries.length < MAX_TRIES);
+  if (open) state = result.status === 'checked' ? endState(tries) : closes ? 'no_check' : null;
   else if (state === 'help' && anyAllMet(tries)) state = 'done';
   const out = settle(cur, tries, state, open ? nowIso : cur.loop.ended_at);
   return { ...out, ended: open && state !== null };
@@ -95,7 +98,7 @@ export async function onRequestPost(context) {
     const waiting = (r) => r.loop.state === 'open' && r.loop.tries[n - 1]?.status === 'pending';
     if (!waiting(record)) { drop(); return answer(record); }
 
-    let blob;
+    let blob, lost = false;
     if (week.task.media === 'audio') {
       drop();
       blob = await storedSound(bucket, t);
@@ -103,6 +106,7 @@ export async function onRequestPost(context) {
       const sound = await soundCopy(request);
       if (sound.response) return sound.response;
       blob = sound.blob;
+      lost = sound.empty === true && url.searchParams.get('reason') === 'reload';
     }
 
     const update = (mutate) => updateJson(bucket, recordKey(student.id, weekId), (cur) => (
@@ -123,7 +127,7 @@ export async function onRequestPost(context) {
 
     const swap = await update((cur) => {
       if (cur.loop.tries[n - 1].status !== 'pending') return { abort: cur }; // a takeover saved it first
-      const out = saveVerdict(cur, n, result, new Date(clock(context)).toISOString());
+      const out = saveVerdict(cur, n, result, new Date(clock(context)).toISOString(), lost);
       return { write: out.record, result: out };
     });
     if (swap.busy) return busy();

@@ -69,10 +69,10 @@ async function submit(w, { d = 40, src = 'rec', type, bytes = audioBytes(64) } =
   await drain(c);
   return r;
 }
-async function check(w, n, { sound = audioBytes(32), type = 'audio/webm', length, at } = {}) {
+async function check(w, n, { sound = audioBytes(32), type = 'audio/webm', length, at, reason } = {}) {
   const headers = { 'x-speaking-token': w.token, 'content-length': String(length ?? sound?.length ?? 0) };
   if (sound) headers['content-type'] = type;
-  const c = ctx(w.env, new Request(`${ORIGIN}/api/speaking/check?week=w01&try=${n}`, { method: 'POST', headers, body: sound ?? undefined }), at ? { ...w.extra, now: () => at } : w.extra);
+  const c = ctx(w.env, new Request(`${ORIGIN}/api/speaking/check?week=w01&try=${n}${reason ? `&reason=${reason}` : ''}`, { method: 'POST', headers, body: sound ?? undefined }), at ? { ...w.extra, now: () => at } : w.extra);
   const r = await asJson(await checkR.onRequestPost(c));
   await drain(c);
   return r;
@@ -373,11 +373,10 @@ test('a gallery video ends the loop at once', async () => {
   assert.equal((await submit(w)).json.error, 'week_done');
 });
 
-test('heard-wrong: needs a checked try; sends the latest try, even a waiting one', async () => {
+test('heard-wrong: needs a waiting latest try or a checked one; sends the latest try', async () => {
   const w = await world();
   assert.equal((await heardWrong(w)).json.error, 'nothing_checked');
   await submit(w);
-  assert.equal((await heardWrong(w)).json.error, 'nothing_checked');
   w.ai.heard.push(PART); w.ai.judged.push(unmet);
   await check(w, 1);
   await submit(w);
@@ -589,6 +588,55 @@ test('probe: try 1 checked and better, try 2 latest; marking try 2 keeps try 2 u
   assert.equal(after.loop.state, 'help');
   assert.equal(after.loop.best, 1);
   assert.ok(w.files().includes(after.key) && w.files().includes(after.loop.tries[0].key));
+});
+
+test('heard-wrong on a first try still being checked: one alert, the late verdict leaves the top alone', async () => {
+  const w = await world();
+  await submit(w);
+  const sent = w.rec().id;
+  const slow = held();
+  w.ai.heard.push(slow.run); w.ai.judged.push(met());
+  const running = check(w, 1);
+  await slow.started;
+  const r = await heardWrong(w);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.record.loop.state, 'heard_wrong');
+  slow.release(GOOD);
+  await running;
+  assert.equal(w.rec().id, sent);
+  assert.equal(w.rec().loop.state, 'heard_wrong');
+  assert.equal(w.rec().loop.tries[0].status, 'checked');
+  assert.equal(w.alerts.length, 1);
+  assert.match(w.alerts[0], /Máy nghe sai/);
+});
+
+test('reason=reload with an empty body: the try fails but the child can record again; the 3rd ends no_check', async () => {
+  const w = await world();
+  for (const n of [1, 2]) {
+    await submit(w);
+    const { loop } = (await check(w, n, { sound: null, reason: 'reload' })).json.record;
+    assert.equal(loop.state, 'open');
+    assert.equal(loop.tries[n - 1].status, 'check_failed');
+    assert.equal(w.alerts.length, 0);
+  }
+  await submit(w);
+  assert.equal((await check(w, 3, { sound: null, reason: 'reload' })).json.record.loop.state, 'no_check');
+  assert.equal(w.alerts.length, 1);
+  assert.equal(w.ai.calls.length, 0);
+
+  const big = await world(); // only an empty body counts as lost: a too-big copy still ends the loop
+  await submit(big);
+  assert.equal((await check(big, 1, { sound: new Uint8Array(6 * 1024 * 1024 + 1), reason: 'reload' })).json.record.loop.state, 'no_check');
+});
+
+test('marking a record that changed says so', async () => {
+  const w = await world();
+  await submit(w);
+  const stale = w.rec().id;
+  await submit(w);
+  const r = await mark(w, stale);
+  assert.equal(r.json.error, 'record_changed');
+  assert.equal(r.json.message, 'Bài này vừa thay đổi. Thầy mở lại bài mới nhất rồi chấm nhé.');
 });
 
 test('the gallery alert goes out even when building the reply fails', async () => {

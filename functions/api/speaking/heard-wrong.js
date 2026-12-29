@@ -20,7 +20,8 @@ export async function onRequestPost(context) {
     const swap = await updateJson(bucket, recordKey(student.id, weekId), (cur) => {
       if (!cur || !recordShapeOk(cur, student.id, weekId) || !cur.loop) return { abort: nothing() };
       if (cur.loop.state !== 'open') return { abort: fail(409, 'week_done', 'Bài tuần này đã xong rồi.') };
-      if (!cur.loop.tries.some((t) => t.status === 'checked')) return { abort: nothing() };
+      // Also while the latest try is still waiting ("Chờ lâu quá? Gửi cho Coach Felix").
+      if (cur.loop.tries.at(-1).status !== 'pending' && !cur.loop.tries.some((t) => t.status === 'checked')) return { abort: nothing() };
       const out = settle(cur, cur.loop.tries, 'heard_wrong', new Date(clock(context)).toISOString());
       return { write: out.record, result: out.drop };
     });
