@@ -1,15 +1,15 @@
-// Words on the child page (SPK-HW spec 5). talk = warm Vietnamese, ielts = calm English.
-// Errors and help for a broken mic or camera are Vietnamese in BOTH looks (spec 5).
-import { dayVi, dayEn, lengthWords } from './format.mjs';
+// Words on the child page (SPK-HW spec 5, SPK-LOOP spec 5). Every word is warm Vietnamese for every class;
+// checks, fixes and transcripts arrive from the server in English.
+import { dayVi, lengthWords } from './format.mjs';
 
 const talk = {
   lang: 'vi', brand: 'Talk Lab',
   tabs: { week: 'Bài tuần này', lessons: 'Bài học', recs: 'Bài đã nộp' },
   lastFix: 'Coach Felix dặn con lần trước',
   steps: 'Các bước gợi ý',
-  record: 'Quay video', recordAudio: 'Thu âm', stop: 'Dừng', stopNote: n => 'Tự dừng sau ' + n,
+  record: 'Bắt đầu quay', recordAudio: 'Bắt đầu ghi âm', stop: 'Dừng', stopNote: n => 'Tự dừng sau ' + n,
   recordNote: 'Con quay lại bao nhiêu lần cũng được',
-  pickFile: 'Hoặc chọn file có sẵn',
+  pickFile: 'Chọn video có sẵn', pickAudio: 'Chọn file có sẵn',
   sent: 'Đã gửi', sentNote: 'Coach Felix sẽ xem và nhắn lại cho con.',
   again: 'Quay lại bài khác',
   review: 'Con xem lại và tự kiểm tra', reviewNote: 'Video chỉ có Coach Felix xem', reviewNoteAudio: 'Bài nói chỉ có Coach Felix nghe',
@@ -31,34 +31,10 @@ const talk = {
   leaveAsk: 'Con chưa gửi bài. Rời đi thì bài sẽ mất. Con muốn làm gì?', leaveStay: 'Ở lại', leaveGo: 'Rời đi',
   prep: 'Con đang xem trước. Chỉ mình con thấy hình này.',
 };
+// IELTS is Vietnamese too (SPK-LOOP, Phương 2026-12-29); only its brand, its marking words and its counting differ.
 const ielts = {
-  lang: 'en', brand: 'IELTS Loop',
-  tabs: { week: 'This week', lessons: 'My lessons', recs: 'My recordings' },
-  lastFix: 'Your fix from last time',
-  steps: 'Steps to follow',
-  record: 'Record video', recordAudio: 'Start recording', stop: 'Stop', stopNote: n => 'It stops by itself at ' + n,
-  recordNote: 'Plan for 1 minute first, like the real test',
-  pickFile: 'Or choose a file you already have',
-  sent: 'Sent', sentNote: 'Coach Felix will listen and reply.',
-  again: 'Record again',
-  review: 'Listen back and check yourself', reviewNote: 'Only Coach Felix can hear this', reviewNoteAudio: 'Only Coach Felix can hear this',
-  send: 'Send to Coach Felix', retake: 'Record again', retakeAudio: 'Record again', resend: 'Send again', cancel: 'Stop sending',
-  sending: 'Sending…',
-  good: 'What went well', fix: 'One thing to fix',
-  marked: 'Coach Felix has marked your recording',
-  level: { not_yet: 'Not yet', with_help: 'With help', alone: 'On my own' }, levelLabel: 'Level',
-  correct: n => 'Correct sentences: ' + n + '/10', weakest: { flow: 'Flow', grammar: 'Grammar', words: 'Words', sound: 'Sound' }, weakestLabel: 'Weakest area',
-  band: 'Band',
-  noTask: 'No new speaking task this week. You can review slides in My lessons.', toLessons: 'Open My lessons',
-  lessonsTitle: 'My lessons', noLessons: 'No slides yet. Please come back later.', slidesCount: n => n + (n === 1 ? ' slide' : ' slides'),
-  notReady: 'Slides are not ready yet.',
-  recsTitle: 'My recordings', noRecs: 'You have not sent anything yet. Your first recording will appear here.', note: 'Coach Felix says', notMarked: 'Not marked yet.',
-  close: 'Close', prev: 'Previous slide', next: 'Next slide', retry: 'Try again', slideFail: 'This slide did not load.',
-  loading: 'Opening your page…',
-  due: (task) => (task.media === 'audio' ? 'Voice only, up to ' : 'Video, up to ') + lengthWords(task.max_s, 'en') + '. Send it by ' + dayEn(task.due) + '.',
-  week: 'Week', lastTime: s => 'Last time you spoke for ' + s,
-  leaveAsk: 'You have not sent this recording. If you leave, it is lost.', leaveStay: 'Stay', leaveGo: 'Leave',
-  prep: 'Only you can see this preview.',
+  ...talk, brand: 'IELTS Loop',
+  level: { not_yet: 'Chưa', with_help: 'Có giúp', alone: 'Tự làm' }, levelLabel: 'Mức độ',
 };
 export const COPY = { talk, ielts };
 export const copyFor = kind => (kind === 'ielts' ? ielts : talk);
@@ -76,7 +52,7 @@ export const VI = {
   copyLink: 'Chép link', copied: 'Đã chép link',
   noMicApi: 'Máy này chưa cho quay trực tiếp. Con chọn một file đã quay sẵn nhé.',
   permTitle: 'Máy chưa cho dùng micro hoặc camera',
-  permHelp: 'Con bấm vào biểu tượng ổ khóa cạnh địa chỉ trang, chọn cho phép micro và camera, rồi bấm ghi lại một lần nữa. Hoặc con chọn một file đã quay sẵn.',
+  permHelp: 'Con bấm biểu tượng ổ khóa cạnh địa chỉ trang, chọn cho phép micro và camera, rồi thử lại.',
   permWait: "Con bấm Cho phép để bắt đầu nhé.", permBack: "Hủy bỏ",
   noDevice: 'Máy không thấy micro hoặc camera. Con cắm lại hoặc chọn một file đã quay sẵn nhé.',
   pickFile: 'Chọn file có sẵn',

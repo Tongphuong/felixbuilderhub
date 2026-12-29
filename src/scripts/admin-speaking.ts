@@ -3,7 +3,7 @@
 // All server text goes in through textContent (./speaking/dom.ts), never innerHTML.
 import { h, mount } from './speaking/dom';
 import { copyDeck } from './speaking/deck-copy';
-import { clock, whenVi } from '../lib/speaking/format.mjs';
+import { bestTry, checkRows, clock, highlight, loopStatus, tryByN, whenVi } from '../lib/speaking/format.mjs';
 import { parsePlanText, planDiff } from '../lib/speaking/plan-import.mjs';
 import { reminderAll, reminderMessage, statusKey, statusLabel, waiting } from '../lib/speaking/reminder.mjs';
 
@@ -25,7 +25,8 @@ let form: any = null;                    // the marking form values for the sele
 const drafts = new Map<string, any>();   // half-written marks, one per record id, kept for the session and dropped after a save
 const taskDrafts = new Map<string, any>(); // half-edited questions, one per week id
 const typed: Record<string, string> = {};  // text typed in the roster boxes, kept when a save fails
-let mediaCache: { key: string; el: HTMLElement } | null = null; // the one player on screen, reused so a redraw never stops it
+const mediaCache = new Map<string, HTMLElement>();   // the players of the child on screen, reused so a redraw never stops them
+const openTexts = new Set<string>();   // transcripts Coach Felix has unfolded
 let editTask = '';                       // id of the week whose question editor is open (one at a time)
 let planDraft = { text: '', classId: '' };
 let remindClass = '';
@@ -94,10 +95,12 @@ function left() {
     if (!kids.length) col.append(h('p', { class: 'mut sm' }, 'Chưa có học sinh.'));
     for (const s of kids) {
       const st = s.paused ? 'paused' : statusKey(s, A.classes);
-      const label = s.paused ? 'Tạm nghỉ' : statusLabel(st);
+      const loop = s.paused ? null : loopStatus({ ...s.current, status: st });
+      const label = s.paused ? 'Tạm nghỉ' : loop ? loop.label : statusLabel(st);
+      const tone = loop ? loop.tone : st === 'sent' ? 'new' : st === 'marked' ? 'ok' : '';
       col.append(h('button', { type: 'button', class: 'k' + (sel.studentId === s.id && view === 'mark' ? ' on' : ''), 'data-student': s.id,
         onclick: async () => { sel = { classId: c.id, studentId: s.id, weekId: '' }; view = 'mark'; flash = null; editTask = ''; await loadRecords(true); render(); } },
-        h('b', {}, s.name), h('span', { class: st === 'sent' ? 'new' : st === 'marked' ? 'ok' : '' }, label)));
+        h('b', {}, s.name), h('span', { class: tone }, label)));
     }
   }
   col.append(h('div', { class: 'nav-links' },
@@ -145,20 +148,67 @@ function markView(): Node[] {
   const prev = (records || []).filter((r: any) => r.week_id !== cur.wid && r.mark?.fix)[0];
   out.push(h('p', { class: 'mut' }, 'Nộp ' + whenVi(rec.sent_at) + ', dài ' + clock(rec.duration_s) + (rec.tries > 1 ? ' (lần ' + rec.tries + ')' : '') + '.' + (prev ? ' Lần trước dặn: ' + prev.mark.fix : '')));
   const audio = week.task?.media === 'audio';
+  if (rec.loop) {
+    out.splice(out.length - 1, 1, loopLine(rec), h('p', { class: 'mut' }, 'Nộp ' + whenVi(rec.sent_at) + '.' + (prev ? ' Lần trước dặn: ' + prev.mark.fix : '')));
+    out.push(takes(s, week, rec, cur.wid), markForm(s, c, week, rec));
+    return out as Node[];
+  }
   out.push(h('div', { class: 'two' },
-    h('div', {}, player(rec, audio, s.name), h('a', { class: 'lk', href: rec.media_url, download: 'bai-noi-' + (cur.wid || '') }, audio ? 'Tải bài nói về máy' : 'Tải video về máy')),
+    h('div', {}, player(rec.id, rec.media_url, audio, s.name), h('a', { class: 'lk', href: rec.media_url, download: 'bai-noi-' + (cur.wid || '') }, audio ? 'Tải bài nói về máy' : 'Tải video về máy')),
     markForm(s, c, week, rec)));
   return out as Node[];
 }
 
 /** One player per recording: a redraw (saving, a message, a button press) puts the same element back, so playback is not cut. */
-function player(rec: any, audio: boolean, name: string): HTMLElement {
-  const key = rec.id + '|' + (audio ? 'a' : 'v');
-  if (mediaCache?.key === key) return mediaCache.el;
-  const el = audio ? h('audio', { class: 'aud', controls: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Bài nói của ' + name })
-    : h('video', { class: 'vid', controls: true, playsinline: true, preload: 'metadata', src: rec.media_url, 'aria-label': 'Video của ' + name });
-  mediaCache = { key, el };
+function player(key0: string, url: string, audio: boolean, name: string): HTMLElement {
+  const key = key0 + '|' + (audio ? 'a' : 'v');
+  let el = mediaCache.get(key);
+  if (!el) {
+    el = audio ? h('audio', { class: 'aud', controls: true, preload: 'metadata', src: url, 'aria-label': 'Bài nói của ' + name })
+      : h('video', { class: 'vid', controls: true, playsinline: true, preload: 'metadata', src: url, 'aria-label': 'Video của ' + name });
+    if (mediaCache.size > 6) mediaCache.clear();
+    mediaCache.set(key, el);
+  }
   return el;
+}
+
+/* ---------- a redo loop (SPK-LOOP spec 5): the first try beside the best one ---------- */
+function loopLine(rec: any) {
+  const loop = rec.loop, n = loop.tries.length;
+  const [tag, tone, text] = loop.state === 'done' ? ['Xong ✓', 'good', 'Đạt hết ở lượt ' + (bestTry(loop)?.n || n) + '.']
+    : loop.state === 'help' ? ['Cần giúp', 'warn', 'Hết ' + n + ' lượt, còn điều chưa đạt.']
+    : loop.state === 'heard_wrong' ? ['Máy nghe sai', 'plain', 'Con báo máy nghe sai ở lượt ' + n + '. Thầy tự nghe nhé.']
+    : loop.state === 'no_check' ? ['Máy chưa chấm', 'plain', 'Thầy tự nghe bài này nhé.']
+    : ['Đang làm', 'plain', 'Con mới xong ' + n + ' lượt, chưa hết bài.'];
+  return h('p', { class: 'mut sm' }, h('span', { class: 'tag tag--' + tone }, tag), ' ', text);
+}
+function takes(s: any, week: any, rec: any, wid: string) {
+  const loop = rec.loop, audio = week.task?.media === 'audio';
+  const first = tryByN(loop, loop.first || 1) || loop.tries[0];
+  const best = bestTry(loop);
+  const rubric = week.task?.rubric || [];
+  const panel = (t: any, title: string) => {
+    // the server signs the first and best tries; the record's own link covers the try it points at
+    const url = t.media_url || (t.sent_at === rec.sent_at ? rec.media_url : null);
+    const rows = t.status === 'checked'
+      ? h('ul', { class: 'tk' }, checkRows(rubric, t).map((r: any) => h('li', { class: r.met ? 'y' : 'n' }, (r.met ? '✓ ' : '✗ ') + r.label)))
+      : h('p', { class: 'mut sm' }, t.status === 'pending' ? 'Máy chưa chấm lượt này.' : 'Máy không chấm được lượt này.');
+    const tk = s.id + '|' + rec.week_id + '|' + t.n + '|' + t.sent_at;   // one key per child, week and try
+    let words: HTMLElement | null = null;
+    if (t.transcript) {
+      words = h('details', { open: openTexts.has(tk) || null, ontoggle: (e: Event) => { if ((e.target as HTMLDetailsElement).open) openTexts.add(tk); else openTexts.delete(tk); } },
+        h('summary', {}, 'Máy nghe được'), h('p', { class: 'txt', lang: 'en' }, highlight(t.transcript, t.checks).map((x: any) => x.mark ? h('b', {}, x.text) : x.text)));
+    }
+    return h('div', { class: 'take' }, h('h3', {}, title),
+      url ? player(tk, url, audio, s.name) : h('p', { class: 'mut sm' }, 'Không còn file của lượt này.'),
+      h('p', { class: 'mut sm' }, clock(t.duration_s)), rows, words,
+      url ? h('a', { class: 'lk', href: url, download: 'bai-noi-' + (wid || '') + '-luot-' + t.n }, audio ? 'Tải bài nói về máy' : 'Tải video về máy') : null);
+  };
+  if (!first) return h('p', { class: 'empty' }, 'Chưa có lượt nào.');
+  const one = !best || best.n === first.n;
+  return h('div', { class: 'takes' + (one ? ' takes--one' : '') },
+    panel(first, one ? 'Lượt ' + first.n : 'Lượt đầu'),
+    one ? null : panel(best, (loop.state === 'open' ? 'Lượt mới nhất (' : 'Lượt tốt nhất (') + best.n + ')'));
 }
 
 function markForm(s: any, c: any, week: any, rec: any) {
@@ -191,8 +241,10 @@ function markForm(s: any, c: any, week: any, rec: any) {
       box.append(h('label', { for: 'f-band' }, 'Band (có thể để trống)'), b);
     }
   }
+  const open = rec.loop?.state === 'open';
+  if (open) box.append(h('p', { class: 'msg', role: 'status' }, 'Con đang làm bài này. Thầy chấm sau khi con xong nhé.'));
   const row = h('div', { class: 'inline', style: 'margin-top:20px' },
-    h('button', { type: 'button', class: 'btn', 'data-act': 'save', disabled: f.saving || null, onclick: () => void saveMark(s, week, rec, c) }, rec.mark ? 'Lưu lại và gửi cho con' : 'Lưu và gửi cho con'));
+    h('button', { type: 'button', class: 'btn', 'data-act': 'save', disabled: f.saving || open || null, onclick: () => void saveMark(s, week, rec, c) }, rec.mark ? 'Lưu lại và gửi cho con' : 'Lưu và gửi cho con'));
   if (rec.mark) row.append(h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'unmark', onclick: () => void unmark(s, week, rec) }, 'Mở khóa cho con quay lại'));
   box.append(row);
   if (rec.mark) box.append(h('p', { class: 'mut sm' }, 'Đã chấm ' + whenVi(rec.mark.marked_at) + '. Con đang thấy lời nhận xét này.'));
@@ -349,6 +401,10 @@ function right() {
   if (cw) col.append(weekCard('Tuần đang mở: ' + cw.title, cw, false, c));
   if (!nw && !cw) col.append(h('p', { class: 'mut' }, 'Lớp này chưa có kế hoạch. Thầy bấm "Nhập kế hoạch" ở cột bên trái.'));
   const s = stu();
+  const shownWeek = s && view === 'mark' ? currentRecord()?.week : null;
+  const rubric = (shownWeek || cw)?.task?.rubric || [];
+  if (rubric.length) col.prepend(h('div', { class: 'hwk', id: 'rubric' }, h('h3', { style: 'margin-top:0' }, rubric.length + ' điều cần đạt tuần này'),
+    h('ul', { class: 'decks' }, ...rubric.map((r: any) => h('li', {}, r.label)))));
   if (s) {
     col.append(h('h3', {}, 'Các bài trước của ' + s.name));
     const past = records || [];

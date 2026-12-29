@@ -21,3 +21,8 @@ export function add(node: Node, kids: Child[]) {
 }
 export function mount(host: Element, ...kids: Child[]) { host.replaceChildren(); add(host, kids); }
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/** A copy of one of the page's <template id="ic-…"> drawings (no markup strings, no SVG namespace URL in script). */
+export function icon(name: string): Node | null {
+  const t = document.getElementById('ic-' + name) as HTMLTemplateElement | null;
+  return t?.content?.firstElementChild ? t.content.firstElementChild.cloneNode(true) : null;
+}
