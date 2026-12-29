@@ -44,6 +44,7 @@ let sentFile = false;
 const SLOW_MS = 25000;
 const AGAIN_MS = 3000;
 const BUSY_TRIES = 5;
+const TAKEOVER_MS = 180000;          // the server's claim on a try goes stale after this
 
 const picker = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true' }) as HTMLInputElement;
 document.body.appendChild(picker);
@@ -355,7 +356,8 @@ function renderResult(wk: any) {
 function renderPending(wk: any) {
   const t = latestTry(wk.record.loop);
   const held = pend?.weekId === wk.id && pend?.n === t.n ? pend : null;
-  const run = () => { pend = { weekId: wk.id, n: t.n, sound: held?.sound, lost: wk.task.media === 'video' && !held }; recWeekId = wk.id; void runCheck(); };
+  // A video check with no sound copy must always say reason=reload, or the week would close.
+  const run = () => { pend = { weekId: wk.id, n: t.n, sound: held?.sound, lost: wk.task.media === 'video' && !held?.sound }; recWeekId = wk.id; void runCheck(); };
   // A video whose sound copy went with a reload can never be heard: tell the server at once, so the child can record again.
   if (wk.task.media === 'video' && !held) { queueMicrotask(() => { if (mode === 'view' && screen === 'task') run(); }); return; }
   badgePage('send', 'Bài của con đã gửi lên.', 'Máy chưa nghe xong bài này. Con bấm nút dưới để máy nghe nhé.',
@@ -383,7 +385,8 @@ function renderHelp(wk: any) {
   // Coach Felix may mark before the three tries are used (that ends the week too): never claim three then.
   const all = loop.tries.length >= MAX_TRIES;
   const head = all ? 'Con đã cố gắng đủ ' + MAX_TRIES + ' lượt.' : 'Bài tuần này đã xong.';
-  const text = all ? 'Lượt tốt nhất đã tới Coach Felix. Thầy sẽ nghe và chỉ con phần còn lại.' : 'Coach Felix đã nhận bài của con.';
+  const text = !all ? 'Coach Felix đã nhận bài của con.'
+    : 'Lượt tốt nhất đã tới Coach Felix.' + (judged && !met.length ? '' : ' Thầy sẽ nghe và chỉ con phần còn lại.');   // nothing met: the line below says it
   badgePage('send', head, text, [btn('Về trang chính', '', goHome), ...(judged ? [wordsLink()] : [])], more);
 }
 /** B: the week is over without a machine result ("Máy nghe sai", the machine failed, or a chosen video). */
@@ -703,9 +706,18 @@ async function runCheck() {
   }
   // Still 'pending' in an open week: another request is listening to this try. Watch the state, without sending the sound again.
   let record = ok ? body.record : null;
+  const since = Date.now();
+  let took = false;
   while (waiting(record) && same()) {
     await wait();
     if (!same()) return;
+    // The listener may have died. With the sound still in memory, take its claim over, once.
+    if (p.sound && !took && Date.now() - since >= TAKEOVER_MS) {
+      took = true;
+      const again = await api(url, { method: 'POST', body: p.sound, headers: { 'Content-Type': p.sound.type } });
+      if (again.status === 200 && again.body?.ok && again.body.record && same()) { record = again.body.record; keep(record); }
+      continue;
+    }
     const r = await api('/api/speaking/state');
     const fresh = r.status === 200 && r.body?.ok ? r.body.weeks?.find((w: any) => w.id === p.weekId)?.record : null;
     if (fresh && same()) { record = fresh; keep(fresh); }
