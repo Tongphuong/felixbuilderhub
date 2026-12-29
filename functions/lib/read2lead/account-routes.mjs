@@ -75,6 +75,7 @@ import * as route88 from '../../api/read2lead-self-stories.js';
 import * as route89 from '../../api/read2lead-self-pack.js';
 import * as route90 from '../../api/read2lead-self-asset.js';
 import * as route91 from '../../api/read2lead-self-play.js';
+import * as route92 from '../../api/admin/codes/cleanup.js';
 
 import * as hostRoute0 from '../../api/admin/classes/[id]/homework-extract.js';
 import * as hostRoute1 from '../../api/admin/classes/[id]/homework-photo.js';
@@ -90,7 +91,7 @@ import * as hostRoute10 from '../../api/signup.js';
 
 export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/admin/classes", file: "functions/api/admin/classes.js", state: "transactional", methods: Object.freeze(["GET", "POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route0 }),
-  Object.freeze({ pattern: "/api/admin/classes/[id]", file: "functions/api/admin/classes/[id].js", state: "transactional", methods: Object.freeze(["PATCH"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route1 }),
+  Object.freeze({ pattern: "/api/admin/classes/[id]", file: "functions/api/admin/classes/[id].js", state: "transactional", methods: Object.freeze(["PATCH", "DELETE"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route1 }),
   Object.freeze({ pattern: "/api/admin/classes/[id]/homework", file: "functions/api/admin/classes/[id]/homework.js", state: "transactional", execution: "media-read", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route2 }),
   Object.freeze({ pattern: "/api/admin/classes/[id]/homework-extract", file: "functions/api/admin/classes/[id]/homework-extract.js", state: "transactional", execution: "external-read", methods: Object.freeze(["POST"]), reason: "Original handler and permissions; authoritative account transaction, deferred destructive media cleanup where applicable.", handlers: hostRoute0 }),
   Object.freeze({ pattern: "/api/admin/classes/[id]/homework-photo", file: "functions/api/admin/classes/[id]/homework-photo.js", state: "transactional", execution: "media-write", methods: Object.freeze(["POST", "GET"]), reason: "Original handler and permissions; authoritative account transaction, deferred destructive media cleanup where applicable.", handlers: hostRoute1 }),
@@ -102,6 +103,7 @@ export const ACCOUNT_ROUTES = Object.freeze([
   Object.freeze({ pattern: "/api/admin/codes/[code]/set-bot-stats", file: "functions/api/admin/codes/[code]/set-bot-stats.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route10 }),
   Object.freeze({ pattern: "/api/admin/codes/[code]/set-level", file: "functions/api/admin/codes/[code]/set-level.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route11 }),
   Object.freeze({ pattern: "/api/admin/codes/apply-bot-presets", file: "functions/api/admin/codes/apply-bot-presets.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route12 }),
+  Object.freeze({ pattern: "/api/admin/codes/cleanup", file: "functions/api/admin/codes/cleanup.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "R2L-ADMIN-TIDY: dry-run or full delete of unused codes; account reads/writes share the transaction.", handlers: route92 }),
   Object.freeze({ pattern: "/api/admin/codes/clear-open-lessons", file: "functions/api/admin/codes/clear-open-lessons.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route13 }),
   Object.freeze({ pattern: "/api/admin/codes/reset-levels", file: "functions/api/admin/codes/reset-levels.js", state: "transactional", methods: Object.freeze(["POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route14 }),
   Object.freeze({ pattern: "/api/admin/config/book-levels", file: "functions/api/admin/config/book-levels.js", state: "transactional", methods: Object.freeze(["GET", "POST"]), reason: "Original ordinary handler; account reads/writes share the transaction.", handlers: route15 }),

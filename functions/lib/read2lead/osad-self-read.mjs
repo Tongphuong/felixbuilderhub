@@ -8,6 +8,7 @@
 //   listens:{ [story_id]: n }
 //   weeks:  { [monday]: [story_id...] }   distinct stories listened to or played, newest 12 weeks
 //   day:    { date, paid, n }             paid = 💎 from self-reading today (Vietnam date); n = events
+//   days_seen: [YYYY-MM-DD...]     Vietnam dates the child did any of this, sorted, newest 60 (old records: [])
 //   wake:   { [story_id]: { awake, voiced, np, plays, runs, secs, tries?, first_at, last_at } }
 //           "Wake the Story" (the retell). awake / voiced = pictures of the run in progress; a completed run
 //           empties them and adds 1 to runs. Old records have no `wake`: it reads as empty.
@@ -23,6 +24,7 @@ export const SELF_PAY_BY_STARS = Object.freeze([0, 0, 10, 15]);
 export const SELF_DAILY_EVENT_CAP = 400;
 export const SELF_LISTEN_GUARD_MS = 20 * 1000;
 export const SELF_WEEKS_KEPT = 12;
+export const SELF_DAYS_SEEN_KEPT = 60;
 export const SELF_WAKE_DIAMONDS = 10;
 export const SELF_WAKE_REASON = 'Kể lại truyện (tự đọc)';
 
@@ -33,6 +35,8 @@ const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const sortedUnique = (list) => [...new Set((Array.isArray(list) ? list : []).filter((n) => isInt(n) && n >= 0))].sort((a, b) => a - b);
 const count = (n) => (isInt(n) && n > 0 ? n : 0);
 const TRIES_FIELDS = ['said', 'low', 'off'];
+const daysSeen = (list) => [...new Set((Array.isArray(list) ? list : []).filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))]
+  .sort().slice(-SELF_DAYS_SEEN_KEPT);
 
 // ---------------------------------------------------------------------------
 // Ids: library `c{L}-b{MM}-s{DD}`  <->  story key `L{L}_{Mon}_{DD}`
@@ -83,7 +87,7 @@ export const weekStartOf = (date) => addDays(date, -((new Date(`${date}T00:00:00
 
 export const selfRecordKey = (code) => `${SELF_RECORD_PREFIX}${String(code || '').trim().toUpperCase()}`;
 
-export const emptySelfRecord = () => ({ schema_version: 1, games: {}, listens: {}, weeks: {}, day: { date: null, paid: 0, n: 0 }, wake: {} });
+export const emptySelfRecord = () => ({ schema_version: 1, games: {}, listens: {}, weeks: {}, day: { date: null, paid: 0, n: 0 }, wake: {}, days_seen: [] });
 
 /** One stored wake entry, or null when it holds nothing worth keeping. */
 function normalizeWakeEntry(raw) {
@@ -129,6 +133,7 @@ export function normalizeSelfRecord(raw) {
     const entry = normalizeWakeEntry(raw);
     if (entry) out.wake[id] = entry;
   }
+  out.days_seen = daysSeen(src.days_seen);
   const day = plain(src.day);
   out.day = {
     date: typeof day.date === 'string' ? day.date : null,
@@ -148,7 +153,7 @@ export const dayView = (record, today) => ({ paid: dayOf(record, today).paid, ca
 export function countSelfEvent(record, today) {
   const day = dayOf(record, today);
   if (day.n >= SELF_DAILY_EVENT_CAP) return { ok: false, record };
-  return { ok: true, record: { ...record, day: { ...day, n: day.n + 1 } } };
+  return { ok: true, record: { ...record, day: { ...day, n: day.n + 1 }, days_seen: daysSeen([...(record.days_seen || []), today]) } };
 }
 
 /** The diamonds a play of `value` pays today: min(value, 200 - paid today). `limited` = the cap cut it short. */
@@ -298,8 +303,8 @@ export async function loadSelfRecord(kv, code) {
 }
 
 export async function saveSelfRecord(kv, code, record) {
-  const { schema_version, games, listens, weeks, day, wake } = normalizeSelfRecord(record);
-  await kv.put(selfRecordKey(code), JSON.stringify({ schema_version, games, listens, weeks, day, wake, updated_at: new Date().toISOString() }));
+  const { schema_version, games, listens, weeks, day, wake, days_seen } = normalizeSelfRecord(record);
+  await kv.put(selfRecordKey(code), JSON.stringify({ schema_version, games, listens, weeks, day, wake, days_seen, updated_at: new Date().toISOString() }));
 }
 
 /** The class board count: never throws, a missing or damaged record is 0. */

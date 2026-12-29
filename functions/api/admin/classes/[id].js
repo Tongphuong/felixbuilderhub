@@ -11,7 +11,9 @@ import {
   todayVN,
   DEFAULT_NEEDS_WORK_PRESETS,
   DEFAULT_POSITIVE_PRESETS,
+  classKv,
 } from '../_classes.js';
+import { osadAssignKey } from '../../../lib/read2lead/osad-homework.mjs';
 
 export async function onRequestPatch(context) {
   const { request, env, params } = context;
@@ -79,6 +81,22 @@ export async function onRequestPatch(context) {
     });
     const saved = findClass(nextStore, klass.id) || updated;
     return json({ ok: true, class: await enrichClass(env, saved) });
+  } catch (err) {
+    return json({ ok: false, error: 'server_error', message: err?.message || 'unknown' }, 500);
+  }
+}
+
+// Removes the class and its class-only rows. The children keep their codes and every record of theirs (their
+// homework photos in R2 stay too: records may still point at them).
+export async function onRequestDelete(context) {
+  const { env, params } = context;
+  try {
+    const store = await loadClassStore(env);
+    const klass = findClass(store, params.id);
+    if (!klass) return json({ ok: false, error: 'class_not_found', message: 'Không tìm thấy lớp này.' }, 404);
+    await saveClassStore(env, { ...store, classes: store.classes.filter((item) => item.id !== klass.id) });
+    await classKv(env).delete(osadAssignKey(klass.id));
+    return json({ ok: true, id: klass.id, students_kept: klass.student_codes.length });
   } catch (err) {
     return json({ ok: false, error: 'server_error', message: err?.message || 'unknown' }, 500);
   }

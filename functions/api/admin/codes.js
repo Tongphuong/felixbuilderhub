@@ -1,9 +1,11 @@
 // Admin endpoints for managing Read2Lead access codes.
 // POST /api/admin/codes  → create a new code with metadata
-// GET  /api/admin/codes  → list all codes (sorted by issued_at desc)
+// GET  /api/admin/codes  → list all codes (sorted by issued_at desc), with usage and class
 
 import { isAccessCodeKey, loadProgressState } from '../_read2lead-v2-state.js';
 import { generateUniqueCodeForName, buildCodeRecord, boolFromFormValue } from '../_code-factory.js';
+import { normalizeCode } from './_classes.js';
+import { classByCode, loadCodeActivity } from '../../lib/read2lead/code-records.mjs';
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -77,11 +79,30 @@ export async function onRequestGet(context) {
   const cursor = url.searchParams.get('cursor') || undefined;
 
   const list = await env.READ2LEAD_CODES.list({ limit: 100, cursor });
+  let classes;
+  try {
+    classes = await classByCode(env);
+  } catch {
+    classes = new Map(); // a damaged class store never fails the list; delete routes check the class again
+  }
   const items = [];
   for (const key of list.keys) {
     if (!isAccessCodeKey(key.name)) continue;
-    const value = await env.READ2LEAD_CODES.get(key.name, { type: 'json' });
-    items.push(await enrichAdminCodeItem(env, key.name, value || {}));
+    let value = null;
+    try {
+      value = await env.READ2LEAD_CODES.get(key.name, { type: 'json' });
+    } catch {
+      value = null;
+    }
+    const item = await enrichAdminCodeItem(env, key.name, value || {});
+    const activity = await loadCodeActivity(env, key.name, value || {});
+    items.push({
+      ...item,
+      last_active: activity.last_active,
+      stories_done: activity.stories_done,
+      active_days: activity.active_days,
+      in_class: classes.get(normalizeCode(key.name))?.name || null,
+    });
   }
 
   items.sort((a, b) => (b.issued_at || '').localeCompare(a.issued_at || ''));

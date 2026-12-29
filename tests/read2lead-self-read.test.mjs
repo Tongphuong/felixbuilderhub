@@ -511,7 +511,7 @@ test('ready cache: a failing list leaves nothing cached, even when two requests 
 // ---- R2L-SELF-PATH: wake record, stories fields, wake event ---------------------------------------------------------
 
 import { panelsOf } from '../functions/lib/read2lead/osad-wake.mjs';
-import { applySelfWake, completedLibraryIds, mineView, saveSelfRecord, loadSelfRecord, applySelfGame, applySelfListen } from '../functions/lib/read2lead/osad-self-read.mjs';
+import { applySelfWake, completedLibraryIds, mineView, saveSelfRecord, loadSelfRecord, applySelfGame, applySelfListen, countSelfEvent } from '../functions/lib/read2lead/osad-self-read.mjs';
 
 const PANELS = panelsOf(packOf(KEY));
 const wake = (env, panel, voiced = true, now = dayStart, extra = {}, id = ID, code = KID) => play(env, { code, story_id: id, event: 'wake', panel, voiced, ...extra }, now);
@@ -680,4 +680,23 @@ test('B2 routes: self-say is registered with the account state host', () => {
   const route = ACCOUNT_ROUTES.find((r) => r.pattern === '/api/read2lead-self-say');
   assert.ok(route); assert.equal(route.state, 'self-say'); assert.deepEqual([...route.methods], ['POST']);
   assert.equal(route.file, 'functions/api/read2lead-self-say.js');
+});
+
+test('days_seen: every listen, game and wake adds the Vietnam day once; newest 60 kept; old records read as []', async () => {
+  assert.deepEqual(normalizeSelfRecord({ games: {} }).days_seen, []);
+  assert.deepEqual(normalizeSelfRecord({ days_seen: 'junk' }).days_seen, []);
+  assert.deepEqual(normalizeSelfRecord({ days_seen: ['2026-12-09', 'x', 5, '2026-12-01', '2026-12-09'] }).days_seen, ['2026-12-01', '2026-12-09']);
+
+  const kv = memoryKv();
+  const first = countSelfEvent(emptySelfRecord(), '2026-12-09').record;
+  const twice = countSelfEvent(first, '2026-12-09').record;
+  assert.deepEqual(twice.days_seen, ['2026-12-09']);
+  await saveSelfRecord(kv, KID, twice);
+  assert.deepEqual((await loadSelfRecord(kv, KID)).days_seen, ['2026-12-09'], 'kept through save and load');
+
+  let record = emptySelfRecord();
+  for (let i = 0; i < 65; i++) record = countSelfEvent(record, new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)).record;
+  assert.equal(record.days_seen.length, 60);
+  assert.equal(record.days_seen[0], '2026-01-06');
+  assert.equal(record.days_seen.at(-1), '2026-03-06');
 });

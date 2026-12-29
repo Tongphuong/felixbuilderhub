@@ -1,0 +1,239 @@
+// R2L-ADMIN-TIDY: clean-up, full delete of one code, class delete. Synthetic data, mocked KV only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { onRequestPost as cleanup } from '../functions/api/admin/codes/cleanup.js';
+import { onRequestDelete as deleteCode } from '../functions/api/admin/codes/[code].js';
+import { onRequestDelete as deleteClass } from '../functions/api/admin/classes/[id].js';
+import { authorizeParentCode } from '../functions/api/parent/portfolio.js';
+import { todayVN } from '../functions/api/admin/_classes.js';
+import { findDormantCodes } from '../scripts/cleanup-dormant-codes.mjs';
+import { SAY_COUNTER_PREFIXES } from '../functions/lib/read2lead/code-records.mjs';
+import { SELF_SAY_RATE_PREFIX } from '../functions/api/read2lead-self-say.js';
+import { SAY_RATE_PREFIX } from '../functions/api/read2lead-homework-say.js';
+import { createRead2LeadAccountService } from '../functions/lib/read2lead/account-service.mjs';
+import { DatabaseSync } from 'node:sqlite';
+
+const daysAgo = (n) => new Date(Date.parse(`${todayVN()}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+
+/** A KV mock with real prefix listing and two-key pages, so paging is exercised. */
+function makeKv(initial = {}) {
+  const values = new Map(Object.entries(initial).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return {
+    values,
+    async get(key, options) {
+      const raw = values.get(key);
+      if (raw == null) return null;
+      return options?.type === 'json' ? JSON.parse(raw) : raw;
+    },
+    async put(key, value) { values.set(key, value); },
+    async delete(key) { values.delete(key); },
+    async list({ prefix = '', cursor } = {}) {
+      const all = [...values.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const rest = all.filter((k) => !cursor || k > cursor);
+      const page = rest.slice(0, 2);
+      return { keys: page.map((name) => ({ name })), list_complete: rest.length <= 2, cursor: rest.length > 2 ? page.at(-1) : null };
+    },
+  };
+}
+
+const code = (extra = {}) => ({
+  origin: 'self_serve', issued_at: daysAgo(40), expires_at: daysAgo(-100), last_used_at: null,
+  student_profile: { student_name: 'Kid' }, progress: { packs_created: 0 }, ...extra,
+});
+
+async function call(handler, env, { body, params = {}, method = 'POST' } = {}) {
+  const response = await handler({
+    request: new Request('https://example.com/x', { method, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) }),
+    env, params,
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+/** Every family of key one child can have. */
+function everything(c, token = `tok-${c}`, task = `task-${c}`) {
+  return {
+    [c]: code({ is_test: true, progress: { current_pack: { task_id: task } } }),
+    [`progress:${c}`]: { schema_version: 2 },
+    [`osad_self:${c}`]: { days_seen: [daysAgo(1)] },
+    [`osad_hw:${c}`]: { games: {} },
+    [`portfolio:${c}`]: [],
+    [`r2l_links:${c}`]: [{ token }, { token: `${token}-2` }],
+    [`r2l_link:${token}`]: { access_code: c },
+    [`r2l_link:${token}-2`]: { access_code: c },
+    [`flagged-words:${c}`]: ['a'],
+    [`shd-rl:${c}`]: { count: 1 },
+    [`selfsay-rl:${c}`]: { count: 1 },
+    [`hwsay-rl:${c}`]: { count: 1 },
+    [`task:${task}`]: { state: 'done' },
+    [`parent_tasks:${c}:2026-W52`]: {},
+    [`parent_tasks:${c}:2026-W51`]: {},
+    [`parent_tasks:${c}:2026-W50`]: {},
+    [`convo-daily:${c}:2026-12-29`]: '1',
+    [`dropoff:2026-12-28:${c}:pack-1`]: {},
+    [`dropoff:2026-12-29:${c}:pack-2`]: {},
+  };
+}
+
+const classes = (...codes) => ({ 'admin:classes:v1': { classes: [{ id: 'class-a', name: 'Lớp A', student_codes: codes }] } });
+
+test('the speech rate counters in the delete list are the ones the routes write', () => {
+  assert.deepEqual([...SAY_COUNTER_PREFIXES], [SELF_SAY_RATE_PREFIX, SAY_RATE_PREFIX]);
+});
+
+test('dry run groups codes, keeps class kids and used kids out, deletes nothing', async () => {
+  const kv = makeKv({
+    ...classes('R2L-CLASS-1111'),
+    'R2L-TEST-1111': code({ is_test: true, expires_at: daysAgo(3) }),
+    'R2L-OLD-1111': code({ expires_at: daysAgo(1), origin: undefined }),
+    'R2L-TODAY-1111': code({ expires_at: todayVN(), origin: undefined }),
+    'R2L-DORM-1111': code(),
+    'R2L-CLASS-1111': code({ is_test: true, expires_at: daysAgo(3) }),
+    'R2L-EDGE-1111': code({ issued_at: daysAgo(30) }),
+    'R2L-NEW-1111': code({ issued_at: daysAgo(5) }),
+    'R2L-ADMIN-1111': code({ origin: undefined }),
+    'R2L-PACK-1111': code({ progress: { packs_created: 1 } }),
+    'R2L-PROG-1111': code(),
+    'progress:R2L-PROG-1111': { schema_version: 2 },
+    'R2L-LINK-1111': code(),
+    'r2l_links:R2L-LINK-1111': [{ token: 'l1' }],
+    'r2l_link:l1': { access_code: 'R2L-LINK-1111', last_used_at: daysAgo(35) },
+    'R2L-SELF-1111': code(),
+    'osad_self:R2L-SELF-1111': { listens: { 'c1-b01-s05': 1 } },
+    'R2L-BROKEN-1111': code(),
+    'osad_self:R2L-BROKEN-1111': '{not json',
+  });
+  const before = [...kv.values];
+  const out = await call(cleanup, { READ2LEAD_CODES: kv }, { body: { dry_run: true } });
+  assert.equal(out.status, 200);
+  const names = Object.fromEntries(Object.entries(out.body.groups).map(([g, items]) => [g, items.map((i) => i.code).sort()]));
+  assert.deepEqual(names, { test: ['R2L-TEST-1111'], expired: ['R2L-OLD-1111'], dormant: ['R2L-DORM-1111'] });
+  assert.deepEqual(out.body.groups.dormant[0], {
+    code: 'R2L-DORM-1111', student_name: 'Kid', issued_at: daysAgo(40), expires_at: daysAgo(-100), last_active: null, origin: 'self_serve',
+  });
+  assert.deepEqual([...kv.values], before, 'a dry run writes and deletes nothing');
+
+  // Never wider than the dormant rule of the maintenance script (which includes day 30; "more than 30" does not).
+  const script = (await findDormantCodes({ READ2LEAD_CODES: kv })).dormant.map((d) => d.code);
+  for (const item of out.body.groups.dormant) assert.ok(script.includes(item.code));
+});
+
+test('delete re-checks every code and removes only the ones that still match', async () => {
+  const kv = makeKv({
+    ...classes('R2L-CLASS-1111'),
+    ...everything('R2L-GONE-1111'),
+    ...everything('R2L-KEEP-2222'),
+    'R2L-CLASS-1111': code({ is_test: true }),
+    'R2L-USED-1111': code(),
+    'progress:R2L-USED-1111': { schema_version: 2 },
+  });
+  const keep = [...kv.values].filter(([k]) => !k.includes('R2L-GONE-1111') && !k.includes('tok-R2L-GONE') && !k.includes('task-R2L-GONE'));
+  const out = await call(cleanup, { READ2LEAD_CODES: kv }, {
+    body: { dry_run: false, codes: ['R2L-GONE-1111', 'R2L-CLASS-1111', 'R2L-USED-1111', 'R2L-NOPE-0000', 'admin:classes:v1', 'R2L-GONE-1111'] },
+  });
+  assert.deepEqual(out.body, { ok: true, deleted: ['R2L-GONE-1111'], skipped: [
+    { code: 'R2L-CLASS-1111', reason: 'in_class' },
+    { code: 'R2L-USED-1111', reason: 'no_longer_matches' },
+    { code: 'R2L-NOPE-0000', reason: 'not_found' },
+    { code: 'admin:classes:v1', reason: 'not_found' },
+  ] });
+  assert.deepEqual([...kv.values], keep, 'every record of the deleted code is gone and nothing else');
+});
+
+test('bad bodies are refused and nothing but an explicit dry_run:false deletes', async () => {
+  const kv = makeKv(everything('R2L-GONE-1111'));
+  const env = { READ2LEAD_CODES: kv };
+  const size = kv.values.size;
+  assert.equal((await call(cleanup, env, { body: '{oops' })).body.error, 'invalid_json');
+  for (const body of [
+    { codes: ['R2L-GONE-1111'] }, { dry_run: 'false', codes: ['R2L-GONE-1111'] }, { dry_run: false }, { dry_run: false, codes: [] },
+    { dry_run: false, codes: [5] }, { dry_run: false, codes: Array.from({ length: 201 }, (_, i) => `R2L-X-${i}`) },
+  ]) {
+    const out = await call(cleanup, env, { body });
+    assert.equal(out.status, 400, JSON.stringify(body).slice(0, 60));
+    assert.equal(out.body.error, 'codes_invalid');
+  }
+  assert.equal(kv.values.size, size);
+});
+
+test('single delete removes every record of that child and nothing of another', async () => {
+  const kv = makeKv({ ...everything('R2L-GONE-1111'), ...everything('R2L-GONE-11112') });
+  const progressKv = makeKv({ 'progress:R2L-GONE-1111': { schema_version: 2 } });
+  kv.values.delete('progress:R2L-GONE-1111');
+  const other = [...kv.values].filter(([k]) => /11112/.test(k));
+  const out = await call(deleteCode, { READ2LEAD_CODES: kv, READ2LEAD_PROGRESS: progressKv }, { method: 'DELETE', params: { code: 'R2L-GONE-1111' } });
+  assert.deepEqual(out.body, { ok: true, code: 'R2L-GONE-1111', removed: Object.keys(everything('R2L-GONE-1111')).length });
+  assert.deepEqual([...kv.values], other);
+  assert.equal(progressKv.values.size, 0);
+});
+
+test('single delete refuses a child in a class, an unknown code and a system key', async () => {
+  const kv = makeKv({ ...classes('R2L-CLASS-1111'), ...everything('R2L-CLASS-1111') });
+  const env = { READ2LEAD_CODES: kv };
+  const size = kv.values.size;
+  const refused = await call(deleteCode, env, { method: 'DELETE', params: { code: 'R2L-CLASS-1111' } });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.body, { ok: false, error: 'code_in_class', class_id: 'class-a', class_name: 'Lớp A',
+    message: 'Mã này đang ở lớp Lớp A. Hãy xóa khỏi lớp trước.' });
+  for (const params of [{ code: 'R2L-NOPE-0000' }, { code: 'admin:classes:v1' }]) {
+    const out = await call(deleteCode, env, { method: 'DELETE', params });
+    assert.equal(out.status, 404);
+    assert.equal(out.body.error, 'not_found');
+  }
+  assert.equal(kv.values.size, size);
+});
+
+test('class delete keeps the children, their records and their sign-in', async () => {
+  const kv = makeKv({
+    'admin:classes:v1': { classes: [
+      { id: 'class-a', name: 'A', student_codes: ['R2L-KID-1111', 'R2L-KID-2222'] },
+      { id: 'class-b', name: 'B', student_codes: [] },
+    ] },
+    ...everything('R2L-KID-1111'),
+    'osad_assign:class-a': { assignments: [] },
+    'osad_assign:class-b': { assignments: [] },
+  });
+  const env = { READ2LEAD_CODES: kv };
+  const kid = [...kv.values].filter(([k]) => k !== 'admin:classes:v1' && !k.startsWith('osad_assign:'));
+  const out = await call(deleteClass, env, { method: 'DELETE', params: { id: 'class-a' } });
+  assert.deepEqual(out.body, { ok: true, id: 'class-a', students_kept: 2 });
+  assert.deepEqual(JSON.parse(kv.values.get('admin:classes:v1')).classes.map((c) => c.id), ['class-b']);
+  assert.equal(kv.values.has('osad_assign:class-a'), false);
+  assert.equal(kv.values.has('osad_assign:class-b'), true);
+  assert.deepEqual([...kv.values].filter(([k]) => k !== 'admin:classes:v1' && !k.startsWith('osad_assign:')), kid);
+  const auth = await authorizeParentCode({ request: new Request('https://example.com/'), env }, 'R2L-KID-1111');
+  assert.equal(auth.code, 'R2L-KID-1111');
+  assert.equal(auth.response, undefined);
+  const again = await call(deleteClass, env, { method: 'DELETE', params: { id: 'class-a' } });
+  assert.equal(again.status, 404);
+  assert.equal(again.body.error, 'class_not_found');
+});
+
+test('the unified account host serves clean-up, full delete and class delete', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const transaction = (work) => { db.exec('BEGIN'); try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  const service = createRead2LeadAccountService({ db, transaction, infrastructure: { ADMIN_PASSWORD: 'pw' } });
+  const rows = (ns) => db.prepare('SELECT key FROM read2lead_account_kv WHERE namespace=? ORDER BY key').all(ns).map((r) => r.key);
+  const put = (key, value, ns = 'codes') => db.prepare('INSERT INTO read2lead_account_kv VALUES(?,?,?,NULL,NULL)').run(ns, key, JSON.stringify(value));
+  const send = async (path, method, body) => {
+    const response = await service(new Request(`https://example.com${path}`, { method,
+      headers: { Authorization: `Basic ${btoa('admin:pw')}`, Origin: 'https://example.com', 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}) }));
+    return { status: response.status, body: await response.json() };
+  };
+  for (const c of ['R2L-ONE-1111', 'R2L-TWO-2222']) {
+    put(c, code({ is_test: true }));
+    put(`progress:${c}`, { schema_version: 2 }, 'progress');
+    put(`dropoff:2026-12-29:${c}:p`, {});
+  }
+  put('admin:classes:v1', { classes: [{ id: 'class-a', name: 'A', student_codes: [] }] });
+
+  const dry = await send('/api/admin/codes/cleanup', 'POST', { dry_run: true });
+  assert.deepEqual(dry.body.groups.test.map((i) => i.code).sort(), ['R2L-ONE-1111', 'R2L-TWO-2222']);
+  assert.deepEqual((await send('/api/admin/codes/cleanup', 'POST', { dry_run: false, codes: ['R2L-ONE-1111'] })).body.deleted, ['R2L-ONE-1111']);
+  assert.equal((await send('/api/admin/codes/R2L-TWO-2222', 'DELETE')).body.removed, 3);
+  assert.equal((await send('/api/admin/classes/class-a', 'DELETE')).body.ok, true);
+  assert.deepEqual(rows('codes'), ['admin:classes:v1']);
+  assert.deepEqual(rows('progress'), []);
+});

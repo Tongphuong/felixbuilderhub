@@ -1,7 +1,10 @@
 import { isStoryPack } from '../../../lib/read2lead/story-catalogue.mjs';
+import { classByCode, deleteCodeRecords, scanCodeKeys } from '../../../lib/read2lead/code-records.mjs';
+import { isAccessCodeKey } from '../../_read2lead-v2-state.js';
+import { normalizeCode } from '../_classes.js';
 // Per-code admin endpoints.
 // PATCH  /api/admin/codes/:code  → update parent info / uses / expiry / notes
-// DELETE /api/admin/codes/:code  → revoke (remove from KV)
+// DELETE /api/admin/codes/:code  → delete the code and every record of that child (refused while in a class)
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -135,7 +138,26 @@ export async function onRequestDelete(context) {
   const { env, params } = context;
   const code = params.code;
   if (!env.READ2LEAD_CODES) return json({ ok: false, error: 'KV binding missing' }, 500);
+  const notFound = () => json({ ok: false, error: 'not_found', message: 'Không tìm thấy mã này.' }, 404);
+  if (!isAccessCodeKey(code)) return notFound(); // never let this route reach a system key
 
-  await env.READ2LEAD_CODES.delete(code);
-  return json({ ok: true, code });
+  try {
+    const raw = await env.READ2LEAD_CODES.get(code);
+    if (raw === null) return notFound();
+    const klass = (await classByCode(env)).get(normalizeCode(code));
+    if (klass) {
+      return json({ ok: false, error: 'code_in_class', class_id: klass.id, class_name: klass.name,
+        message: `Mã này đang ở lớp ${klass.name}. Hãy xóa khỏi lớp trước.` }, 409);
+    }
+    let record = null;
+    try {
+      record = JSON.parse(raw);
+    } catch {
+      record = null; // a damaged record can still be deleted
+    }
+    const removed = await deleteCodeRecords(env, code, record, await scanCodeKeys(env.READ2LEAD_CODES, [code]));
+    return json({ ok: true, code, removed });
+  } catch {
+    return json({ ok: false, error: 'server_error', message: 'Chưa xóa được. Thử lại nhé.' }, 500);
+  }
 }
