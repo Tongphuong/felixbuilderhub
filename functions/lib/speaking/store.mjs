@@ -121,7 +121,7 @@ function loopShapeOk(loop, sid, weekId) {
     Array.isArray(loop.tries) && loop.tries.length >= 1 && loop.tries.length <= 3 && loop.first === 1 && numberOk(loop.best) &&
     loop.tries.every((t, i) => t && t.n === i + 1 && ID.rec.test(t.id) && (t.key === null || workKeyOk(t.key, sid, weekId)) &&
       typeof t.type === 'string' && Number.isFinite(t.size) && Number.isFinite(t.duration_s) && typeof t.sent_at === 'string' &&
-      TRY_STATUS.includes(t.status) && (t.transcript === null || typeof t.transcript === 'string') &&
+      TRY_STATUS.includes(t.status) && (t.checking_at === undefined || typeof t.checking_at === 'string') && (t.transcript === null || typeof t.transcript === 'string') &&
       (t.checks === null ? t.status !== 'checked' : Array.isArray(t.checks) && t.checks.every(checkOk)) &&
       (t.fix === null || (t.fix && typeof t.fix.en === 'string' && typeof t.fix.vi === 'string')));
 }
@@ -163,8 +163,6 @@ export async function getMediaKey(bucket) {
   throw new Error('media_key_busy');
 }
 
-/** Every media file a record points at (top-level and each kept try). */
-export const recordKeys = (r) => [...new Set([r?.key, ...(Array.isArray(r?.loop?.tries) ? r.loop.tries.map((t) => t?.key) : [])].filter((k) => typeof k === 'string'))];
 export async function deleteKeys(bucket, keys) {
   for (const key of keys) { try { await bucket.delete(key); } catch { /* unreferenced private object */ } }
 }

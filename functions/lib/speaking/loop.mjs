@@ -65,10 +65,12 @@ export function bestN(tries) {
   return best ? best.n : null;
 }
 
-/** 'done' | 'help' | null (still open) after a try has been checked. */
-export function endAfter(t) {
-  if (t.checks.every((c) => c.met)) return 'done';
-  return t.n >= MAX_TRIES ? 'help' : null;
+export const anyAllMet = (tries) => tries.some((t) => t.status === 'checked' && t.checks.every((c) => c.met));
+
+/** 'done' when any checked try met everything, 'help' once the 3rd try is checked without that, else null (still open). */
+export function endState(tries) {
+  if (anyAllMet(tries)) return 'done';
+  return tries[MAX_TRIES - 1]?.status === 'checked' ? 'help' : null;
 }
 
 /** The fields Coach Felix sees and marks. */
@@ -76,7 +78,7 @@ const topOf = (t) => ({ id: t.id, key: t.key, type: t.type, size: t.size, durati
 
 /**
  * Applies state (null = stays open) and the kept-files rule. Top-level: latest try while open and for heard_wrong/no_check,
- * best try for done/help. Only first, best and latest keep a file. Returns { record, drop: [keys to delete] }.
+ * best try for done/help. Only first, best and latest keep a file, plus tries still waiting for a verdict. Returns { record, drop: [keys to delete] }.
  */
 export function settle(record, tries, state, nowIso) {
   const latest = tries[tries.length - 1];
@@ -84,7 +86,7 @@ export function settle(record, tries, state, nowIso) {
   const keep = new Set([1, best, latest.n]);
   const drop = [];
   const kept = tries.map((t) => {
-    if (keep.has(t.n) || !t.key) return t;
+    if (keep.has(t.n) || !t.key || t.status === 'pending') return t; // a late verdict may still make it the best
     drop.push(t.key);
     return { ...t, key: null };
   });

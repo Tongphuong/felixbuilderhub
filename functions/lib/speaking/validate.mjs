@@ -2,6 +2,8 @@
 // Pure: no storage, no network. Every validator returns { ok:true, value } or { ok:false, error, message }
 // (message is Vietnamese, addressed to the teacher, and names the week where there is one).
 
+import { words } from './loop.mjs';
+
 export const ID = {
   cls: /^[a-z0-9-]{2,24}$/,
   week: /^w\d{2}$/,
@@ -91,7 +93,7 @@ function validateRubric(rubric, maxS, week) {
   const out = [];
   for (const [i, c] of rubric.entries()) {
     const at = `rubric[${i}]`;
-    if (!c || typeof c !== 'object' || !/^c[1-4]$/.test(c.id) || seen.has(c.id)) return bad('plan_invalid', `${week}: "${at}.id" phải là c1 đến c4 và không trùng.`);
+    if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !/^c[1-4]$/.test(c.id) || seen.has(c.id)) return bad('plan_invalid', `${week}: "${at}.id" phải là c1 đến c4 và không trùng.`);
     seen.add(c.id);
     const item = { id: c.id, kind: c.kind };
     for (const key of ['label', 'fix_en', 'fix_vi']) {
@@ -102,10 +104,14 @@ function validateRubric(rubric, maxS, week) {
     if (c.kind === 'phrases') {
       if (!Array.isArray(c.phrases) || c.phrases.length < 1 || c.phrases.length > 8) return bad('plan_invalid', `${week}: "${at}.phrases" cần từ 1 đến 8 cụm từ.`);
       item.phrases = [];
+      const heard = new Set();
       for (const [k, p] of c.phrases.entries()) {
         const t = textField(p, `${at}.phrases[${k}]`, { max: 60, min: 1, week });
         if (!t.ok) return t;
         if (!/[\p{L}\p{N}]/u.test(t.value)) return bad('plan_invalid', `${week}: "${at}.phrases[${k}]" phải có chữ.`);
+        const norm = words(t.value).map((w) => w.norm).join(' ');
+        if (heard.has(norm)) return bad('plan_invalid', `${week}: "${at}.phrases[${k}]" bị trùng với cụm từ khác.`);
+        heard.add(norm);
         item.phrases.push(t.value);
       }
       if (!isInt(c.min, 1, item.phrases.length)) return bad('plan_invalid', `${week}: "${at}.min" phải là số từ 1 đến ${item.phrases.length}.`);

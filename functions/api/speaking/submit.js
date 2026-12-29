@@ -1,7 +1,7 @@
 // POST /api/speaking/submit?week={id}&d={seconds}  raw body, Content-Length required. Spec section 3.
 // The body is NEVER buffered: no arrayBuffer/text/blob/formData/json/clone on it, only a hand-off to R2.
 import { authChild, busy, clock, fail, guarded, ok } from '../../lib/speaking/access.mjs';
-import { childRecord, deleteKeys, loadPlan, loadRecord, randomId, recordKey, recordKeys, recordShapeOk, updateJson, uploadsKey } from '../../lib/speaking/store.mjs';
+import { childRecord, deleteKeys, loadPlan, loadRecord, randomId, recordKey, recordShapeOk, updateJson, uploadsKey } from '../../lib/speaking/store.mjs';
 import { MAX_TRIES, settle } from '../../lib/speaking/loop.mjs';
 import { makeUrlSigner } from '../../lib/speaking/media.mjs';
 import { sendLoopAlert, sendSpeakingAlert } from '../../lib/speaking/alert.mjs';
@@ -41,9 +41,9 @@ export async function onRequestPost(context) {
     if (size === 0) return refuse(400, 'empty', 'Bài này đang trống. Con quay lại nhé.');
 
     const old = await loadRecord(bucket, student.id, weekId);
+    if (old.record?.mark) return refuse(409, 'already_marked', 'Thầy đã chấm bài này rồi nên con không gửi lại được nữa.');
     const closed = loopRefusal(old.record, Boolean(week.task.rubric));
     if (closed) return refuse(409, closed, LOOP_REFUSAL[closed]);
-    if (old.record?.mark) return refuse(409, 'already_marked', 'Thầy đã chấm bài này rồi nên con không gửi lại được nữa.');
 
     const day = vietnamDate(clock(context));
     const counter = uploadsKey(student.id, day);
@@ -73,12 +73,16 @@ export async function onRequestPost(context) {
       const fresh = (await loadPlan(bucket, cls.id)).find((x) => x.id === weekId); // the teacher may have closed the week meanwhile
       if (!fresh?.opened_at || !fresh.task) return { abort: 'closed' };
       const prev = cur && recordShapeOk(cur, student.id, weekId) ? cur : null; // a damaged record is replaced, as before
+      if (cur?.mark) return { abort: 'marked' };
       const late = loopRefusal(prev, Boolean(fresh.task.rubric));
       if (late) return { abort: late };
-      if (cur?.mark) return { abort: 'marked' };
       const sentAt = new Date(clock(context)).toISOString();
       const next = { v: 1, id: recId, key, type, size, duration_s: duration, sent_at: sentAt, tries: (cur?.tries ?? 0) + 1, mark: null };
-      if (!fresh.task.rubric) return { write: next, result: recordKeys(cur) };
+      if (!fresh.task.rubric) {
+        if (!cur?.loop) return { write: next, result: cur?.key ? [cur.key] : [] };
+        // The rubric went away mid-loop: the loop ends unchecked, and none of its tries or files is ever deleted.
+        return { write: prev ? { ...next, loop: { ...prev.loop, state: 'no_check', ended_at: sentAt } } : next, result: [] };
+      }
       const skipCheck = gallery && fresh.task.media === 'video';
       const tries = prev?.loop?.tries ?? [];
       const added = { n: tries.length + 1, id: recId, key, type, size, duration_s: duration, sent_at: sentAt, status: skipCheck ? 'check_failed' : 'pending', transcript: null, checks: null, fix: null };
@@ -95,11 +99,11 @@ export async function onRequestPost(context) {
     await deleteKeys(bucket, swap.result.filter((k) => k !== key));
 
     const record = swap.value;
+    const loopTry = Boolean(record.loop?.tries.some((t) => t.id === recId)); // false = a plain no-rubric send
+    // A gallery video ends the loop here: tell Coach before anything else can fail.
+    if (loopTry && record.loop.state !== 'open') sendLoopAlert(context, { student, cls, week, record, status: 'gallery' });
     const body = ok({ record: await childRecord(record, await makeUrlSigner(bucket, clock(context))) });
-    if (record.loop) { // no alert while a try is waiting for its check
-      if (record.loop.state !== 'open') sendLoopAlert(context, { student, cls, week, record, status: 'gallery' });
-      return body;
-    }
+    if (loopTry) return body; // no alert while a try is waiting for its check
     const alert = sendSpeakingAlert({
       env: context.env, fetchImpl: context.fetchImpl ?? globalThis.fetch, origin: url.origin,
       info: { name: student.name, class_name: cls.name, week_title: week.title, week_id: weekId, student_id: student.id, duration_s: duration, replaced: record.tries > 1 },

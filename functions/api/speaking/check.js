@@ -1,16 +1,19 @@
 // POST /api/speaking/check?week={id}&try={n}  (SPK-LOOP §4.2). Body: the sound copy for video tasks, empty for audio tasks.
-// Transcribes and judges the latest pending try, applies the end rules. Calling it again returns the stored result.
+// Transcribes and judges a pending try, saves the verdict on it and applies the end rules. Calling it again returns the stored result.
+// At most one AI run per try: the try is claimed (checking_at) first. A `pending` answer means "still checking, call again in 3 s";
+// a claim older than 90 s can be taken over.
 // Never logs a transcript, a quote or audio.
 import { authChild, busy, clock, fail, guarded, ok } from '../../lib/speaking/access.mjs';
 import { childRecord, deleteKeys, loadRecord, openTaskWeek, recordKey, recordShapeOk, updateJson } from '../../lib/speaking/store.mjs';
 import { makeUrlSigner } from '../../lib/speaking/media.mjs';
 import { sendLoopAlert } from '../../lib/speaking/alert.mjs';
 import { MAX_SOUND_BYTES, judgeIdeas, transcribe } from '../../lib/speaking/judge.mjs';
-import { endAfter, evaluate, settle } from '../../lib/speaking/loop.mjs';
+import { anyAllMet, bestN, endState, evaluate, settle } from '../../lib/speaking/loop.mjs';
 import { bareType } from '../../lib/speaking/validate.mjs';
 
 const SOUND_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg'];
 const AGAIN_VI = 'Con tải lại trang rồi gửi lại nhé.';
+const CLAIM_MS = 90 * 1000;
 
 /** { blob } (null = no usable sound) or { response } for a request the client can repeat. */
 async function soundCopy(request) {
@@ -49,6 +52,29 @@ async function judge({ ai, blob, rubric, duration_s }) {
   }
 }
 
+/**
+ * Puts a verdict on try n. A verdict is never thrown away, even when a newer try exists or the loop has ended meanwhile.
+ * Returns { record, drop, ended } (ended = this save closed the loop).
+ */
+function saveVerdict(cur, n, result, nowIso) {
+  const tries = cur.loop.tries.map((x) => {
+    if (x.n !== n) return x;
+    const { checking_at: _claim, ...rest } = x;
+    return { ...rest, ...result };
+  });
+  // Marked, or the top-level is a later no-rubric send: what Coach sees stays, only the loop learns the verdict.
+  if (cur.mark || !tries.some((x) => x.id === cur.id)) {
+    return { record: { ...cur, loop: { ...cur.loop, best: bestN(tries), tries } }, drop: [], ended: false };
+  }
+  const open = cur.loop.state === 'open';
+  let state = cur.loop.state;
+  // A failed check only ends the loop when it is the latest try; a newer one supersedes it.
+  if (open) state = result.status === 'checked' ? endState(tries) : n === tries.length ? 'no_check' : null;
+  else if (state === 'help' && anyAllMet(tries)) state = 'done';
+  const out = settle(cur, tries, state, open ? nowIso : cur.loop.ended_at);
+  return { ...out, ended: open && state !== null };
+}
+
 export async function onRequestPost(context) {
   const { request } = context;
   const drop = () => { try { request.body?.cancel().catch(() => {}); } catch { /* nothing to cancel */ } };
@@ -66,7 +92,7 @@ export async function onRequestPost(context) {
     const t = record?.loop?.tries.find((x) => x.n === n);
     if (!t) { drop(); return fail(404, 'try_not_found', AGAIN_VI); }
     const answer = async (r) => ok({ record: await childRecord(r, await makeUrlSigner(bucket, clock(context))) });
-    const waiting = (r) => r.loop.state === 'open' && r.loop.tries.length === n && r.loop.tries[n - 1].status === 'pending';
+    const waiting = (r) => r.loop.state === 'open' && r.loop.tries[n - 1]?.status === 'pending';
     if (!waiting(record)) { drop(); return answer(record); }
 
     let blob;
@@ -78,20 +104,32 @@ export async function onRequestPost(context) {
       if (sound.response) return sound.response;
       blob = sound.blob;
     }
+
+    const update = (mutate) => updateJson(bucket, recordKey(student.id, weekId), (cur) => (
+      cur && recordShapeOk(cur, student.id, weekId) && cur.loop?.tries[n - 1]?.id === t.id ? mutate(cur) : { abort: null }));
+    const current = (swap) => (swap.result ? answer(swap.result) : fail(404, 'try_not_found', AGAIN_VI));
+
+    const claim = await update((cur) => {
+      const at = clock(context);
+      const since = Date.parse(cur.loop.tries[n - 1].checking_at ?? '');
+      if (!waiting(cur) || at - since < CLAIM_MS) return { abort: cur }; // judged already, or another call is at it
+      const tries = cur.loop.tries.map((x) => (x.n === n ? { ...x, checking_at: new Date(at).toISOString() } : x));
+      return { write: { ...cur, loop: { ...cur.loop, tries } } };
+    });
+    if (claim.busy) return busy();
+    if (claim.aborted) return current(claim);
+
     const result = await judge({ ai: context.env.AI, blob, rubric: week.task.rubric, duration_s: t.duration_s });
 
-    const swap = await updateJson(bucket, recordKey(student.id, weekId), (cur) => {
-      if (!cur || !recordShapeOk(cur, student.id, weekId) || !cur.loop) return { abort: null };
-      if (cur.loop.tries[n - 1]?.id !== t.id || !waiting(cur)) return { abort: cur }; // another call was first
-      const tries = [...cur.loop.tries.slice(0, -1), { ...cur.loop.tries[n - 1], ...result }];
-      const state = result.status === 'checked' ? endAfter(tries[n - 1]) : 'no_check';
-      const out = settle(cur, tries, state, new Date(clock(context)).toISOString());
-      return { write: out.record, result: out.drop };
+    const swap = await update((cur) => {
+      if (cur.loop.tries[n - 1].status !== 'pending') return { abort: cur }; // a takeover saved it first
+      const out = saveVerdict(cur, n, result, new Date(clock(context)).toISOString());
+      return { write: out.record, result: out };
     });
     if (swap.busy) return busy();
-    if (swap.aborted) return swap.result ? answer(swap.result) : fail(404, 'try_not_found', AGAIN_VI);
-    await deleteKeys(bucket, swap.result);
-    if (swap.value.loop.state !== 'open') sendLoopAlert(context, { student, cls, week, record: swap.value });
+    if (swap.aborted) return current(swap);
+    await deleteKeys(bucket, swap.result.drop);
+    if (swap.result.ended) sendLoopAlert(context, { student, cls, week, record: swap.value });
     return answer(swap.value);
   });
 }

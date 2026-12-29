@@ -15,7 +15,7 @@ import * as studentR from '../functions/api/admin/speaking/student.js';
 import { matchPhrases, bestN, evaluate } from '../functions/lib/speaking/loop.mjs';
 import { JUDGE_MODEL, transcribe, whisperPrompt } from '../functions/lib/speaking/judge.mjs';
 import { validateTask } from '../functions/lib/speaking/validate.mjs';
-import { ORIGIN, admin, asJson, audioBytes, buildWorld, childGet, ctx, drain, taskOf, uploadRequest, weekOf } from './speaking-homework-fakes.test.mjs';
+import { NOW, ORIGIN, admin, asJson, audioBytes, buildWorld, childGet, ctx, drain, taskOf, uploadRequest, weekOf } from './speaking-homework-fakes.test.mjs';
 
 const P = (name) => `/api/admin/speaking/${name}`;
 const WHISPER = '@cf/openai/whisper-large-v3-turbo';
@@ -39,6 +39,7 @@ function makeAi() {
     ai.calls.push({ model, input });
     const next = (model === WHISPER ? ai.heard : ai.judged).shift();
     if (next === undefined) throw new Error(`unexpected AI call ${model}`);
+    if (typeof next === 'function') return next(model);
     if (next instanceof Error) throw next;
     if (model === WHISPER) return { text: next };
     return typeof next === 'string' ? { choices: [{ finish_reason: 'stop', message: { content: next } }] } : reply(next);
@@ -68,10 +69,10 @@ async function submit(w, { d = 40, src = 'rec', type, bytes = audioBytes(64) } =
   await drain(c);
   return r;
 }
-async function check(w, n, { sound = audioBytes(32), type = 'audio/webm', length } = {}) {
+async function check(w, n, { sound = audioBytes(32), type = 'audio/webm', length, at } = {}) {
   const headers = { 'x-speaking-token': w.token, 'content-length': String(length ?? sound?.length ?? 0) };
   if (sound) headers['content-type'] = type;
-  const c = ctx(w.env, new Request(`${ORIGIN}/api/speaking/check?week=w01&try=${n}`, { method: 'POST', headers, body: sound ?? undefined }), w.extra);
+  const c = ctx(w.env, new Request(`${ORIGIN}/api/speaking/check?week=w01&try=${n}`, { method: 'POST', headers, body: sound ?? undefined }), at ? { ...w.extra, now: () => at } : w.extra);
   const r = await asJson(await checkR.onRequestPost(c));
   await drain(c);
   return r;
@@ -154,6 +155,7 @@ test('rubric validation: accepted, cleaned, refused with the week named; no rubr
     [phrases], [...RUBRIC, { ...seconds, id: 'c4' }, { ...seconds, id: 'c4' }], [phrases, { ...idea, id: 'c1' }], [phrases, { ...idea, id: 'c5' }],
     [phrases, { ...idea, kind: 'vibe' }], [phrases, { ...idea, meaning: 'short' }], [phrases, { ...idea, label: '' }], [phrases, { ...idea, fix_vi: 'x'.repeat(161) }],
     [{ ...phrases, min: 4 }, idea], [{ ...phrases, min: 0 }, idea], [{ ...phrases, phrases: [] }, idea], [{ ...phrases, phrases: ['...'] , min: 1 }, idea],
+    [{ ...phrases, phrases: ['for example', 'For  example!'], min: 1 }, idea], [{ ...phrases, id: ['c1'] }, idea],
     [phrases, { ...seconds, seconds: 91 }], [phrases, { ...seconds, seconds: 4 }], 'nope',
   ];
   for (const rubric of bad) {
@@ -174,7 +176,6 @@ test('done on try 1: top fields, alert once, week closed, label-only rubric', as
   assert.equal(w.alerts.length, 0, 'no alert for a waiting try');
   assert.deepEqual((await adminStatus(w)).status, 'loop_open');
   assert.equal((await adminStatus(w)).try_n, 1);
-  assert.equal((await mark(w, w.rec().id)).json.error, 'loop_open');
 
   w.ai.heard.push(GOOD); w.ai.judged.push(met());
   const r = await check(w, 1);
@@ -208,6 +209,7 @@ test('done on try 1: top fields, alert once, week closed, label-only rubric', as
 
   assert.equal((await mark(w, w.rec().id)).status, 200);
   assert.equal((await adminStatus(w)).status, 'marked');
+  assert.equal((await submit(w)).json.error, 'already_marked');
   const un = await admin(unmarkR, w.env, P('unmark'), { body: { student_id: w.minh.id, week_id: 'w01', record_id: w.rec().id } });
   assert.equal(un.status, 200);
   assert.equal(w.rec().loop.state, 'done', 'unmark never reopens the loop');
@@ -252,9 +254,6 @@ test('a middle try that is neither best nor latest loses its file but keeps its 
   assert.equal(w.files().length, 2);
   const state = await childState(w);
   assert.equal(state.weeks[0].record.loop.tries[1].media_url, null);
-  w.ai.heard.push(PART); w.ai.judged.push(unmet);
-  assert.equal((await check(w, 2)).json.record.loop.tries[2].status, 'pending', 'a non-latest try is never checked');
-  assert.equal(w.ai.heard.length, 1);
 });
 
 test('done on try 2 and on try 3', async () => {
@@ -393,13 +392,190 @@ test('heard-wrong: needs a checked try; sends the latest try, even a waiting one
   assert.equal((await adminStatus(w)).status, 'heard_wrong');
 });
 
-test('two checks at once: one result is written and one alert sent', async () => {
+/** A held Whisper call: queue `.run` in ai.heard, wait for `.started`, then `.release(transcript)`. */
+function held() {
+  let release, start;
+  const answer = new Promise((r) => { release = r; });
+  const started = new Promise((r) => { start = r; });
+  return { started, release: (text) => release({ text }), run: () => { start(); return answer; } };
+}
+const asrCalls = (w) => w.ai.calls.filter((c) => c.model === WHISPER).length;
+
+test('two checks at once: one AI run, one alert; the other answer says still pending', async () => {
   const w = await world();
   await submit(w);
-  w.ai.heard.push(GOOD, GOOD); w.ai.judged.push(met(), met());
-  const [a, b] = await Promise.all([check(w, 1), check(w, 1)]);
-  assert.equal(a.json.record.loop.state, 'done');
-  assert.equal(b.json.record.loop.state, 'done');
+  const slow = held();
+  w.ai.heard.push(slow.run, GOOD); w.ai.judged.push(met(), met());
+  const first = check(w, 1);
+  await slow.started;
+  const second = await check(w, 1);
+  assert.equal(second.json.record.loop.tries[0].status, 'pending');
+  assert.equal(second.json.record.loop.state, 'open');
+  assert.ok(!('checking_at' in second.json.record.loop.tries[0]));
+  slow.release(GOOD);
+  assert.equal((await first).json.record.loop.state, 'done');
+  assert.equal(asrCalls(w), 1);
+  assert.equal(w.alerts.length, 1);
+  assert.ok(!('checking_at' in w.rec().loop.tries[0]));
+
+  const x = await world(); // both arrive before either has claimed
+  await submit(x);
+  x.ai.heard.push(GOOD, GOOD); x.ai.judged.push(met(), met());
+  await Promise.all([check(x, 1), check(x, 1)]);
+  assert.equal(asrCalls(x), 1);
+  assert.equal(x.alerts.length, 1);
+});
+
+test('a claim older than 90 s is taken over, and the late first run does not overwrite or alert again', async () => {
+  const w = await world();
+  await submit(w);
+  const slow = held();
+  w.ai.heard.push(slow.run, GOOD); w.ai.judged.push(met(), unmet);
+  const first = check(w, 1);
+  await slow.started;
+  assert.equal((await check(w, 1, { at: NOW + 89000 })).json.record.loop.tries[0].status, 'pending');
+  assert.equal(asrCalls(w), 1);
+  assert.equal((await check(w, 1, { at: NOW + 90000 })).json.record.loop.state, 'done');
+  slow.release(PART);
+  assert.equal((await first).json.record.loop.state, 'done');
+  assert.equal(w.rec().loop.tries[0].transcript, GOOD);
+  assert.equal(w.alerts.length, 1);
+});
+
+test('heard-wrong landing during an upload: the week does not reopen', async () => {
+  const w = await world();
+  await round(w, PART, unmet);
+  let fired = false;
+  w.bucket.hooks.afterBody = async (key) => {
+    if (fired || !key.endsWith('.mp4')) return;
+    fired = true;
+    assert.equal((await heardWrong(w)).status, 200);
+  };
+  const r = await submit(w);
+  assert.equal(r.status, 409);
+  assert.equal(r.json.error, 'week_done');
+  assert.equal(w.rec().loop.state, 'heard_wrong');
+  assert.equal(w.rec().loop.tries.length, 1);
+  assert.equal(w.files().length, 1);
+  assert.equal(w.alerts.length, 1);
+});
+
+test('a verdict is never thrown away: older pending tries are judged, and any all-met try ends done', async () => {
+  const w = await world();
+  await submit(w);
+  await submit(w);
+  w.ai.heard.push(GOOD); w.ai.judged.push(met());
+  const { loop } = (await check(w, 1)).json.record;
+  assert.equal(loop.state, 'done');
+  assert.equal(loop.tries[0].status, 'checked');
+  assert.equal(w.rec().id, w.rec().loop.tries[0].id);
+
+  const x = await world(); // a newer try arrives while the check is running
+  await submit(x);
+  const slow = held();
+  x.ai.heard.push(slow.run); x.ai.judged.push(unmet);
+  const running = check(x, 1);
+  await slow.started;
+  await submit(x);
+  slow.release(PART);
+  assert.equal((await running).json.record.loop.tries[0].status, 'checked');
+  assert.equal(x.rec().loop.state, 'open');
+  assert.equal(x.rec().id, x.rec().loop.tries[1].id);
+
+  const y = await world(); // a failed older check does not close the week
+  await submit(y);
+  await submit(y);
+  y.ai.heard.push(new Error('down'));
+  const failed = (await check(y, 1)).json.record.loop;
+  assert.equal(failed.state, 'open');
+  assert.equal(failed.tries[0].status, 'check_failed');
+});
+
+test('a waiting try keeps its file, so a late verdict on it can still be the one Coach sees', async () => {
+  const w = await world({ media: 'audio' }); w.media = 'audio';
+  for (let i = 0; i < 3; i++) await submit(w);
+  assert.equal(w.files().length, 3);
+  assert.equal((await submit(w)).json.error, 'tries_used');
+  w.ai.heard.push(GOOD); w.ai.judged.push(met());
+  assert.equal((await check(w, 2, { sound: null })).json.record.loop.state, 'done');
+  assert.equal(w.rec().id, w.rec().loop.tries[1].id);
+  assert.ok(w.files().includes(w.rec().key));
+});
+
+test('verdicts arriving after the loop ended are saved: heard_wrong stays, help with an all-met try becomes done', async () => {
+  const w = await world();
+  await round(w, PART, unmet);
+  await submit(w);
+  const slow = held();
+  w.ai.heard.push(slow.run); w.ai.judged.push(met());
+  const running = check(w, 2);
+  await slow.started;
+  await heardWrong(w);
+  slow.release(GOOD);
+  await running;
+  assert.equal(w.rec().loop.state, 'heard_wrong');
+  assert.equal(w.rec().loop.tries[1].status, 'checked');
+  assert.equal(w.rec().loop.best, 2);
+  assert.equal(w.alerts.length, 1);
+
+  const x = await world();
+  await round(x, PART, unmet);
+  await submit(x);
+  const late = held();
+  x.ai.heard.push(late.run, PART); x.ai.judged.push(unmet, met());
+  const second = check(x, 2);
+  await late.started;
+  await submit(x);
+  assert.equal((await check(x, 3)).json.record.loop.state, 'help');
+  late.release(GOOD);
+  // the queue hands the judge replies out in call order: try 3 took `unmet`, try 2 gets `met()`
+  assert.equal((await second).json.record.loop.state, 'done');
+  assert.equal(x.rec().id, x.rec().loop.tries[1].id);
+  assert.equal(x.alerts.length, 1);
+});
+
+test('marking an open loop ends it as help: best so far, else the latest try', async () => {
+  const w = await world();
+  await round(w, GOOD, met(), 10);
+  await submit(w);
+  const r = await mark(w, w.rec().id);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(w.rec().loop.state, 'help');
+  assert.ok(w.rec().loop.ended_at && w.rec().mark);
+  assert.equal(w.rec().id, w.rec().loop.tries[0].id);
+  assert.equal((await submit(w)).json.error, 'already_marked');
+  const calls = w.ai.calls.length;
+  await check(w, 2);
+  assert.equal(w.ai.calls.length, calls);
+
+  const x = await world();
+  await submit(x);
+  await submit(x);
+  assert.equal((await mark(x, x.rec().id)).status, 200);
+  assert.equal(x.rec().loop.state, 'help');
+  assert.equal(x.rec().id, x.rec().loop.tries[1].id);
+
+  const y = await world(); // marked while a check runs: what Coach marked stays
+  await submit(y);
+  await submit(y);
+  const slow = held();
+  y.ai.heard.push(slow.run); y.ai.judged.push(met());
+  const running = check(y, 1);
+  await slow.started;
+  const marked = y.rec().id;
+  await mark(y, marked);
+  slow.release(GOOD);
+  await running;
+  assert.equal(y.rec().id, marked);
+  assert.equal(y.rec().loop.state, 'help');
+  assert.equal(y.rec().loop.tries[0].status, 'checked');
+  assert.equal(y.alerts.length, 0);
+});
+
+test('the gallery alert goes out even when building the reply fails', async () => {
+  const w = await world();
+  w.bucket.store.set('config/media-key', { bytes: new TextEncoder().encode('damaged'), etag: 'x' });
+  assert.equal((await submit(w, { src: 'file' })).status, 502);
   assert.equal(w.alerts.length, 1);
 });
 
@@ -430,7 +606,7 @@ test('an old record without a loop joins the loop and its file is replaced; a pl
   assert.equal(w.files().length, 1);
 });
 
-test('rubric removed mid-loop: check ends no_check; a new send drops the loop and all its files', async () => {
+test('rubric removed mid-loop: check ends no_check; a new send closes the loop and keeps every try and file', async () => {
   const w = await world();
   await submit(w);
   await w.post(planR, P('plan'), { action: 'edit_task', class_id: 'talk-lab-a', week_id: 'w01', task: taskOf() });
@@ -439,10 +615,37 @@ test('rubric removed mid-loop: check ends no_check; a new send drops the loop an
   const x = await world();
   await round(x, GOOD, met(), 10);
   await round(x, PART, unmet, 10);
+  const before = x.rec().loop.tries, kept = x.files();
   await x.post(planR, P('plan'), { action: 'edit_task', class_id: 'talk-lab-a', week_id: 'w01', task: taskOf() });
   const r = await submit(x);
-  assert.ok(!('loop' in r.json.record));
-  assert.equal(x.files().length, 1);
+  assert.equal(r.json.record.loop.state, 'no_check');
+  assert.deepEqual(x.rec().loop.tries, before);
+  assert.ok(x.rec().loop.ended_at);
+  assert.ok(kept.every((k) => x.files().includes(k)));
+  assert.equal(x.files().length, 3);
+  assert.ok(!before.some((t) => t.id === x.rec().id), 'the new send is the top-level record');
+  assert.equal(x.alerts.length, 1);
+  assert.match(x.alerts[0], /vừa nộp lại bài nói/);
+  assert.ok(!x.alerts[0].includes('Máy'), 'a normal no-rubric alert');
+  assert.equal((await mark(x, x.rec().id)).status, 200);
+});
+
+test('a no-rubric send landing while a check runs stays the top-level record', async () => {
+  const w = await world();
+  await submit(w);
+  const slow = held();
+  w.ai.heard.push(slow.run); w.ai.judged.push(met());
+  const running = check(w, 1);
+  await slow.started;
+  await w.post(planR, P('plan'), { action: 'edit_task', class_id: 'talk-lab-a', week_id: 'w01', task: taskOf() });
+  await submit(w);
+  const sent = w.rec().id;
+  slow.release(GOOD);
+  await running;
+  assert.equal(w.rec().id, sent);
+  assert.equal(w.rec().loop.state, 'no_check');
+  assert.equal(w.rec().loop.tries[0].status, 'checked');
+  assert.equal(w.alerts.length, 1);
 });
 
 test('a damaged loop or a key outside the child folder makes the record bad', async () => {
