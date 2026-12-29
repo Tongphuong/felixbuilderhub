@@ -602,7 +602,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     async function runCleanup() {
       const codes = checkedCodes();
       if (!codes.length) return;
-      if (!confirm(`Xóa vĩnh viễn ${codes.length} mã? Kim cương và bài đã học của các mã này sẽ mất, không khôi phục được.`)) return;
+      if (!confirm(`Xóa vĩnh viễn ${codes.length} mã? Kim cương, bài đã học và video của các mã này sẽ mất, không khôi phục được.`)) return;
       cleanupRun.disabled = true;
       cleanupRun.textContent = 'Đang xóa...';
       const deleted: string[] = [];
@@ -614,8 +614,8 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
           deleted.push(...(result.deleted || []));
           skipped.push(...(result.skipped || []));
         }
-      } catch {
-        failed = 'Bị gián đoạn: một số mã chưa được xóa. Bấm "Dọn dẹp" để kiểm tra lại.';
+      } catch (err) {
+        failed = escapeHtml(String((err as Error).cause || 'Bị gián đoạn: một số mã chưa được xóa. Bấm "Dọn dẹp" để kiểm tra lại.'));
       }
       cleanupRun.classList.add('hidden');
       cleanupBody.innerHTML = `
@@ -698,7 +698,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       if (action === 'revoke') {
         const current = allItems.find((it) => it.code === code);
         const name = current?.student_profile?.student_name || current?.progress?.student_name || current?.parent_name || '';
-        if (!confirm(`Xóa vĩnh viễn mã ${code}${name ? ` của ${name}` : ''}? Kim cương và bài đã học sẽ mất.`)) return;
+        if (!confirm(`Xóa vĩnh viễn mã ${code}${name ? ` của ${name}` : ''}? Kim cương, bài đã học và video của con sẽ mất, không khôi phục được.`)) return;
         btn.disabled = true;
         try {
           const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}`, { method: 'DELETE' });

@@ -1,34 +1,48 @@
-// R2L-ADMIN-TIDY screens: the BUILT admin pages in real Chrome, every API answer mocked (made-up names only, the repo is public).
-// The pages are built once into a temp folder. No Chrome: fails loudly locally, skips only when CI is set (same as design-fidelity.test.mjs).
+// R2L-ADMIN-TIDY screens: each admin page's own markup + script in real Chrome, every API answer mocked (made-up names only, the repo is public).
+// The script is bundled with esbuild; no `astro build` here (a second one running beside read2lead-final-ui.test.mjs breaks both).
+// No Chrome: fails loudly locally, skips only when CI is set (same as design-fidelity.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findChrome } from '../scripts/design/fidelity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'http://admin.test';
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
 let chromePath = null, chromeMissing = null;
 try { chromePath = findChrome(); } catch (e) { chromeMissing = e; }
 if (chromeMissing && !process.env.CI) throw chromeMissing;
 
-let dist, browser;
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const markup = (file) => read(file).replace(/^---[\s\S]*?\n---/, '').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, '');
+const PAGES = {
+  '/admin/codes/': { page: 'src/pages/admin/codes.astro', parts: ['EditCodeModal'] },
+  '/admin/classes/': { page: 'src/pages/admin/classes.astro', parts: ['HomeworkModal'] },
+  '/admin/live/': { page: 'src/pages/admin/live.astro', parts: [], css: 'src/styles/osad-live.css' },
+};
+
+async function pageHtml({ page, parts, css }) {
+  const { build } = await import('esbuild');
+  const code = read(page).match(/<script>([\s\S]*?)<\/script>/)[1];
+  const bundle = await build({ stdin: { contents: code, loader: 'ts', resolveDir: path.join(root, path.dirname(page)) }, bundle: true, write: false, define: { 'import.meta.env': '{}' }, format: 'esm', outdir: 'out', loader: { '.css': 'empty' }, logLevel: 'silent' });
+  let body = markup(page).replace(/<\/?AdminLayout[\s\S]*?>/g, '');
+  if (css) body = body.match(/<body>([\s\S]*)<\/body>/)[1];
+  for (const part of parts) body = body.replace(`<${part} />`, () => markup(`src/components/admin/${part}.astro`));
+  const js = bundle.outputFiles.find((f) => f.path.endsWith('.js')).text.replace(/<\/script/g, '<\\/script');
+  return `<!doctype html><html lang="vi"><meta charset="utf-8"><style>.hidden{display:none!important}${css ? read(css) : ''}</style><body>${body}<script type="module">${js}</script></body></html>`;
+}
+
+let browser;
+const html = {};
 test.before(async () => {
   if (chromeMissing) return;
   const { chromium } = await import('playwright-core');
-  dist = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-tidy-'));
-  execFileSync('npx', ['astro', 'build', '--outDir', dist], { cwd: root, stdio: 'pipe' });
+  for (const [url, spec] of Object.entries(PAGES)) html[url] = await pageHtml(spec);
   browser = await chromium.launch({ executablePath: chromePath });
 });
-test.after(async () => {
-  if (browser) await browser.close();
-  if (dist) fs.rmSync(dist, { recursive: true, force: true });
-});
+test.after(async () => { if (browser) await browser.close(); });
 
 const ui = (name, fn) => test(name, { skip: chromeMissing ? 'no Chrome and CI is set' : false }, fn);
 
@@ -49,10 +63,8 @@ async function open(pagePath, api, { init = null, size = { width: 1280, height: 
       const res = await api(call.method, url, call.body);
       return route.fulfill({ status: res?.status || (res ? 200 : 404), contentType: 'application/json', body: JSON.stringify(res?.json || { ok: false }) });
     }
-    let file = path.join(dist, decodeURIComponent(url.pathname));
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
-    if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+    if (html[url.pathname]) return route.fulfill({ status: 200, contentType: 'text/html', body: html[url.pathname] });
+    return route.fulfill({ status: 404, body: '' });
   });
   await page.goto(ORIGIN + pagePath);
   return { page, log, context };
@@ -116,7 +128,7 @@ ui('codes: clean-up lists three groups, keeps unticked codes, confirms, reports 
   assert.equal(await page.locator('#cleanup-run').innerText(), 'Xóa 4 mã');
   log.answer = false;
   await page.click('#cleanup-run');
-  assert.equal(log.dialogs.at(-1), 'Xóa vĩnh viễn 4 mã? Kim cương và bài đã học của các mã này sẽ mất, không khôi phục được.');
+  assert.equal(log.dialogs.at(-1), 'Xóa vĩnh viễn 4 mã? Kim cương, bài đã học và video của các mã này sẽ mất, không khôi phục được.');
   assert.equal(log.calls.filter((c) => c.body?.dry_run === false).length, 0, 'cancel deletes nothing');
   log.answer = true;
   const lists = () => log.calls.filter((c) => c.method === 'GET' && c.path === '/api/admin/codes').length;
@@ -148,7 +160,7 @@ ui('codes: deleting one code asks with the name and shows the server message for
   await page.waitForSelector('#codes-list article');
   await page.click('article[data-code="R2L-AN-1"] [data-action="revoke"]');
   await page.waitForFunction(() => !document.querySelector('article[data-code="R2L-AN-1"] [data-action="revoke"]').disabled);
-  assert.deepEqual(log.dialogs, ['Xóa vĩnh viễn mã R2L-AN-1 của An? Kim cương và bài đã học sẽ mất.', message]);
+  assert.deepEqual(log.dialogs, ['Xóa vĩnh viễn mã R2L-AN-1 của An? Kim cương, bài đã học và video của con sẽ mất, không khôi phục được.', message]);
   assert.equal(log.calls.filter((c) => c.method === 'DELETE').length, 1);
   await context.close();
 });

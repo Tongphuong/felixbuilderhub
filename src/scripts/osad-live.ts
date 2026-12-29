@@ -359,10 +359,9 @@ function renderSetup() {
     <div class="bar"><h1>Lớp học trực tiếp</h1><span class="tip" style="margin-left:6px">Mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Quay lại</a>${cls}</div>
     <div class="wrap">
       <div class="card panel pk-panel"><div class="h2">1 · Chọn truyện</div>${left}
-        <div class="pk-h2"><div class="h2">${solo ? '2 · Người chơi' : '2 · Chia đội'}</div>
+        <div class="pk-h2"><div><div class="h2">${solo ? '2 · Người chơi' : '2 · Chia đội'}</div>${solo ? '' : '<small>Chọn 1 đội: con chơi một mình với Quái vật.</small>'}</div>
         <div class="count"><span class="vi" style="margin-right:4px">Mấy đội</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div></div>
         ${teamRows}
-        ${solo ? '' : '<p class="vi">Chọn 1 đội: con chơi một mình với Quái vật.</p>'}
         <div class="opts lm-opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
       </div>
       <div class="card panel mk-plan"><div class="h2 mk-h">3 · Hôm nay chơi <span class="vi">· ${plural(SU.ladder.length)}</span><span class="grow"></span>${totalHtml()}</div>
