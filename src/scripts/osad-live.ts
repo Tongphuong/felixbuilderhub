@@ -72,7 +72,7 @@ let G: any = null; // the running game (saved)
 const SU: any = { // setup screen
   stories: [], classes: [], classId: '', sel: '', teamsN: 4, names: TEAMS.map(t => t.name), kid: '', opts: { surprises: true, timer: false },
   listState: 'loading', load: { state: 'idle', step: 0, total: 4 }, token: 0, error: '', ladder: null, ladderKey: '', extra: false, legacy: false, note: '', yst: { state: 'none', key: '', why: 'first' }, ytoken: 0,
-  pkQ: '', pkLevel: 0, pkMonth: '', // the story picker: search text and chips (kept across re-renders)
+  pkOpen: false, pkQ: '', pkLevel: 0, pkMonth: '', // the full-screen story picker: open, search text, chips (kept across re-renders)
 };
 const T: any = { pack: null, picUrl: '', retell: null, map: null, talk: null, yst: null, units: [], np: 5, timer: 0, clock: 0, lockAt: 0, bump: -1, resume: false, resumeErr: '' };
 
@@ -296,16 +296,17 @@ function totalHtml() {
   return `<span class="mk-tot"><b>≈ ${x} phút</b> · lớp ${LESSON_MINUTES} phút<span class="ld-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span>`;
 }
 
-// ---- the story picker (old stories): search, Level chips, Month chips, at most 12 cards ----
+// ---- the full-screen story picker (old stories): search, Level chips, Month chips, at most 12 cards ----
 const PICK_MAX = 12;
 const fold = (s: any) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
 const storyOrder = (a: any, b: any) => (MONTH_NO[a.month] || 0) - (MONTH_NO[b.month] || 0) || Number(a.num) - Number(b.num);
-// The story right after the class's last played one (same level, by month then number).
+// The story right after the class's last played one (same level, by month then number); none if it is one of this week's.
 function nextStory(): any {
   const e = lastEntry(), last = e && SU.stories.find((s: any) => s.key === e.story);
   if (!last) return null;
   const same = SU.stories.filter((s: any) => s.level === last.level).sort(storyOrder);
-  return same[same.indexOf(last) + 1] || null;
+  const next = same[same.indexOf(last) + 1];
+  return next && !weekKeys().includes(next.key) ? next : null;
 }
 function storyCard(s: any, chip: string) {
   const sel = s.key === SU.sel, n = T.pack && SU.load.state === 'ready' ? T.pack.sentences.length : 0;
@@ -323,11 +324,19 @@ function pickGrid() {
 function pickerHtml() {
   const months = [...new Set<string>(SU.stories.map((s: any) => s.month).filter((m: any) => MONTH_NO[m]))].sort((a, b) => MONTH_NO[a] - MONTH_NO[b]);
   const chip = (act: string, v: any, on: boolean, label: string) => `<button class="pk-chip${on ? ' on' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
-  return `<div class="pk">
+  return `<div class="pk-over" role="dialog" aria-modal="true" aria-labelledby="pkTitle">
+    <div class="pk-head"><h2 id="pkTitle">Chọn truyện</h2><button class="btn pk-x" data-act="pk-close" aria-label="Đóng">✕</button></div>
     <div class="pk-top"><input id="pkQ" class="pk-q" type="search" value="${esc(SU.pkQ)}" placeholder="Tìm truyện…" aria-label="Tìm truyện" autocomplete="off">${[0, 1, 2, 3].map(n => chip('pk-level', n, SU.pkLevel === n, n ? 'L' + n : 'Tất cả')).join('')}</div>
     <div class="pk-months">${chip('pk-month', '', !SU.pkMonth, 'Mọi tháng')}${months.map(m => chip('pk-month', m, SU.pkMonth === m, 'Th ' + MONTH_NO[m])).join('')}</div>
     <div class="pk-grid" id="pkGrid">${pickGrid()}</div>
   </div>`;
+}
+function openPicker(open: boolean) {
+  SU.pkOpen = open;
+  render();
+  const to = app.querySelector<HTMLElement>(open ? '#pkQ' : '#pkOpen');
+  if (to) to.focus();
+  if (open && to) (to as HTMLInputElement).select();
 }
 function renderSetup() {
   ensureLadder();
@@ -340,7 +349,8 @@ function renderSetup() {
   else if (SU.listState === 'error') left = `<p class="msg">Không tải được danh sách truyện.</p><button class="btn sun" data-act="retry-list">Thử lại</button>`;
   else if (!SU.stories.length) left = '<p class="msg">Chưa có truyện nào được duyệt. Vào “Game truyện” để duyệt trước.</p><a class="btn" href="/admin/osad-games">Mở Game truyện</a>';
   else {
-    left = `<div class="pk-week">${weekStories.length ? weekStories.map((w: any) => storyCard(w, 'Tuần này')).join('') : '<p class="vi">Lớp này chưa có truyện tuần này. Chọn một truyện cũ bên dưới.</p>'}</div>${pickerHtml()}`;
+    const now = SU.stories.find((s: any) => s.key === SU.sel && !week.includes(s.key));
+    left = `<div class="pk-week">${weekStories.length ? weekStories.map((w: any) => storyCard(w, 'Tuần này')).join('') : '<p class="vi">Lớp này chưa có truyện tuần này. Bấm “Chọn truyện khác”.</p>'}</div>${now ? storyCard(now, 'Đang chọn') : ''}<button class="btn pk-more" id="pkOpen" data-act="pk-open">📚 Chọn truyện khác</button>`;
   }
   const L = SU.load;
   let ready = '<span class="ready wait">Chọn một truyện để bắt đầu</span>';
@@ -352,16 +362,18 @@ function renderSetup() {
   const teamRows = solo
     ? `<div class="vs"><div class="pl kid"><span class="big">☀</span><label class="name"><input data-kid value="${esc(SU.kid)}" maxlength="12" placeholder="Bạn nhỏ" aria-label="Tên của con"></label><small>Tên của con</small></div><b>VS</b><div class="pl mon">${monsterSvg('calm', 'mon')}<div class="name fix">Quái vật</div><small>Con sai thì quái vật được điểm</small></div></div>`
     : `<div class="teams2x">${Array.from({ length: SU.teamsN }, (_, i) => `<div class="teamrow"><i style="background:var(--t${i + 1})${i === 0 ? ';color:var(--ink)' : ''}">${TEAMS[i].icon}</i><label class="name"><input data-team="${i}" value="${esc(SU.names[i])}" maxlength="12" aria-label="Tên đội ${i + 1}"></label></div>`).join('')}</div>`;
+  const picking = SU.pkOpen && SU.listState === 'ok' && SU.stories.length > 0;
   // typing must survive a re-render (a story finishing loading): keep the caret and the scroll positions
   const was = app.querySelector<HTMLInputElement>('#pkQ'), caret = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
-  const top = app.querySelector('#pkGrid')?.scrollTop || 0, left2 = app.querySelector('.pk-months')?.scrollLeft || 0;
+  const top = app.querySelector('#pkGrid')?.scrollTop || 0;
   app.innerHTML = `<div class="tv">
     <div class="bar"><h1>Lớp học trực tiếp</h1><span class="tip" style="margin-left:6px">Mở trên laptop, chiếu lên TV · học sinh không cần máy</span><span class="grow"></span><a class="btn ghost" href="/admin">← Quay lại</a>${cls}</div>
     <div class="wrap">
-      <div class="card panel pk-panel"><div class="h2">1 · Chọn truyện</div>${left}
-        <div class="pk-h2"><div><div class="h2">${solo ? '2 · Người chơi' : '2 · Chia đội'}</div>${solo ? '' : '<small>Chọn 1 đội: con chơi một mình với Quái vật.</small>'}</div>
-        <div class="count"><span class="vi" style="margin-right:4px">Mấy đội</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div></div>
+      <div class="card panel"><div class="h2">1 · Chọn truyện</div>${left}
+        <div class="h2" style="margin-top:6px">${solo ? '2 · Người chơi' : '2 · Chia đội'}</div>
+        <div class="count"><span class="vi" style="margin-right:4px">Mấy đội</span>${[1, 2, 3, 4].map(n => `<button class="n${n === SU.teamsN ? ' on' : ''}" data-act="teams-n" data-n="${n}" aria-pressed="${n === SU.teamsN}">${n}</button>`).join('')}</div>
         ${teamRows}
+        <p class="vi">Chọn 1 đội: con chơi một mình với Quái vật.</p>
         <div class="opts lm-opts"><button class="opt" data-act="opt" data-o="surprises" role="switch" aria-checked="${SU.opts.surprises}">Ô bất ngờ<span class="sw${SU.opts.surprises ? ' on' : ''}"></span></button><button class="opt" data-act="opt" data-o="timer" role="switch" aria-checked="${SU.opts.timer}">Đồng hồ<span class="sw${SU.opts.timer ? ' on' : ''}"></span></button></div>
       </div>
       <div class="card panel mk-plan"><div class="h2 mk-h">3 · Hôm nay chơi <span class="vi">· ${plural(SU.ladder.length)}</span><span class="grow"></span>${totalHtml()}</div>
@@ -369,10 +381,10 @@ function renderSetup() {
         <div class="shuf"><button class="btn" data-act="reroll">🎲 Xếp lại</button>${SU.extra ? '<button class="btn ld-add on" data-act="extra" aria-pressed="true">✓ Đã thêm vòng Hiểu (~8 phút) · Bỏ</button>' : '<button class="btn ld-add" data-act="extra" aria-pressed="false">＋ Thêm 1 vòng Hiểu (~8 phút)</button>'}${SU.note ? `<span class="vi" role="status">${esc(SU.note)}</span>` : ''}</div>
         <div class="go"><button class="btn sun" id="start" data-act="start"${L.state === 'ready' && SU.yst.state !== 'loading' ? '' : ' disabled'}>Bắt đầu ▶</button>${ready}</div>
       </div>
-    </div></div>`;
-  const grid = app.querySelector('#pkGrid'), months = app.querySelector('.pk-months'), box = app.querySelector<HTMLInputElement>('#pkQ');
+    </div>${picking ? pickerHtml() : ''}</div>`;
+  if (picking) app.querySelectorAll('.tv>.bar, .tv>.wrap').forEach(el => el.setAttribute('inert', ''));
+  const grid = app.querySelector('#pkGrid'), box = app.querySelector<HTMLInputElement>('#pkQ');
   if (grid) grid.scrollTop = top;
-  if (months) months.scrollLeft = left2;
   if (box && caret) { box.focus(); box.setSelectionRange(caret[0], caret[1]); }
   if (solo) fitKidInput();
 }
@@ -1185,7 +1197,9 @@ function act(name: string, el: HTMLElement) {
     // setup
     case 'pk-level': SU.pkLevel = +(d.v as string); render(); break;
     case 'pk-month': SU.pkMonth = d.v || ''; render(); break;
-    case 'pick-story': if (d.key && d.key !== SU.sel) loadStory(d.key); break;
+    case 'pk-open': openPicker(true); break;
+    case 'pk-close': openPicker(false); break;
+    case 'pick-story': { const was = SU.pkOpen; SU.pkOpen = false; if (d.key && d.key !== SU.sel) loadStory(d.key); else if (was) openPicker(false); break; }
     case 'retry-load': loadStory(SU.sel); break;
     case 'retry-list': loadList(); break;
     case 'teams-n': SU.teamsN = clamp(+(d.n as string) || 4, 1, 4); render(); break;
@@ -1284,6 +1298,7 @@ function soloKey(k: string, onButton: boolean): boolean {
 }
 
 document.addEventListener('keydown', e => {
+  if (!G && SU.pkOpen && e.key === 'Escape') { e.preventDefault(); openPicker(false); return; }
   if (!G || G.stage !== 'game' || T.resume || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = ((e.target as HTMLElement) || ({} as any)).tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

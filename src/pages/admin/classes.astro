@@ -603,7 +603,7 @@ import '../../styles/osad-results.css';
       const klass = currentClass();
       if (!klass) return;
       const count = klass.students?.length || klass.student_codes?.length || 0;
-      if (!confirm(`Xóa lớp ${klass.name}? ${count} học sinh vẫn giữ mã, kim cương và bài đã học.`)) return;
+      if (!confirm(`Xóa lớp ${klass.name}? ${count} học sinh vẫn giữ mã, kim cương và bài đã học. Bài video chưa chấm của lớp sẽ không chấm được nữa: hãy chấm xong trước khi xóa.`)) return;
       deleteClassBtn.disabled = true;
       try {
         const res = await fetch(`/api/admin/classes/${encodeURIComponent(klass.id)}`, { method: 'DELETE' });

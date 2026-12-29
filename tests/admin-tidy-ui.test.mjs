@@ -154,15 +154,22 @@ ui('codes: clean-up with nothing to delete says "Không có" three times and the
   await context.close();
 });
 
-ui('codes: deleting one code asks with the name and shows the server message for a child in a class', async () => {
-  const message = 'Mã này đang ở lớp Lớp Sao. Hãy xóa khỏi lớp trước.';
-  const { page, log, context } = await open('/admin/codes/', codesApi({ pages: [ITEMS], del: { status: 409, json: { ok: false, error: 'code_in_class', message } } }));
-  await page.waitForSelector('#codes-list article');
-  await page.click('article[data-code="R2L-AN-1"] [data-action="revoke"]');
-  await page.waitForFunction(() => !document.querySelector('article[data-code="R2L-AN-1"] [data-action="revoke"]').disabled);
-  assert.deepEqual(log.dialogs, ['Xóa vĩnh viễn mã R2L-AN-1 của An? Kim cương, bài đã học và video của con sẽ mất, không khôi phục được.', message]);
-  assert.equal(log.calls.filter((c) => c.method === 'DELETE').length, 1);
-  await context.close();
+ui('codes: deleting one code asks with the name and shows the server message for every 409', async () => {
+  const cases = [
+    ['code_in_class', 'Mã này đang ở lớp Lớp Sao. Hãy xóa khỏi lớp trước.'],
+    ['code_protected', 'Mã này được bảo vệ, không xóa được.'],
+    ['account_changed_retry', 'Tài khoản vừa thay đổi. Hãy bấm xóa lại.'],
+  ];
+  for (const [error, message] of cases) {
+    const { page, log, context } = await open('/admin/codes/', codesApi({ pages: [ITEMS], del: { status: 409, json: { ok: false, error, message } } }));
+    await page.waitForSelector('#codes-list article');
+    await page.click('article[data-code="R2L-AN-1"] [data-action="revoke"]');
+    await page.waitForFunction(() => !document.querySelector('article[data-code="R2L-AN-1"] [data-action="revoke"]').disabled);
+    assert.deepEqual(log.dialogs, ['Xóa vĩnh viễn mã R2L-AN-1 của An? Kim cương, bài đã học và video của con sẽ mất, không khôi phục được.', message]);
+    assert.equal(log.calls.filter((c) => c.method === 'DELETE').length, 1);
+    assert.equal(await page.locator('#codes-list article').count(), 5, 'the code stays');
+    await context.close();
+  }
 });
 
 ui('codes: "Link đã tạo" loads on press only; "Xóa link" confirms and refreshes just that list', async () => {
@@ -195,7 +202,7 @@ ui('classes: "Xóa lớp" confirms with the head count, deletes, selects the nex
   await page.waitForSelector('#delete-class', { state: 'visible' });
   log.answer = false;
   await page.click('#delete-class');
-  assert.equal(log.dialogs.at(-1), 'Xóa lớp Lớp Sao? 2 học sinh vẫn giữ mã, kim cương và bài đã học.');
+  assert.equal(log.dialogs.at(-1), 'Xóa lớp Lớp Sao? 2 học sinh vẫn giữ mã, kim cương và bài đã học. Bài video chưa chấm của lớp sẽ không chấm được nữa: hãy chấm xong trước khi xóa.');
   assert.equal(log.calls.filter((c) => c.method === 'DELETE').length, 0);
   log.answer = true;
   await page.click('#delete-class');
@@ -220,7 +227,7 @@ const STORIES = [
 ];
 const CLASSES = [{ id: 'c1', name: 'Lớp Sao', students: [{ code: 'A', homework: { tasks: [{ type: 'osad_video', story_key: 'W' }] } }] }];
 
-async function openLive(stories = STORIES, last = 'P') {
+async function openLive(stories = STORIES, last = 'P', { picker = true } = {}) {
   const hold = [];
   const r = await open('/admin/live/', async (method, url) => {
     if (url.pathname === '/api/admin/osad-games') return { json: { ok: true, stories } };
@@ -228,33 +235,65 @@ async function openLive(stories = STORIES, last = 'P') {
     if (url.pathname === '/api/admin/osad-games/W') await new Promise((done) => hold.push(done)); // the test decides when the week story fails to load
     return null;
   }, { size: { width: 1280, height: 720 }, init: { fn: (v) => localStorage.setItem('osad-live-ladder-last', v), arg: JSON.stringify(last ? { c1: { story: last, lineup: [] } } : {}) } });
-  await r.page.waitForSelector('#pkGrid');
+  await r.page.waitForSelector('#pkOpen');
+  if (picker) await r.page.click('#pkOpen');
   return { ...r, release: () => hold.splice(0).forEach((done) => done()) };
 }
 const titles = (page) => page.locator('#pkGrid .story b').allInnerTexts();
 
-ui('live picker: "Bài tiếp theo" first, at most 12 cards with a "+ N" line, week cards unchanged, no old select', async () => {
-  const { page, log, context } = await openLive();
-  assert.equal(await page.locator('#oldSel').count(), 0);
-  assert.deepEqual(await page.locator('.pk-week .story b').allInnerTexts(), ['This Week Fox']);
-  assert.equal(await page.locator('.pk-week .chip').innerText(), 'Tuần này');
-  // the story after "The Played River" (L1, Jan 28) is this week's one (L1, Feb 4)
-  assert.equal((await titles(page))[0], 'This Week Fox');
-  assert.equal(await page.locator('#pkGrid .story').first().locator('.chip').innerText(), 'Bài tiếp theo');
-  assert.equal((await titles(page)).length, 12);
-  assert.equal(await page.locator('#pkGrid .pk-note').innerText(), '+ 6 truyện nữa: gõ tên để tìm');
-  assert.deepEqual(await page.locator('.pk-months .pk-chip').allInnerTexts(), ['Mọi tháng', 'Th 1', 'Th 2', 'Th 3', 'Th 4']);
-  assert.deepEqual(await page.locator('.pk-top .pk-chip').allInnerTexts(), ['Tất cả', 'L1', 'L2', 'L3']);
+ui('live setup: week card and one button; the picker opens with focus in the search, closes with the cross and Esc', async () => {
+  const { page, log, context } = await openLive(STORIES, 'W', { picker: false });
+  assert.equal(await page.locator('#oldSel, #pkQ, #pkGrid').count(), 0, 'nothing of the picker sits in the panel');
+  assert.deepEqual(await page.locator('.panel .story b').allInnerTexts(), ['This Week Fox']);
+  assert.equal(await page.locator('.panel .chip').innerText(), 'Tuần này');
+  assert.equal(await page.locator('#pkOpen').innerText(), '📚 Chọn truyện khác');
+  assert.ok((await page.locator('#pkOpen').boundingBox()).height >= 52);
+  await page.click('#pkOpen');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'pkQ');
+  assert.equal(await page.locator('.pk-over h2').innerText(), 'Chọn truyện');
+  const [over, tv] = await Promise.all([page.locator('.pk-over').boundingBox(), page.locator('.tv').boundingBox()]);
+  assert.deepEqual(over, tv, 'it covers the whole screen');
+  await page.click('.pk-x');
+  assert.equal(await page.locator('.pk-over').count(), 0);
+  await page.click('#pkOpen');
+  await page.keyboard.type('pump');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.pk-over').count(), 0);
+  await page.click('#pkOpen');
+  assert.equal(await page.inputValue('#pkQ'), 'pump', 'the search is kept');
   assert.deepEqual(log.errors, []);
   await context.close();
 });
 
-ui('live picker: no card "Bài tiếp theo" without a last story or after the last one of a level', async () => {
-  for (const last of ['', 'C']) {
+ui('live picker: 12 cards all visible at 1280x720 with no scroll, 4 across, "+ N" under them, months never cut', async () => {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const all = [...STORIES, ...months.map((m, i) => story(`M${i}`, `A Rather Long Story Title Number ${i + 1}`, 1, m, 9))];
+  const { page, context } = await openLive(all, 'X2');
+  assert.equal(await page.locator('#pkGrid .story').count(), 12);
+  const fit = await page.evaluate(() => {
+    const g = document.querySelector('#pkGrid'), cards = [...g.querySelectorAll('.story')], box = g.getBoundingClientRect();
+    return { scroll: g.scrollHeight - g.clientHeight, inside: cards.filter((c) => c.getBoundingClientRect().bottom <= Math.min(box.bottom, innerHeight) + 1).length,
+      across: new Set(cards.map((c) => Math.round(c.getBoundingClientRect().left))).size,
+      cut: [...document.querySelectorAll('.pk-months .pk-chip')].filter((c) => c.getBoundingClientRect().right > innerWidth || c.scrollWidth > c.clientWidth + 1).length };
+  });
+  assert.deepEqual(fit, { scroll: 0, inside: 12, across: 4, cut: 0 });
+  assert.equal(await page.locator('.pk-months .pk-chip').count(), 13);
+  assert.match(await page.locator('#pkGrid .pk-note').innerText(), /^\+ \d+ truyện nữa: gõ tên để tìm$/);
+  await context.close();
+});
+
+ui('live picker: "Bài tiếp theo" is first; none without a last story, after the last of a level, or when it is this week\'s', async () => {
+  for (const last of ['', 'N', 'P', 'C']) { // N: nothing after it; P: followed by this week's story
     const { page, context } = await openLive(STORIES, last);
     assert.equal(await page.locator('#pkGrid .chip').count(), 0, `last=${last}`);
     await context.close();
   }
+  const { page, context } = await openLive(STORIES, 'X2');
+  assert.equal((await titles(page))[0], 'Extra Tale 4');
+  assert.equal(await page.locator('#pkGrid .story').first().locator('.chip').innerText(), 'Bài tiếp theo');
+  assert.equal((await titles(page)).length, 12);
+  assert.equal(await page.locator('#pkGrid .pk-note').innerText(), '+ 5 truyện nữa: gõ tên để tìm');
+  await context.close();
 });
 
 ui('live picker: search ignores case and accents, chips filter, typing survives a re-render, picking loads the story', async () => {
@@ -272,13 +311,17 @@ ui('live picker: search ignores case and accents, chips filter, typing survives 
   assert.match(await page.locator('#pkGrid').innerText(), /Không có truyện nào khớp/);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'pkQ');
   await page.fill('#pkQ', '');
-  assert.deepEqual(await titles(page), ['This Week Fox', 'The Next Pumpkin', 'The Played River']);
+  assert.deepEqual(await titles(page), ['The Next Pumpkin', 'The Played River']);
   await page.click('[data-act="pk-month"][data-v="Jan"]');
   assert.deepEqual(await titles(page), ['The Played River']);
   await page.click('[data-act="pk-month"][data-v=""]');
   await page.click('#pkGrid [data-key="N"]');
-  await page.waitForFunction(() => document.querySelector('#pkGrid [data-key="N"]').classList.contains('sel'));
+  assert.equal(await page.locator('.pk-over').count(), 0, 'picking closes the picker');
+  await page.waitForSelector('.ready.err');
   assert.ok(log.calls.some((c) => c.path === '/api/admin/osad-games/N'), 'same loading path as the old select');
+  assert.deepEqual(await page.locator('.panel .story b').allInnerTexts(), ['This Week Fox', 'The Next Pumpkin']);
+  assert.equal(await page.locator('.panel .story.sel .chip').innerText(), 'Đang chọn');
+  await page.click('#pkOpen');
   assert.equal(await page.locator('[data-act="pk-level"][data-v="1"]').getAttribute('aria-pressed'), 'true', 'chips are kept');
   assert.deepEqual(log.errors, []);
   await context.close();
