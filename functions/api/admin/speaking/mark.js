@@ -21,7 +21,9 @@ export async function onRequestPost(context) {
       const now = new Date(clock(context)).toISOString();
       // Coach is never stuck behind a child who walked away: marking an open loop ends it as 'help'.
       const ended = cur.loop?.state === 'open' ? settle(cur, cur.loop.tries, 'help', now) : { record: cur, drop: [] };
-      return { write: { ...ended.record, mark: { ...mark.value, marked_at: now } }, result: ended.drop };
+      // The mark belongs to the try Coach watched: the top-level stays on it, loop.best is information only.
+      const { id, key, type, size, duration_s, sent_at } = cur;
+      return { write: { ...ended.record, id, key, type, size, duration_s, sent_at, mark: { ...mark.value, marked_at: now } }, result: ended.drop };
     });
     if (r.busy) return busy(true);
     if (r.aborted) return r.result;

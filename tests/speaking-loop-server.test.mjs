@@ -426,16 +426,16 @@ test('two checks at once: one AI run, one alert; the other answer says still pen
   assert.equal(x.alerts.length, 1);
 });
 
-test('a claim older than 90 s is taken over, and the late first run does not overwrite or alert again', async () => {
+test('a claim older than 180 s is taken over, and the late first run does not overwrite or alert again', async () => {
   const w = await world();
   await submit(w);
   const slow = held();
   w.ai.heard.push(slow.run, GOOD); w.ai.judged.push(met(), unmet);
   const first = check(w, 1);
   await slow.started;
-  assert.equal((await check(w, 1, { at: NOW + 89000 })).json.record.loop.tries[0].status, 'pending');
+  assert.equal((await check(w, 1, { at: NOW + 179000 })).json.record.loop.tries[0].status, 'pending');
   assert.equal(asrCalls(w), 1);
-  assert.equal((await check(w, 1, { at: NOW + 90000 })).json.record.loop.state, 'done');
+  assert.equal((await check(w, 1, { at: NOW + 180000 })).json.record.loop.state, 'done');
   slow.release(PART);
   assert.equal((await first).json.record.loop.state, 'done');
   assert.equal(w.rec().loop.tries[0].transcript, GOOD);
@@ -534,15 +534,18 @@ test('verdicts arriving after the loop ended are saved: heard_wrong stays, help 
   assert.equal(x.alerts.length, 1);
 });
 
-test('marking an open loop ends it as help: best so far, else the latest try', async () => {
+test('marking an open loop ends it as help and the mark stays on the try Coach watched (the latest)', async () => {
   const w = await world();
   await round(w, GOOD, met(), 10);
   await submit(w);
-  const r = await mark(w, w.rec().id);
+  const watched = w.rec().id;
+  const r = await mark(w, watched);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(w.rec().loop.state, 'help');
   assert.ok(w.rec().loop.ended_at && w.rec().mark);
-  assert.equal(w.rec().id, w.rec().loop.tries[0].id);
+  assert.equal(w.rec().id, watched);
+  assert.equal(w.rec().id, w.rec().loop.tries[1].id);
+  assert.equal(w.rec().loop.best, 1);
   assert.equal((await submit(w)).json.error, 'already_marked');
   const calls = w.ai.calls.length;
   await check(w, 2);
@@ -570,6 +573,22 @@ test('marking an open loop ends it as help: best so far, else the latest try', a
   assert.equal(y.rec().loop.state, 'help');
   assert.equal(y.rec().loop.tries[0].status, 'checked');
   assert.equal(y.alerts.length, 0);
+});
+
+test('probe: try 1 checked and better, try 2 latest; marking try 2 keeps try 2 under the mark', async () => {
+  const w = await world();
+  await round(w, GOOD, met(), 10);
+  await round(w, 'I like dogs a lot.', unmet, 7);
+  const before = w.rec();
+  assert.equal(before.loop.best, 1);
+  assert.equal(before.id, before.loop.tries[1].id);
+  assert.equal((await mark(w, before.id)).status, 200);
+  const after = w.rec();
+  for (const k of ['id', 'key', 'type', 'size', 'duration_s', 'sent_at']) assert.equal(after[k], before[k], k);
+  assert.equal(after.mark.fix, 'ok');
+  assert.equal(after.loop.state, 'help');
+  assert.equal(after.loop.best, 1);
+  assert.ok(w.files().includes(after.key) && w.files().includes(after.loop.tries[0].key));
 });
 
 test('the gallery alert goes out even when building the reply fails', async () => {

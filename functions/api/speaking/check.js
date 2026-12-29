@@ -1,7 +1,7 @@
 // POST /api/speaking/check?week={id}&try={n}  (SPK-LOOP §4.2). Body: the sound copy for video tasks, empty for audio tasks.
 // Transcribes and judges a pending try, saves the verdict on it and applies the end rules. Calling it again returns the stored result.
 // At most one AI run per try: the try is claimed (checking_at) first. A `pending` answer means "still checking, call again in 3 s";
-// a claim older than 90 s can be taken over.
+// a claim older than 180 s can be taken over.
 // Never logs a transcript, a quote or audio.
 import { authChild, busy, clock, fail, guarded, ok } from '../../lib/speaking/access.mjs';
 import { childRecord, deleteKeys, loadRecord, openTaskWeek, recordKey, recordShapeOk, updateJson } from '../../lib/speaking/store.mjs';
@@ -13,7 +13,7 @@ import { bareType } from '../../lib/speaking/validate.mjs';
 
 const SOUND_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg'];
 const AGAIN_VI = 'Con tải lại trang rồi gửi lại nhé.';
-const CLAIM_MS = 90 * 1000;
+const CLAIM_MS = 180 * 1000;
 
 /** { blob } (null = no usable sound) or { response } for a request the client can repeat. */
 async function soundCopy(request) {
