@@ -105,3 +105,30 @@ test('admin codes list adds usage and class, and survives damaged records', asyn
   assert.deepEqual(usage('R2L-BAD-3333'), [null, 0, 0, null]);
   assert.deepEqual(usage('R2L-DMG-4444'), ['2026-12-07', 0, 1, null]);
 });
+
+test('admin codes list counts class homework days, and a damaged homework record falls back', async () => {
+  const values = new Map(Object.entries({
+    'R2L-HOME-1111': { issued_at: '2026-12-01' },
+    'osad_hw:R2L-HOME-1111': {
+      submissions: [{ task_id: 't1', submitted_at: '2026-12-08T18:00:00.000Z', mark: { marked_at: '2026-12-20T01:00:00.000Z' } }],
+      games: { L1_Jan_05: { pic: { first_at: '2026-12-02T01:00:00.000Z', last_at: '2026-12-04T01:00:00.000Z' }, say: null }, L1_Jan_06: null },
+      listen_last: { L1_Jan_05: '2026-12-05T01:00:00.000Z' },
+      day: { date: '2026-12-06', n: 1 },
+    },
+    'R2L-DMG-2222': { issued_at: '2026-12-02', last_used_at: '2026-12-07' },
+    'osad_hw:R2L-DMG-2222': '{not json',
+  }).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  const kv = {
+    async list() { return { keys: [...values.keys()].map((name) => ({ name })), list_complete: true }; },
+    async get(key, options) {
+      const raw = values.get(key);
+      if (raw == null) return null;
+      return options?.type === 'json' ? JSON.parse(raw) : raw;
+    },
+  };
+  const response = await listCodes({ request: new Request('https://example.com/api/admin/codes'), env: { READ2LEAD_CODES: kv } });
+  const items = Object.fromEntries((await response.json()).items.map((i) => [i.code, i]));
+  // 02, 04, 05, 06 and the submission on the 9th (Vietnam time). The teacher's mark on the 20th is not activity.
+  assert.deepEqual([items['R2L-HOME-1111'].last_active, items['R2L-HOME-1111'].active_days], ['2026-12-09', 5]);
+  assert.deepEqual([items['R2L-DMG-2222'].last_active, items['R2L-DMG-2222'].active_days], ['2026-12-07', 1]);
+});

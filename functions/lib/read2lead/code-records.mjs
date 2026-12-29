@@ -120,6 +120,8 @@ export async function loadCodeActivity(env, code, record) {
   const hasProgress = await safe(async () => await progressKv(env).get(progressKey(code)) !== null, true);
   const self = normalizeSelfRecord(await safe(() => kv.get(selfRecordKey(code), { type: 'json' }), null));
   const index = await safe(() => kv.get(`r2l_links:${code}`, { type: 'json' }), null);
+  // Class homework: what the child did (never `marked_at`, which is the teacher).
+  const homework = await safe(() => kv.get(osadRecordKey(code), { type: 'json' }), null);
 
   const stamps = [
     progress?.last_activity_at || record?.progress?.last_activity_at,
@@ -127,6 +129,10 @@ export async function loadCodeActivity(env, code, record) {
     record?.last_used_at,
     ...Object.values(self.games).flatMap((byGame) => Object.values(byGame).map((g) => g.last_at)),
     ...Object.values(self.wake).map((w) => w.last_at),
+    homework?.day?.date,
+    ...(Array.isArray(homework?.submissions) ? homework.submissions : []).map((s) => s?.submitted_at),
+    ...Object.values(homework?.listen_last || {}),
+    ...Object.values(homework?.games || {}).flatMap((byGame) => Object.values(byGame || {}).flatMap((g) => [g?.first_at, g?.last_at])),
   ];
   for (const entry of Array.isArray(index) ? index : []) {
     if (!entry?.token) continue;
