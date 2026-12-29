@@ -1,6 +1,7 @@
 // SPK-LOOP server tests (spec SPEC_SPEAKING_LOOP.md): fakes only, stubbed AI and Telegram, invented names.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as stateR from '../functions/api/speaking/state.js';
 import * as submitR from '../functions/api/speaking/submit.js';
 import * as checkR from '../functions/api/speaking/check.js';
@@ -12,7 +13,7 @@ import * as unmarkR from '../functions/api/admin/speaking/unmark.js';
 import * as adminStateR from '../functions/api/admin/speaking/state.js';
 import * as studentR from '../functions/api/admin/speaking/student.js';
 import { matchPhrases, bestN, evaluate } from '../functions/lib/speaking/loop.mjs';
-import { JUDGE_MODEL, whisperPrompt } from '../functions/lib/speaking/judge.mjs';
+import { JUDGE_MODEL, transcribe, whisperPrompt } from '../functions/lib/speaking/judge.mjs';
 import { validateTask } from '../functions/lib/speaking/validate.mjs';
 import { ORIGIN, admin, asJson, audioBytes, buildWorld, childGet, ctx, drain, taskOf, uploadRequest, weekOf } from './speaking-homework-fakes.test.mjs';
 
@@ -130,6 +131,19 @@ test('whisper prompt: whole phrases only, at most 200 characters', () => {
   assert.equal(whisperPrompt(RUBRIC), 'in my opinion, for example, on the other hand');
   const long = whisperPrompt([{ kind: 'phrases', phrases: Array.from({ length: 8 }, (_, i) => `${i}${'x'.repeat(59)}`) }]);
   assert.ok(long.length <= 200 && long.split(', ').every((p) => p.length === 60));
+});
+
+test('the Whisper call: exact fields, base64 across chunks, initial_prompt only when set; no tie to the Read2Lead speaking check', async () => {
+  const sent = [];
+  const ai = { run: async (model, input) => { sent.push({ model, input }); return { text: '  hello  ' }; } };
+  const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 251);
+  assert.equal(await transcribe({ ai, blob: new Blob([bytes]), rubric: RUBRIC }), 'hello');
+  await transcribe({ ai, blob: new Blob([bytes]), rubric: [idea, seconds] });
+  const audio = Buffer.from(bytes).toString('base64');
+  assert.deepEqual(sent[0], { model: WHISPER, input: { audio, task: 'transcribe', language: 'en', initial_prompt: whisperPrompt(RUBRIC) } });
+  assert.deepEqual(sent[1].input, { audio, task: 'transcribe', language: 'en' });
+  const source = readFileSync(new URL('../functions/lib/speaking/judge.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /read2lead-speaking-check/);
 });
 
 test('rubric validation: accepted, cleaned, refused with the week named; no rubric stays as before', () => {
