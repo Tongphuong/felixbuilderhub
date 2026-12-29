@@ -137,11 +137,11 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     <div class="flex max-h-[85vh] flex-col">
       <div class="flex items-center justify-between border-b border-cream-dim/15 px-5 py-3">
         <h2 id="cleanup-title" class="font-display text-lg font-bold text-cream">🧹 Dọn dẹp mã</h2>
-        <button type="button" data-cleanup-close class="min-h-[44px] min-w-[44px] rounded-md text-cream-dim transition hover:text-cream" aria-label="Đóng">✕</button>
+        <button type="button" data-cleanup-close class="min-h-[44px] min-w-[44px] rounded-md text-cream-dim transition hover:text-cream disabled:opacity-40" aria-label="Đóng">✕</button>
       </div>
       <div id="cleanup-body" class="min-h-0 flex-1 overflow-y-auto px-5 py-4" role="status" aria-live="polite"></div>
       <div class="flex flex-wrap items-center justify-end gap-2 border-t border-cream-dim/15 px-5 py-3">
-        <button type="button" data-cleanup-close class="min-h-[44px] rounded-lg border border-cream-dim/30 px-4 py-2 text-sm font-medium text-cream transition hover:border-accent hover:text-accent">Đóng</button>
+        <button type="button" data-cleanup-close class="min-h-[44px] rounded-lg border border-cream-dim/30 px-4 py-2 text-sm font-medium text-cream transition hover:border-accent hover:text-accent disabled:opacity-40">Đóng</button>
         <button id="cleanup-run" type="button" class="hidden min-h-[44px] rounded-lg border border-red-500/40 bg-red-500/10 px-5 py-2 text-sm font-semibold text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"></button>
       </div>
     </div>
@@ -183,7 +183,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       active_days?: number;
       in_class?: string | null;
     };
-    type CleanupItem = { code: string; student_name?: string; issued_at?: string | null };
+    type CleanupItem = { code: string; student_name?: string; issued_at?: string | null; last_active?: string | null };
     type LinkItem = { token: string; created_at?: string; expires_at?: string; last_used_at?: string | null; is_expired?: boolean };
     type CodePatch = {
       uses_remaining?: number;
@@ -280,8 +280,13 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       }
     });
 
+    // last_active is a Vietnam date. A full timestamp is moved to Vietnam time first; a bare date is compared as it is.
+    function vnDate(iso: string) {
+      return iso.length > 10 ? new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10) : iso;
+    }
+
     function cameBack(item: AdminCode) {
-      return !!item.last_active && !!item.issued_at && item.last_active > item.issued_at.slice(0, 10);
+      return !!item.last_active && !!item.issued_at && item.last_active > vnDate(item.issued_at);
     }
 
     function dayMonth(iso: string) {
@@ -291,7 +296,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     function renderSummary() {
       const box = document.getElementById('codes-summary') as HTMLElement;
       const signed = allItems.filter((it) => it.origin === 'self_serve' && !it.is_test);
-      box.textContent = `Đăng ký công khai: ${signed.length} · đã học: ${signed.filter((it) => it.last_active).length} · quay lại ngày khác: ${signed.filter(cameBack).length}`
+      box.textContent = `Đăng ký công khai: ${signed.length} · đã mở link: ${signed.filter((it) => it.last_active).length} · đã học truyện: ${signed.filter((it) => (it.stories_done || 0) > 0).length} · quay lại ngày khác: ${signed.filter(cameBack).length}`
         + (listComplete ? '' : ' (chưa tải hết danh sách: bấm "Tải thêm")');
       box.classList.toggle('hidden', allItems.length === 0);
     }
@@ -423,7 +428,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
             <div><span class="text-cream-dim">Hết hạn:</span> ${escapeHtml(formatDate(item.expires_at))}</div>
             <div><span class="text-cream-dim">Dùng lần cuối:</span> ${escapeHtml(formatDate(item.last_used_at))}</div>
             <div><span class="text-cream-dim">Học gần nhất:</span> ${item.last_active ? escapeHtml(dayMonth(item.last_active)) : 'Chưa học'}</div>
-            <div><span class="text-cream-dim">Truyện:</span> ${Number(item.stories_done) || 0}</div>
+            <div>${item.stories_done ? `<span class="text-cream-dim">Truyện:</span> ${Number(item.stories_done)}` : 'Chưa học truyện'}</div>
             <div><span class="text-cream-dim">Số ngày học:</span> ${Number(item.active_days) || 0}</div>
             ${item.in_class ? `<div><span class="text-cream-dim">Lớp:</span> ${escapeHtml(item.in_class)}</div>` : ''}
           </div>
@@ -469,14 +474,16 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         const result = await res.json();
         if (!res.ok || !result.ok) {
           listStatus.textContent = '⚠ Lỗi: ' + (result.message || result.error || 'Không tải được');
-          return;
+          return false;
         }
         allItems = result.items || [];
         nextCursor = result.cursor || null;
         listComplete = result.list_complete ?? true;
         filterItems();
+        return true;
       } catch (err) {
         listStatus.textContent = '⚠ Lỗi mạng: ' + (err as Error).message;
+        return false;
       }
     }
 
@@ -506,15 +513,24 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
     // The whole list, page after page (the summary and the filters need every code). "Tải thêm" stays only as the retry when a page fails.
     let listQueue: Promise<void> = Promise.resolve();
     function loadAll() {
+      let ok = false;
       listQueue = listQueue.then(async () => {
-        await loadList();
+        ok = await loadList() !== false;
         while (!listComplete && nextCursor) {
           const before = nextCursor;
           await loadMore();
           if (nextCursor === before) break;
         }
       });
-      return listQueue;
+      return listQueue.then(() => ok);
+    }
+
+    // After a delete: if the list cannot be read again, the deleted cards are still taken off the screen.
+    async function reloadAfterDelete(deleted: string[]) {
+      if (await loadAll()) return;
+      allItems = allItems.filter((it) => !deleted.includes(it.code));
+      filterItems();
+      listStatus.textContent = 'Đã xóa. Không tải lại được danh sách, bấm Tải lại.';
     }
 
     async function patchCode(code: string, body: CodePatch) {
@@ -587,7 +603,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
                 <label class="flex min-h-[44px] cursor-pointer items-center gap-3 border-b border-cream-dim/10 text-sm">
                   <input type="checkbox" checked data-cleanup-code value="${escapeHtml(it.code)}" class="h-5 w-5 shrink-0 accent-accent" />
                   <span class="min-w-0 flex-1"><strong>${escapeHtml(it.student_name || '(chưa có tên)')}</strong> · <span class="break-all font-mono text-gold-light">${escapeHtml(it.code)}</span></span>
-                  <span class="shrink-0 text-xs text-cream-dim">tạo ${escapeHtml(formatDate(it.issued_at?.slice(0, 10)))}</span>
+                  <span class="shrink-0 text-right text-xs text-cream-dim">tạo ${escapeHtml(formatDate(it.issued_at?.slice(0, 10)))}${key === 'test' ? '' : `<br />Học gần nhất: ${it.last_active ? escapeHtml(dayMonth(it.last_active)) : 'Chưa học'}`}</span>
                 </label>`).join('') : '<p class="mt-1 text-sm text-cream-dim">Không có</p>'}
             </section>`;
         }).join('');
@@ -605,6 +621,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       if (!confirm(`Xóa vĩnh viễn ${codes.length} mã? Kim cương, bài đã học và video của các mã này sẽ mất, không khôi phục được.`)) return;
       cleanupRun.disabled = true;
       cleanupRun.textContent = 'Đang xóa...';
+      setDeleting(true);
       const deleted: string[] = [];
       const skipped: { code: string; reason: string }[] = [];
       let failed = '';
@@ -617,13 +634,23 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
       } catch (err) {
         failed = escapeHtml(String((err as Error).cause || 'Bị gián đoạn: một số mã chưa được xóa. Bấm "Dọn dẹp" để kiểm tra lại.'));
       }
+      setDeleting(false);
       cleanupRun.classList.add('hidden');
       cleanupBody.innerHTML = `
         <p class="text-base font-semibold text-cream">Đã xóa ${deleted.length} mã</p>
         ${failed ? `<p class="mt-2 text-sm text-red-300">${failed}</p>` : ''}
         ${skipped.length ? `<p class="mt-3 text-sm text-cream-muted">Chưa xóa ${skipped.length} mã:</p><ul class="mt-1 space-y-1 text-sm">${skipped.map((it) => `<li><span class="font-mono text-gold-light">${escapeHtml(it.code)}</span>: ${SKIP_REASON[it.reason] || 'không xóa được'}</li>`).join('')}</ul>` : ''}`;
-      await loadAll();
+      await reloadAfterDelete(deleted);
     }
+
+    // While codes are being deleted the panel stays: closing it would not stop the deletes.
+    let deleting = false;
+    function setDeleting(on: boolean) {
+      deleting = on;
+      cleanupModal.querySelectorAll<HTMLButtonElement>('[data-cleanup-close]').forEach((b) => { b.disabled = on; });
+    }
+    cleanupModal.addEventListener('cancel', (e) => { if (deleting) e.preventDefault(); });
+    document.addEventListener('keydown', (e) => { if (deleting && e.key === 'Escape') e.preventDefault(); }, true); // focus falls to the page when the button goes off
 
     document.getElementById('cleanup-open')!.addEventListener('click', openCleanup);
     cleanupRun.addEventListener('click', runCleanup);
@@ -703,7 +730,7 @@ import EditCodeModal from '../../components/admin/EditCodeModal.astro';
         try {
           const res = await fetch(`/api/admin/codes/${encodeURIComponent(code)}`, { method: 'DELETE' });
           const result = await res.json();
-          if (res.ok && result.ok) await loadAll();
+          if (res.ok && result.ok) await reloadAfterDelete([code]);
           else alert(result.message || 'Không xóa được mã này. Thử lại nhé.');
         } catch {
           alert('Lỗi mạng: chưa xóa được. Thử lại nhé.');

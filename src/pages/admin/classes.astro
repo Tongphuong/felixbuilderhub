@@ -922,9 +922,9 @@ import '../../styles/osad-results.css';
     }
 
     // Per-class list of the children's submitted recordings, with playback.
-    // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
+    // Built with DOM nodes + textContent (no HTML strings here).
     // Marking screen (Homework v2). Data: GET osad-submissions (rows + mark, assignments, students); save: POST osad-grade.
-    // Built with DOM nodes + textContent (the shared escapeHtml is a no-op).
+    // Built with DOM nodes + textContent (no HTML strings here).
     type MarkRow = OsadSubmission & { task_id: string; mark?: { diamonds: number; note: string; marked_at?: string } | null };
     const hwm = {
       rows: [] as MarkRow[], students: [] as { code: string; student_name?: string }[], assignments: [] as any[],

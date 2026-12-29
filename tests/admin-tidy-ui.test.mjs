@@ -74,12 +74,12 @@ async function open(pagePath, api, { init = null, size = { width: 1280, height: 
 const code = (c, name, extra = {}) => ({ code: c, parent_name: `Mẹ ${name}`, student_profile: { student_name: name }, uses_remaining: 5, uses_total: 5, expires_at: '2099-01-01', issued_at: '2026-10-01', origin: 'admin', last_active: null, stories_done: 0, active_days: 0, in_class: null, ...extra });
 const ITEMS = [
   code('R2L-AN-1', 'An', { origin: 'self_serve', last_active: '2026-10-09', stories_done: 3, active_days: 4, in_class: 'Lớp Sao' }),
-  code('R2L-BO-2', 'Bo', { origin: 'self_serve', last_active: '2026-10-01', stories_done: 1, active_days: 1 }),
+  code('R2L-BO-2', 'Bo', { origin: 'self_serve', last_active: '2026-10-01', active_days: 1 }),
   code('R2L-CU-3', 'Cu', { origin: 'self_serve' }),
   code('R2L-TEST-4', 'Thu', { origin: 'self_serve', is_test: true, last_active: '2026-10-20', active_days: 2 }),
   code('R2L-DA-5', 'Dan', { last_active: '2026-10-05', active_days: 2 }),
 ];
-const SUMMARY = 'Đăng ký công khai: 3 · đã học: 2 · quay lại ngày khác: 1';
+const SUMMARY = 'Đăng ký công khai: 3 · đã mở link: 2 · đã học truyện: 1 · quay lại ngày khác: 1';
 
 function codesApi(state) {
   return (method, url, body) => {
@@ -105,7 +105,9 @@ ui('codes: every page is loaded by itself, the summary counts, the row facts and
   const an = await page.locator('article[data-code="R2L-AN-1"]').innerText();
   for (const t of ['Học gần nhất: 09/10', 'Truyện: 3', 'Số ngày học: 4', 'Lớp: Lớp Sao']) assert.ok(an.includes(t), t);
   const cu = await page.locator('article[data-code="R2L-CU-3"]').innerText();
-  assert.ok(cu.includes('Học gần nhất: Chưa học') && !cu.includes('Lớp:'));
+  assert.ok(cu.includes('Học gần nhất: Chưa học') && cu.includes('Chưa học truyện') && !cu.includes('Lớp:'));
+  const bo = await page.locator('article[data-code="R2L-BO-2"]').innerText();
+  assert.ok(bo.includes('Học gần nhất: 01/10') && bo.includes('Chưa học truyện') && !bo.includes('Truyện:'), 'opened the link, no story yet');
   await page.click('[data-filter="returned"]');
   assert.deepEqual(await rowCodes(page), ['R2L-AN-1', 'R2L-TEST-4', 'R2L-DA-5']);
   assert.equal(await page.locator('#codes-summary').innerText(), SUMMARY, 'the summary counts the whole list, not the filter');
@@ -124,6 +126,8 @@ ui('codes: clean-up lists three groups, keeps unticked codes, confirms, reports 
   assert.deepEqual(await page.locator('[data-cleanup-group] h3').allInnerTexts(), ['Mã test (5)', 'Hết hạn (0)', 'Đăng ký nhưng chưa học (quá 30 ngày) (1)']);
   assert.match(await page.locator('[data-cleanup-group="expired"]').innerText(), /Không có/);
   assert.equal(await page.locator('input[data-cleanup-code]:checked').count(), 6);
+  assert.match(await page.locator('[data-cleanup-group="dormant"]').innerText(), /Học gần nhất: Chưa học/);
+  assert.doesNotMatch(await page.locator('[data-cleanup-group="test"]').innerText(), /Học gần nhất/);
   await page.uncheck('input[value="R2L-CU-3"]');
   assert.equal(await page.locator('#cleanup-run').innerText(), 'Xóa 5 mã');
   log.answer = false;
@@ -189,6 +193,77 @@ ui('codes: "Link đã tạo" loads on press only; "Xóa link" confirms and refre
   assert.equal(log.calls.filter((c) => c.path === '/api/admin/codes').length, listsBefore, 'the code list is not reloaded');
   assert.deepEqual(log.errors, []);
   await context.close();
+});
+
+ui('codes: hostile text from a public sign-up is shown as text and never runs', async () => {
+  const zalo = '<img src=x onerror=window.__x=1>';
+  const hostile = code('R2L-XS-1', 'Xa', { parent_zalo: zalo, notes: '"><img src=x onerror=window.__x=1>', in_class: '<img src=x onerror=window.__x=1>' });
+  const item = { code: 'R2L-XS-1', student_name: zalo, issued_at: '2026-10-01', last_active: null };
+  const { page, log, context } = await open('/admin/codes/', codesApi({ pages: [[hostile]], groups: { test: [item], expired: [], dormant: [] } }));
+  await page.waitForSelector('#codes-list article');
+  await page.click('#cleanup-open');
+  await page.waitForSelector('[data-cleanup-group]');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__x), undefined, 'the script did not run');
+  assert.equal(await page.locator('#codes-list img, #cleanup-body img').count(), 0);
+  assert.ok((await page.locator('#codes-list article').innerText()).includes(zalo), 'it is shown as text');
+  assert.deepEqual(log.errors, []);
+  await context.close();
+});
+
+ui('codes: a sign-up time is read as a Vietnam date before "quay lại"', async () => {
+  const early = code('R2L-VN-1', 'Sớm', { origin: 'self_serve', issued_at: '2026-10-01T18:00:00Z', last_active: '2026-10-02' });
+  const { page, context } = await open('/admin/codes/', codesApi({ pages: [[early]] }));
+  await page.waitForSelector('#codes-list article');
+  assert.match(await page.locator('#codes-summary').innerText(), /quay lại ngày khác: 0$/);
+  await context.close();
+});
+
+const many = (n) => Array.from({ length: n }, (_, i) => ({ code: `R2L-M-${i}`, student_name: `Bé ${i}`, issued_at: '2026-10-01', last_active: null }));
+
+ui('codes: clean-up sends at most 200 codes a time and cannot be closed while deleting', async () => {
+  let release;
+  const gate = new Promise((done) => { release = done; });
+  const base = codesApi({ pages: [ITEMS], groups: { test: [], expired: [], dormant: many(433) } });
+  const { page, log, context } = await open('/admin/codes/', async (method, url, body) => {
+    if (body && body.dry_run === false) { await gate; return { json: { ok: true, deleted: body.codes, skipped: [] } }; }
+    return base(method, url, body);
+  });
+  await page.waitForSelector('#codes-list article');
+  await page.click('#cleanup-open');
+  await page.waitForSelector('[data-cleanup-group]');
+  await page.click('#cleanup-run');
+  await page.waitForFunction(() => document.querySelector('#cleanup-run').textContent === 'Đang xóa...');
+  assert.deepEqual(await page.locator('[data-cleanup-close]').evaluateAll((els) => els.map((e) => e.disabled)), [true, true]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#cleanup-modal').evaluate((d) => d.open), 'Esc does not close it either');
+  release();
+  await page.waitForSelector('text=Đã xóa 433 mã');
+  assert.deepEqual(log.calls.filter((c) => c.body?.dry_run === false).map((c) => c.body.codes.length), [200, 200, 33]);
+  assert.deepEqual(await page.locator('[data-cleanup-close]').evaluateAll((els) => els.map((e) => e.disabled)), [false, false]);
+  await context.close();
+});
+
+ui('codes: when the list cannot be read after a delete, the deleted cards still go and the message is plain Vietnamese', async () => {
+  for (const way of ['cleanup', 'single']) {
+    const base = codesApi({ pages: [ITEMS], groups: { test: [], expired: [], dormant: [{ code: 'R2L-CU-3', student_name: 'Cu' }] }, deleted: ['R2L-CU-3'], skipped: [], del: { json: { ok: true } } });
+    let deleted = false;
+    const { page, context } = await open('/admin/codes/', (method, url, body) => {
+      if (method === 'DELETE' || body?.dry_run === false) deleted = true;
+      else if (deleted && method === 'GET') return { status: 524, json: { ok: false, error: 'timeout' } };
+      return base(method, url, body);
+    });
+    await page.waitForSelector('#codes-list article');
+    if (way === 'cleanup') {
+      await page.click('#cleanup-open');
+      await page.waitForSelector('[data-cleanup-group]');
+      await page.click('#cleanup-run');
+    } else await page.click('article[data-code="R2L-CU-3"] [data-action="revoke"]');
+    await page.waitForFunction(() => document.querySelector('#list-status').textContent === 'Đã xóa. Không tải lại được danh sách, bấm Tải lại.');
+    assert.deepEqual(await rowCodes(page), ['R2L-AN-1', 'R2L-BO-2', 'R2L-TEST-4', 'R2L-DA-5'], way);
+    await context.close();
+  }
 });
 
 // ---------------------------------------------------------------- classes
