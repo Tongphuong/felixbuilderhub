@@ -114,3 +114,89 @@ export function tokenFromHash(hash) {
   const raw = String(hash || '').replace(/^#/, '').trim();
   return TOKEN_SHAPE.test(raw) ? raw : '';
 }
+
+/* ---------- SPK-LOOP (spec 3-5): pure helpers for the redo loop ---------- */
+export const MAX_TRIES = 3;
+export const MAX_SOUND_BYTES = 6 * 1024 * 1024;
+export const SOUND_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'];
+/** The first sound-copy type this browser can record, or '' (then the video goes without a sound copy). */
+export function pickSoundType(isSupported) {
+  for (const t of SOUND_TYPES) { try { if (isSupported(t)) return t; } catch { /* next */ } }
+  return '';
+}
+
+/** 72 -> "1 phút 12 giây". */
+export function spokenLength(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return s + ' giây';
+  return Math.floor(s / 60) + ' phút' + (s % 60 ? ' ' + (s % 60) + ' giây' : '');
+}
+
+export const metIds = (t) => (t?.checks || []).filter(c => c.met).map(c => c.id);
+export const latestTry = (loop) => loop?.tries?.length ? loop.tries[loop.tries.length - 1] : null;
+export const tryByN = (loop, n) => (loop?.tries || []).find(t => t.n === n) || null;
+export const bestTry = (loop) => tryByN(loop, loop?.best) || latestTry(loop);
+
+/** The child's check list: [{id,label,met}] in rubric order. `t` may be null (nothing judged yet). */
+export function checkRows(rubric, t) {
+  const got = new Map((t?.checks || []).map(c => [c.id, !!c.met]));
+  return (rubric || []).map((r, i) => {
+    const id = r.id || 'c' + (i + 1);
+    return { id, label: r.label, met: got.get(id) === true };
+  });
+}
+/** Labels met in `after` but not in `before`. */
+export function newlyMet(rubric, before, after) {
+  const was = new Set(metIds(before));
+  return checkRows(rubric, after).filter(r => r.met && !was.has(r.id)).map(r => r.label);
+}
+/** Headline of a result screen. Never says "wrong" or "bad". */
+export function resultHeadline(rubric, previous, current) {
+  const rows = checkRows(rubric, current), met = rows.filter(r => r.met).length;
+  if (previous?.checks && newlyMet(rubric, previous, current).length) return 'Con làm thêm được rồi!';
+  return met ? 'Được ' + met + ' trên ' + rows.length + ' rồi.' : 'Mình thử thêm nhé.';
+}
+
+/** Transcript cut into [{text,mark}] pieces. A check's `quote` holds the matched spans joined with " | ". */
+export function highlight(transcript, checks) {
+  const text = String(transcript || ''), low = text.toLowerCase(), ranges = [];
+  for (const c of checks || []) {
+    for (const span of String(c?.quote || '').split(' | ')) {
+      const q = span.trim().toLowerCase();
+      const at = q ? low.indexOf(q) : -1;
+      if (at >= 0) ranges.push([at, at + q.length]);
+    }
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  let pos = 0;
+  for (const [a, b] of ranges) {
+    if (b <= pos) continue;
+    const from = Math.max(a, pos);
+    if (from > pos) out.push({ text: text.slice(pos, from), mark: false });
+    out.push({ text: text.slice(from, b), mark: true });
+    pos = b;
+  }
+  if (pos < text.length) out.push({ text: text.slice(pos), mark: false });
+  return out;
+}
+
+/** Which screen a loop record stands on: done | help | stopped (heard_wrong/no_check) | pending | result. */
+export function loopScreen(loop) {
+  if (loop.state === 'done') return 'done';
+  if (loop.state === 'help') return 'help';
+  if (loop.state !== 'open') return 'stopped';
+  const t = latestTry(loop);
+  return !t || t.status === 'pending' ? 'pending' : 'result';
+}
+
+/** Coach Felix's list: the words and tone for a loop status ('' = not a loop status). */
+export function loopStatus(current) {
+  const st = current?.status;
+  if (st === 'loop_open') return { label: 'Đang làm' + (current.try_n ? ' · lượt ' + current.try_n : ''), tone: 'mut' };
+  if (st === 'done') return { label: 'Xong ✓ · Mới nộp', tone: 'new' };
+  if (st === 'help') return { label: 'Cần giúp', tone: 'help' };
+  if (st === 'heard_wrong') return { label: 'Máy nghe sai', tone: 'new' };
+  if (st === 'no_check') return { label: 'Máy chưa chấm', tone: 'new' };
+  return null;
+}

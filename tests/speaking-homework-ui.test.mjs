@@ -19,7 +19,7 @@ test('clock, dates and lengths read the way the approved screens do', () => {
   assert.equal(F.lengthWords(60, 'vi'), '60 giây'); assert.equal(F.lengthWords(90, 'vi'), '90 giây'); assert.equal(F.lengthWords(150, 'vi'), '2 phút 30 giây');
   assert.equal(F.lengthWords(120, 'en'), '2 minutes'); assert.equal(F.lengthWords(90, 'en'), '90 seconds');
   assert.equal(COPY.talk.due({ media: 'video', max_s: 60, due: '2027-01-10' }), 'Quay video 60 giây. Nộp trước Chủ nhật, 10/1.');
-  assert.equal(COPY.ielts.due({ media: 'audio', max_s: 120, due: '2026-12-27' }), 'Voice only, up to 2 minutes. Send it by Sunday, 27 Dec.');
+  assert.equal(COPY.ielts.due({ media: 'audio', max_s: 120, due: '2026-12-27' }), 'Thu âm 2 phút. Nộp trước Chủ nhật, 27/12.');
 });
 
 test('what may be sent: same rules as the server, checked before the upload', () => {
@@ -92,12 +92,12 @@ test('source guards for the fix round: no always-true condition, no null into ap
   assert.ok(!/picker\.click\(\)/.test(kid.replace(/function pickFor[\s\S]*?\n}\n/, '')), 'every file-picker click sets the accept list first');
 });
 
-test('words: Talk Lab Vietnamese and warm, IELTS English with no diamonds or games; errors Vietnamese in both', () => {
-  assert.equal(COPY.talk.tabs.week, 'Bài tuần này'); assert.equal(COPY.ielts.tabs.recs, 'My recordings');
+test('words: every class Vietnamese and warm, IELTS with no diamonds or games', () => {
+  assert.equal(COPY.talk.tabs.week, 'Bài tuần này'); assert.equal(COPY.ielts.tabs.recs, 'Bài đã nộp');
   assert.ok(!/💎|game|diamond/i.test(JSON.stringify(COPY.ielts)));
   for (const [k, v] of Object.entries(VI)) assert.ok(typeof v === 'string' && v.length > 3, k);
   assert.match(VI.noToken, /Con mở lại link Coach Felix gửi nhé/); assert.match(VI.permHelp, /micro/); assert.match(VI.noMicApi, /file/);
-  assert.match(COPY.ielts.notReady, /Slides are not ready yet/); assert.match(COPY.talk.notReady, /Slide chưa có\. Con quay lại sau nhé\./);
+  assert.match(COPY.ielts.notReady, /Slide chưa có/); assert.match(COPY.talk.notReady, /Slide chưa có\. Con quay lại sau nhé\./);
 });
 
 test('privacy: the child page is not BaseLayout and loads nothing third-party; no innerHTML anywhere', () => {

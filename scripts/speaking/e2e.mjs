@@ -127,12 +127,75 @@ function makePdf(pages) {                       // a real, valid little PDF for 
   return Buffer.from(out, 'latin1');
 }
 
+/* ---------- SPK-LOOP (spec 3 + 4): rubric weeks and a stubbed judge. No AI, no network. ---------- */
+const PHRASES = ['in my opinion', 'for example', 'on the other hand'];
+const RUBRIC = [
+  { id: 'c1', kind: 'phrases', label: 'Use 2 of: in my opinion, for example, on the other hand', phrases: PHRASES, min: 2, fix_en: 'Use one more phrase: For example, …', fix_vi: 'Dùng thêm một cụm, ví dụ For example' },
+  { id: 'c2', kind: 'idea', label: 'Give a reason with because', meaning: 'The speaker gives a reason.', fix_en: 'Add a reason: I think so because…', fix_vi: 'Thêm lý do bằng because' },
+  { id: 'c3', kind: 'min_seconds', label: 'Speak for at least 60 seconds', seconds: 60, fix_en: 'Say one more idea: On Sunday, I…', fix_vi: 'Nói thêm một ý nữa cho đủ 60 giây' },
+];
+const SAID = 'In my opinion, students should not have a lot of homework at weekends. They are tired after school. For example, I have extra classes on Saturday, and on Sunday I want to play football with my dad. Weekend is time for rest and family.';
+const SAID_BECAUSE = 'In my opinion, students should not have a lot of homework at weekends, because they are tired after school. For example, I have extra classes on Saturday. Weekend is time for family.';
+const PUBLIC_RUBRIC = RUBRIC.map(c => ({ id: c.id, label: c.label }));
+const metCount = (t) => (t.checks || []).filter(c => c.met).length;
+/** What the stubbed machine "heard": met = [c1, c2, c3]. */
+function judged(met) {
+  const transcript = met[1] ? SAID_BECAUSE : SAID;
+  const quotes = [met[0] ? 'In my opinion | For example' : '', met[1] ? 'because' : '', ''];
+  const checks = RUBRIC.map((c, i) => ({ id: c.id, met: !!met[i], quote: quotes[i] }));
+  const first = RUBRIC.find((c, i) => !met[i]);
+  return { status: 'checked', transcript, checks, fix: first ? { en: first.fix_en, vi: first.fix_vi } : null };
+}
+/** The end rules of spec 1 + 3 (a stand-in for the server's loop.mjs). */
+function endLoop(r, state) {
+  const loop = r.loop, checked = loop.tries.filter(t => t.status === 'checked');
+  const best = checked.reduce((b, t) => (!b || metCount(t) >= metCount(b) ? t : b), null);
+  loop.best = best?.n || null;
+  if (state) { loop.state = state; loop.ended_at = iso(Date.now()); }
+  const top = (loop.state === 'done' || loop.state === 'help') ? best : loop.tries.at(-1);
+  Object.assign(r, { id: top.id, key: top.key, type: top.type, size: top.size, duration_s: top.duration_s, sent_at: top.sent_at });
+  for (const t of loop.tries) if (t !== loop.tries[0] && t !== best && t !== loop.tries.at(-1)) t.key = null;
+}
+function makeTry(n, type, size, seconds, extra = {}) {
+  const id = nid('r_');
+  return { n, id, key: 'work/x/' + id, type, size, duration_s: seconds, sent_at: iso(Date.now() - (4 - n) * 60e3), status: 'pending', transcript: null, checks: null, fix: null, ...extra };
+}
+function loopRecord(tries, state = 'open') {
+  const r = { v: 1, mark: null, tries: tries.length, loop: { state: 'open', ended_at: null, first: 1, best: null, tries } };
+  endLoop(r, state === 'open' ? null : state);
+  return r;
+}
+/** Set "loop": rubric weeks. Minh (video) and An (IELTS voice) start fresh; the others stand on a finished or half-finished week. */
+function seedLoop() {
+  const D = seedData('admin');
+  const t = task('video', 90, '2027-01-03', 'Should students have homework at weekends?', TALK_STEPS); t.rubric = RUBRIC; delete t.hint;
+  const a = task('audio', 90, '2027-01-03', 'Should students have homework at weekends?', IELTS_STEPS); a.rubric = RUBRIC; delete a.hint;
+  const w = (id, tk) => ({ id, starts: '2026-12-20', title: 'Homework at weekends', kind: 'lesson', opened_at: iso(NOW - 864e5), slides_opened_at: iso(NOW - 864e5), task: tk,
+    decks: [{ title: 'Opinion phrases', doc: DOC(1) }, { title: 'Give a reason', doc: DOC(2) }] });
+  D.plans['talk-lab'] = [D.plans['talk-lab'][0], w('w09', t)];
+  D.plans['ielts-1'] = [D.plans['ielts-1'][0], w('w09', a)];
+  const add = (id, class_id, name, tries, state, type = 'video/webm') => {
+    const s = D.students.find(x => x.name === name) || (D.students.push({ id, class_id, name, token: tok(name + id), paused: false, created_at: iso(NOW) }), D.students.at(-1));
+    D.records.delete(s.id + '/w09');
+    if (tries) D.records.set(s.id + '/w09', loopRecord(tries.map((x, i) => makeTry(i + 1, type, 4000, x.s, x.met ? judged(x.met) : x.extra || {})), state));
+    return s;
+  };
+  add('', 'talk-lab', 'Khôi', [{ s: 72, met: [1, 0, 1] }], 'open');
+  add('', 'talk-lab', 'Nam', [{ s: 72, met: [1, 0, 1] }, { s: 75, met: [1, 1, 1] }], 'done');
+  add('s_help000001', 'talk-lab', 'Hoa', [{ s: 72, met: [1, 0, 1] }, { s: 52, met: [1, 0, 0] }, { s: 56, met: [1, 1, 0] }], 'help');
+  add('s_wait000001', 'talk-lab', 'Lan', [{ s: 40 }], 'open');
+  add('s_wrong00001', 'talk-lab', 'Bảo', [{ s: 40, met: [0, 0, 0] }], 'heard_wrong');
+  add('s_fail000001', 'talk-lab', 'Dũng', [{ s: 40, extra: { status: 'check_failed' } }], 'no_check');
+  add('', 'ielts-1', 'Vy', [{ s: 52, met: [1, 0, 0] }], 'open', 'audio/webm');
+  return D;
+}
+
 export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real-video') } = {}) {
-  const D = seedData(set);
+  const D = set === 'loop' ? seedLoop() : seedData(set);
   const blobs = new Map();                 // record key -> {type, bytes}
   const slideBytes = new Map();            // doc/version/n -> bytes
   const log = [];                          // every API call, for assertions
-  const flags = { storageDown: false, submitCount: new Map() };
+  const flags = { storageDown: false, submitCount: new Map(), judge: [], checks: [], slowCheck: 0 };
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const json = (res, status, body, extra = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra }); res.end(JSON.stringify(body)); };
   const err = (res, status, error, message) => json(res, status, { ok: false, error, message });
@@ -146,9 +209,14 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
     for (let n = from; n <= to; n += 1) pages.push(media(`slides/${d.doc}/${m.version}/${n}.webp`));
     return { title: d.title, ready: true, w: m.w, h: m.h, pages };
   }) : [];
+  const tryUrl = (s, w, t) => t.key ? media(`work/${s.id}/${w.id}/${t.id}.${t.type.split('/')[1]}`) : null;
+  const loopView = (s, w, r, only) => r.loop && { state: r.loop.state, ended_at: r.loop.ended_at, best: r.loop.best, first: r.loop.first,
+    tries: r.loop.tries.map(t => ({ n: t.n, sent_at: t.sent_at, duration_s: t.duration_s, status: t.status, transcript: t.transcript, checks: t.checks, fix: t.fix,
+      media_url: !only || only(t) ? tryUrl(s, w, t) : null })) };
+  const childTask = (t) => t?.rubric ? { ...t, rubric: PUBLIC_RUBRIC } : t;
   const recView = (s, w) => {
     const r = D.records.get(s.id + '/' + w.id); if (!r) return null;
-    return { sent_at: r.sent_at, duration_s: r.duration_s, type: r.type, media_url: media(`work/${s.id}/${w.id}/${r.id}.${r.type.split('/')[1]}`), locked: !!r.mark,
+    return { ...(r.loop ? { loop: loopView(s, w, r) } : {}), sent_at: r.sent_at, duration_s: r.duration_s, type: r.type, media_url: media(`work/${s.id}/${w.id}/${r.id}.${r.type.split('/')[1]}`), locked: !!r.mark,
       mark: r.mark ? { good: r.mark.good, fix: r.mark.fix, level: r.mark.level, correct10: r.mark.correct10, weakest: r.mark.weakest, band: r.mark.band } : null };
   };
   const currentOf = (plan) => [...plan].filter(w => w.opened_at && w.task).sort((a, b) => b.starts.localeCompare(a.starts))[0];
@@ -161,7 +229,7 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
     const older = openedWeeks.filter(w => cur && w.starts < cur.starts).map(w => D.records.get(s.id + '/' + w.id)).find(Boolean);   // like the real server: the newest record of an OLDER week
     const lastSeconds = older ? older.duration_s : null;
     return { ok: true, student: { name: s.name }, class: { name: c.name, kind: c.kind }, last_fix: lastFix, last_seconds: lastSeconds, current: cur ? cur.id : null,
-      weeks: openedWeeks.map(w => ({ id: w.id, title: w.title, starts: w.starts, kind: w.kind, task: w.task, record: recView(s, w), lessons: lessonsFor(w) })) };
+      weeks: openedWeeks.map(w => ({ id: w.id, title: w.title, starts: w.starts, kind: w.kind, task: childTask(w.task), record: recView(s, w), lessons: lessonsFor(w) })) };
   }
   const byToken = (t) => D.students.find(s => s.token === t);
 
@@ -188,11 +256,44 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
       const bytes = await body(req);
       if (!bytes.length) return err(res, 400, 'empty', 'Bài ghi đang trống.');
       const old = D.records.get(s.id + '/' + w.id);
+      if (w.task.rubric) {
+        if (old?.loop && old.loop.state !== 'open') return err(res, 409, 'week_done', 'Bài tuần này đã xong rồi.');
+        if ((old?.loop?.tries.length || 0) >= 3) return err(res, 409, 'tries_used', 'Con đã dùng hết lượt của tuần này.');
+        const tries = old?.loop?.tries || [];
+        const t = makeTry(tries.length + 1, type, bytes.length, Number(u.searchParams.get('d')) || 0, { sent_at: iso(Date.now()) });
+        const r = old?.loop ? old : { v: 1, mark: null, loop: { state: 'open', ended_at: null, first: 1, best: null, tries } };
+        r.loop.tries.push(t); r.tries = r.loop.tries.length; endLoop(r, u.searchParams.get('src') === 'file' ? 'no_check' : null);
+        D.records.set(s.id + '/' + w.id, r); blobs.set(t.id, { type, bytes }); flags.lastSrc = u.searchParams.get('src');
+        return json(res, 200, { ok: true, record: recView(s, w) });
+      }
       if (old?.mark) return err(res, 409, 'already_marked', 'Coach Felix đã chấm bài này rồi, con không gửi lại được nữa.');
       const used = (flags.submitCount.get(s.id) || 0) + 1; flags.submitCount.set(s.id, used);
       if (used > 10) return err(res, 429, 'too_many', 'Hôm nay con đã gửi nhiều lần rồi. Con nghỉ một chút, mai gửi tiếp nhé.');
       const r = { v: 1, id: nid('r_'), key: '', type, size: bytes.length, duration_s: Number(u.searchParams.get('d')) || 0, sent_at: iso(Date.now()), tries: (old?.tries || 0) + 1, mark: null };
       D.records.set(s.id + '/' + w.id, r); blobs.set(r.id, { type, bytes });
+      return json(res, 200, { ok: true, record: recView(s, w) });
+    }
+    if ((u.pathname === '/api/speaking/check' || u.pathname === '/api/speaking/heard-wrong') && req.method === 'POST') {
+      const w = (D.plans[s.class_id] || []).find(x => x.id === u.searchParams.get('week'));
+      const r = w && D.records.get(s.id + '/' + w.id);
+      const bytes = await body(req);
+      if (!r?.loop) return err(res, 404, 'not_found', 'Không thấy.');
+      if (u.pathname.endsWith('heard-wrong')) {
+        if (r.loop.state !== 'open' || (r.loop.tries.at(-1).status !== 'pending' && !r.loop.tries.some(t => t.status === 'checked'))) return err(res, 409, 'week_done', 'Bài tuần này đã xong rồi.');
+        endLoop(r, 'heard_wrong');
+        return json(res, 200, { ok: true, record: recView(s, w) });
+      }
+      const t = r.loop.tries.find(x => x.n === Number(u.searchParams.get('try')));
+      flags.checks.push({ name: s.name, n: t?.n, type: String(req.headers['content-type'] || ''), size: bytes.length, reason: u.searchParams.get('reason') });
+      if (flags.conflict > 0) { flags.conflict -= 1; return err(res, 409, 'busy_retry', 'Mạng đang bận một chút. Con thử lại nhé.'); }
+      if (u.searchParams.get('reason') === 'reload' && !bytes.length && w.task.media === 'video' && t?.status === 'pending' && r.loop.state === 'open') { t.status = 'check_failed'; if (t.n >= 3) endLoop(r, 'no_check'); return json(res, 200, { ok: true, record: recView(s, w) }); }
+      if (flags.slowCheck) await new Promise(done => setTimeout(done, flags.slowCheck));
+      if (flags.busy > 0) { flags.busy -= 1; return json(res, 200, { ok: true, record: recView(s, w) }); }   // someone else is checking
+      if (t && t === r.loop.tries.at(-1) && t.status === 'pending' && r.loop.state === 'open') {
+        const next = flags.judge.length ? flags.judge.shift() : [1, 0, 1];
+        if (next === 'fail' || (w.task.media === 'video' && !bytes.length)) { t.status = 'check_failed'; endLoop(r, 'no_check'); }
+        else { Object.assign(t, judged(next)); endLoop(r, t.fix === null ? 'done' : t.n >= 3 ? 'help' : null); }
+      }
       return json(res, 200, { ok: true, record: recView(s, w) });
     }
     return err(res, 404, 'not_found', 'Không thấy.');
@@ -232,6 +333,7 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
   const status = (s, plan) => {
     const cur = currentOf(plan); if (!cur) return { week_id: null, status: 'none', sent_at: null };
     const r = D.records.get(s.id + '/' + cur.id);
+    if (r?.loop && !r.mark) return { week_id: cur.id, status: r.loop.state === 'open' ? 'loop_open' : r.loop.state, try_n: r.loop.tries.length, sent_at: r.sent_at };
     return { week_id: cur.id, status: !r ? 'none' : r.bad ? 'unreadable' : r.mark ? 'marked' : 'sent', sent_at: r?.sent_at || null };
   };
 
@@ -251,7 +353,8 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
       for (const w of [...(D.plans[s.class_id] || [])].sort((a, b) => b.starts.localeCompare(a.starts))) {
         const r = D.records.get(s.id + '/' + w.id); if (!r) continue;
         if (r.bad) { out.push({ week_id: w.id, title: w.title, unreadable: true, message: 'Không đọc được bài này', media_url: null }); continue; }
-        out.push({ week_id: w.id, title: w.title, ...r, media_url: media(`work/${s.id}/${w.id}/${r.id}.${r.type.split('/')[1]}`) });
+        const kept = r.loop && ((t) => t.n === r.loop.first || t.n === r.loop.best);
+        out.push({ week_id: w.id, title: w.title, ...r, ...(r.loop ? { loop: loopView(s, w, r, kept) } : {}), media_url: media(`work/${s.id}/${w.id}/${r.id}.${r.type.split('/')[1]}`) });
       }
       return json(res, 200, { ok: true, records: out });
     }
@@ -278,6 +381,8 @@ export function createFake({ set = 'child', videoBytes = Buffer.from('not-a-real
     }
     if (req.method !== 'POST') return err(res, 404, 'not_found', 'Không thấy.');
     const b = await jbody(req) || {};
+    const open = p === 'mark' && D.records.get(b.student_id + '/' + b.week_id);
+    if (open?.loop?.state === 'open') endLoop(open, 'help');   // marking an open loop ends it
     if (p === 'mark') {
       const r = D.records.get(b.student_id + '/' + b.week_id);
       if (!r || r.id !== b.record_id) return err(res, 409, 'record_changed', 'Con vừa nộp lại bài khác.');
@@ -381,6 +486,9 @@ async function eachWidth(page, name, { skipTargets = false, restore = [390, 844]
 }
 const text = (page) => page.evaluate(() => document.body.innerText);
 const hash = (f, name) => f.tokens[name];
+// home -> this week's task (SPK-LOOP: the page opens on the home screen)
+const toWeek = async (p) => { await p.locator('[data-act=open-week]').click(); await p.waitForSelector('.in--hub', { state: 'detached' }); };
+const homeFrom = async (p) => { await p.locator('.brand.back:visible, .crumb:visible').first().click(); await p.waitForSelector('.in--hub'); };
 
 async function main() {
   console.log('dist:', DIST, '\nshots:', SHOTS);
@@ -424,14 +532,15 @@ async function main() {
     await T('Talk Lab week (Minh): last fix, question, steps, record button; widths 360-1280 + landscape', async () => {
       const { ctx, page } = await ctxPage(browser, base);
       await page.goto(url('Minh')); await page.waitForSelector('h1');
-      const t = await text(page);
-      assert.match(t, /Coach Felix dặn con lần trước/); assert.match(t, /Dừng một nhịp trước câu quan trọng nhất/);
+      let t = await text(page);
+      assert.match(t, /Coach Felix dặn con lần trước/); assert.match(t, /Dừng một nhịp trước câu quan trọng nhất/); assert.match(t, /Chào Minh\./);
+      assert.equal(await page.locator('.row').count(), 2); assert.equal(await page.locator('.later').count(), 3); assert.equal(await page.locator('.later button, .later a').count(), 0, 'Sắp có is not tappable');
+      await eachWidth(page, 'c-home-talk');
+      await toWeek(page); t = await text(page);
       assert.match(await page.locator('h1').innerText(), /Tell us about one day with your hobby/);
       assert.match(t, /Quay video 60 giây\. Nộp trước Chủ nhật, 10\/1\./);
       assert.equal(await page.locator('.steps li').count(), 4);
-      assert.ok(await page.getByRole('button', { name: 'Quay video' }).isVisible());
-      assert.equal(await page.locator('.tabs .tab').count(), 3);
-      assert.deepEqual(await page.locator('.tabs .tab').allInnerTexts(), ['Bài tuần này', 'Bài học', 'Bài đã nộp']);
+      assert.ok(await page.getByRole('button', { name: 'Bắt đầu quay' }).isVisible());
       assert.equal(await page.evaluate(() => localStorage.getItem('spk_token_v1')), F.tokens['Minh']); assert.equal(await page.evaluate(() => location.hash), '#' + F.tokens['Minh']);
       assert.ok(!/DOC\d\d|PRIVATE|Hidden question/.test(t + await page.content()), 'deck ids or unopened weeks leaked');
       assert.equal(await page.locator('input[type=file]').count(), 1);
@@ -442,16 +551,14 @@ async function main() {
     /* ---- A9 core: record video, review, upload states, replace, then teacher marks (admin run below) ---- */
     await T('Talk Lab video: record, auto clock, review, upload slow / lost / refused, send, record again', async () => {
       const { ctx, page } = await ctxPage(browser, base);
-      await page.goto(url('Minh')); await page.waitForSelector('h1');
-      await page.getByRole('button', { name: 'Quay video' }).click();
+      await page.goto(url('Minh')); await page.waitForSelector('h1'); await toWeek(page);
+      await page.getByRole('button', { name: 'Bắt đầu quay' }).click();
       await page.waitForSelector('#clock'); await page.waitForFunction(() => document.getElementById('clock').textContent !== '0:00', null, { timeout: 8000 });
-      assert.equal(await page.locator('.tabs').count(), 0, 'tab bar must hide while recording');
       const vw = await page.evaluate(() => { const v = document.getElementById('preview'); return { w: v.videoWidth, mirrored: getComputedStyle(v).transform !== 'none' }; });
       assert.ok(vw.w > 0 && vw.mirrored, 'preview should show the camera, mirrored: ' + JSON.stringify(vw));
       await sleep(1200); await eachWidth(page, 'c-recording-video', { skipTargets: false });
       assert.ok(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }), 'leaving mid-recording must ask first');
       await late(page.getByRole('button', { name: 'Dừng' })); await page.waitForSelector('[data-act=send]');
-      assert.equal(await page.locator('.tabs').count(), 0, 'tab bar must hide while reviewing');
       assert.ok(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }), 'leaving an unsent recording must ask first');
       await eachWidth(page, 'c-review-talk');
       // lost: the first try fails, the recording stays, "Gửi lại" works
@@ -487,16 +594,15 @@ async function main() {
 
     await T('Talk Lab sent (Khôi), marked (Nam); tabs; recordings list', async () => {
       const { ctx, page } = await ctxPage(browser, base);
-      await page.goto(url('Khôi')); await page.waitForSelector('.sent'); let t = await text(page);
+      await page.goto(url('Khôi')); await page.waitForSelector('h1'); await toWeek(page); await page.waitForSelector('.sent'); let t = await text(page);
       assert.match(t, /Đã gửi/); assert.ok(await page.getByRole('button', { name: 'Quay lại bài khác' }).isVisible());
       await shot(page, 'c-sent-390');
-      await page.goto(url('Nam')); await page.reload(); await page.waitForSelector('.fix--good'); t = await text(page);
+      await page.goto(url('Nam')); await page.reload(); await page.waitForSelector('h1'); await toWeek(page); await page.waitForSelector('.note--good'); t = await text(page);
       assert.match(t, /Coach Felix đã chấm bài/); assert.match(t, /smell the smoke/); assert.match(t, /since June/); assert.match(t, /Có giúp/);
       assert.equal(await page.getByRole('button', { name: 'Quay lại bài khác' }).count(), 0, 'marked: no record again');
       await eachWidth(page, 'c-marked-talk');
-      await page.getByRole('button', { name: 'Bài đã nộp', exact: true }).click(); await page.waitForSelector('.recrow');
+      await homeFrom(page); await page.getByRole('button', { name: 'Bài đã nộp', exact: true }).click(); await page.waitForSelector('.recrow');
       assert.equal(await page.locator('.recrow').count(), 2); assert.match(await text(page), /Giọng rất tự tin/);
-      assert.equal(await page.locator('.tab[aria-current=page]').innerText(), 'Bài đã nộp');
       await eachWidth(page, 'c-recordings-talk');
       await ctx.close();
     });
@@ -533,59 +639,58 @@ async function main() {
 
     await T('States: no week open, week with slides only, mock before/after slides open, IELTS marked with band', async () => {
       const mk = async (name, fn) => { const { ctx, page } = await ctxPage(browser, base); await page.goto(url(name)); await page.waitForSelector('.in h1, .in .big'); await fn(page); await ctx.close(); };
+      const lessons = async (p) => { await p.getByRole('button', { name: 'Bài học', exact: true }).click(); };
       await mk('Bảo', async (p) => { const t = await text(p); assert.match(t, /chưa có bài nói mới/); assert.ok(!/Hidden question|Never shown/.test(t)); await shot(p, 'c-no-week-390'); await p.getByRole('button', { name: 'Xem Bài học' }).click(); assert.match(await text(p), /Chưa có slide nào/); });
-      await mk('Hoa', async (p) => { assert.match(await text(p), /chưa có bài nói mới/); await p.getByRole('button', { name: 'Bài học', exact: true }).click(); await p.waitForSelector('.card'); await shot(p, 'c-slides-only-390'); });
-      await mk('Long', async (p) => { const t = await text(p); assert.match(t, /Mock question: describe a trip/); assert.match(t, /Voice only, up to 2 minutes/); await p.getByRole('button', { name: 'My lessons', exact: true }).click(); assert.match(await text(p), /No slides yet/); assert.equal(await p.locator('.card').count(), 0, "a mock's closed slides must not show"); await shot(p, 'c-mock-before-slides-390'); });
-      await mk('Hà', async (p) => { const t = await text(p); assert.match(t, /Correct sentences: 7\/10/); assert.match(t, /Band: 6\.5/); assert.match(t, /Words/); await shot(p, 'c-ielts-marked-390'); await p.getByRole('button', { name: 'My lessons', exact: true }).click(); await p.waitForSelector('.card'); await shot(p, 'c-mock-after-slides-390'); });
+      await mk('Hoa', async (p) => { assert.match(await text(p), /chưa có bài nói mới/); await lessons(p); await p.waitForSelector('.card'); await shot(p, 'c-slides-only-390'); });
+      await mk('Long', async (p) => { await toWeek(p); const t = await text(p); assert.match(t, /Mock question: describe a trip/); assert.match(t, /Thu âm 2 phút/); await homeFrom(p); await lessons(p); assert.match(await text(p), /Chưa có slide nào/); assert.equal(await p.locator('.card').count(), 0, "a mock's closed slides must not show"); await shot(p, 'c-mock-before-slides-390'); });
+      await mk('Hà', async (p) => { await toWeek(p); const t = await text(p); assert.match(t, /Câu đúng: 7\/10/); assert.match(t, /Band: 6\.5/); assert.match(t, /Từ vựng/); await shot(p, 'c-ielts-marked-390'); await homeFrom(p); await lessons(p); await p.waitForSelector('.card'); await shot(p, 'c-mock-after-slides-390'); });
     });
 
     await T('IELTS voice (An): English look, record, level meter, stops by itself, review, send; widths', async () => {
       const { ctx, page } = await ctxPage(browser, base);
-      await page.goto(url('An')); await page.waitForSelector('h1'); const t = await text(page);
-      assert.match(t, /IELTS Loop/); assert.match(t, /Your fix from last time/); assert.match(t, /never “advised me don't”/); assert.match(t, /Voice only, up to 5 seconds\. Send it by Sunday, 27 Dec\./);
-      assert.ok(await page.locator('.ph.sla').count() === 1 && await page.locator('.ph.sun').count() === 0, 'IELTS uses the calm look');
-      assert.ok(!/💎|game/i.test(t)); assert.deepEqual(await page.locator('.tabs .tab').allInnerTexts(), ['This week', 'My lessons', 'My recordings']);
+      await page.goto(url('An')); await page.waitForSelector('h1'); const home = await text(page);
+      assert.match(home, /IELTS Loop/); assert.match(home, /Coach Felix dặn con lần trước/); assert.match(home, /never “advised me don't”/);
+      assert.ok(!/💎|game/i.test(home)); await toWeek(page); assert.match(await text(page), /Thu âm 5 giây\. Nộp trước Chủ nhật, 27\/12\./);
       await eachWidth(page, 'c-week-ielts');
-      await page.getByRole('button', { name: 'Start recording' }).click(); await page.waitForSelector('#clock');
-      assert.match(await text(page), /Last time you spoke for 0:58/); assert.equal(await page.locator('#wave u').count(), 28);
-      await page.waitForFunction(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0)) > 6, null, { timeout: 3000 }).catch(async () => { throw new Error('the live level never moved: ' + JSON.stringify(await page.evaluate(() => ({ mon: window.R2LRecorder ? 'rec-ok' : 'no-recorder', h: [...document.querySelectorAll('#wave u')].slice(0, 5).map(u => u.style.height), clock: document.getElementById('clock')?.textContent })))); });
+      await page.getByRole('button', { name: 'Bắt đầu ghi âm' }).click(); await page.waitForSelector('#clock');
+      assert.match(await text(page), /Lần trước con nói 0:58/); assert.equal(await page.locator('#wave u').count(), 22);
+      await page.waitForFunction(() => Math.max(...[...document.querySelectorAll('#wave u')].map(u => parseFloat(u.style.height) || 0)) > 8, null, { timeout: 3000 }).catch(async () => { throw new Error('the live level never moved: ' + JSON.stringify(await page.evaluate(() => ({ mon: window.R2LRecorder ? 'rec-ok' : 'no-recorder', h: [...document.querySelectorAll('#wave u')].slice(0, 5).map(u => u.style.height), clock: document.getElementById('clock')?.textContent })))); });
       await sleep(300); await shot(page, 'c-recording-audio-390');
       await page.waitForSelector('[data-act=send]', { timeout: 12000 });     // max_s is 4: it stopped by itself
-      const secs = await page.locator('.sub').first().innerText(); assert.match(secs, /0:0[4-7]/);
+      const secs = await page.locator('.facts1').innerText(); assert.match(secs, /^[4-7] giây/);
       await eachWidth(page, 'c-review-ielts');
-      await late(page.getByRole('button', { name: 'Send to Coach Felix' })); await page.waitForSelector('.sent', { timeout: 10000 });
+      await late(page.getByRole('button', { name: 'Gửi cho Coach Felix' })); await page.waitForSelector('.sent', { timeout: 10000 });
       const rec = F.D.records.get('s_an00000001/w02'); assert.ok(/^audio\//.test(rec.type), 'sent as audio: ' + rec.type); assert.ok(rec.duration_s >= 4 && rec.duration_s <= 8, 'd=' + rec.duration_s);
-      assert.ok(await page.locator('audio.aud').count() === 1); assert.match(await text(page), /Sent/); await shot(page, 'c-sent-ielts-390');
-      await page.getByRole('button', { name: 'My recordings', exact: true }).click(); await page.waitForSelector('.recrow'); await eachWidth(page, 'c-recordings-ielts');
+      assert.ok(await page.locator('audio.aud').count() === 1); assert.match(await text(page), /Đã gửi/); await shot(page, 'c-sent-ielts-390');
+      await homeFrom(page); await page.getByRole('button', { name: 'Bài đã nộp', exact: true }).click(); await page.waitForSelector('.recrow'); await eachWidth(page, 'c-recordings-ielts');
       await ctx.close();
     });
 
     await T('Never a dead end: Zalo browser, permission refused, no camera, file chosen, wrong type, too big', async () => {
       const NAME = 'Dũng'; const zalo = await ctxPage(browser, base, { ua: 'Mozilla/5.0 (Linux; Android 12; SM-A525F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zalo/12.3', perms: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] });
-      await zalo.page.goto(url('Dũng')); await zalo.page.waitForSelector('.fix--warn'); assert.match(await text(zalo.page), /Mở bằng Safari hoặc Chrome/);
+      await zalo.page.goto(url('Dũng')); await zalo.page.waitForSelector('.note--warn'); await toWeek(zalo.page); assert.match(await text(zalo.page), /Mở bằng Safari hoặc Chrome/);
       await zalo.page.getByRole('button', { name: 'Chép link' }).click(); await zalo.page.waitForFunction(() => /Đã chép link/.test(document.body.innerText));
-      assert.equal(await zalo.page.evaluate(() => navigator.clipboard.readText()), url('Dũng')); assert.ok(await zalo.page.getByRole('button', { name: 'Hoặc chọn file có sẵn' }).isVisible());
+      assert.equal(await zalo.page.evaluate(() => navigator.clipboard.readText()), url('Dũng')); assert.ok(await zalo.page.getByRole('button', { name: 'Chọn video có sẵn' }).isVisible());
       await shot(zalo.page, 'c-zalo-390'); await zalo.page.setViewportSize({ width: 360, height: 780 }); await noSideways(zalo.page, 'zalo@360'); await zalo.ctx.close();
 
       const denied = await launch(['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--mute-audio', '--no-first-run']);        // the permission prompt is refused
       const d = await ctxPage(denied, base, { perms: [] });
-      await d.page.goto(url('Dũng')); await d.page.waitForSelector('h1'); await d.page.getByRole('button', { name: 'Quay video' }).click(); await d.page.waitForSelector('.fix--warn[role=alert]');
-      assert.match(await text(d.page), /Máy chưa cho dùng micro hoặc camera/); assert.match(await text(d.page), /ổ khóa/); await shot(d.page, 'c-permission-refused-390');
+      await d.page.goto(url('Dũng')); await d.page.waitForSelector('h1'); await toWeek(d.page); await d.page.locator('[data-act=record]').click(); await d.page.waitForSelector('[data-act=retry]');
+      assert.match(await text(d.page), /Máy chưa cho dùng camera và micro/); assert.match(await text(d.page), /ổ khóa/); await shot(d.page, 'c-permission-refused-390');
       // file chosen from the refusal card
       const webm = { name: 'bai-cua-minh.webm', mimeType: 'video/webm', buffer: videoBytes };
       await d.page.setInputFiles('input[type=file]', webm); await d.page.waitForSelector('[data-act=send]'); await shot(d.page, 'c-file-chosen-390');
-      await d.page.getByRole('button', { name: 'Quay lần nữa' }).count();
       await d.page.setInputFiles('input[type=file]', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }).catch(() => {});
       await d.ctx.close(); await denied.close();
 
       const nodev = await launch(['--use-fake-ui-for-media-stream', '--mute-audio', '--no-first-run']);   // no fake device: nothing to record from
-      const nd = await ctxPage(nodev, base); await nd.page.goto(url('Dũng')); await nd.page.waitForSelector('h1'); await nd.page.getByRole('button', { name: 'Quay video' }).click(); await nd.page.waitForSelector('.fix--warn[role=alert]');
-      const tn = await text(nd.page); assert.ok(/Máy không thấy micro|Máy chưa cho dùng|Chưa ghi được/.test(tn), 'no-device message: ' + tn.slice(0, 200)); assert.ok(await nd.page.getByRole('button', { name: 'Chọn file có sẵn', exact: true }).isVisible()); await shot(nd.page, 'c-no-camera-390');
+      const nd = await ctxPage(nodev, base); await nd.page.goto(url('Dũng')); await nd.page.waitForSelector('h1'); await toWeek(nd.page); await nd.page.locator('[data-act=record]').click(); await nd.page.waitForSelector('[data-act=retry]');
+      const tn = await text(nd.page); assert.ok(/Máy không thấy micro|Máy chưa cho dùng|Chưa ghi được/.test(tn), 'no-device message: ' + tn.slice(0, 200)); assert.ok(await nd.page.getByRole('button', { name: 'Chọn video có sẵn', exact: true }).isVisible()); await shot(nd.page, 'c-no-camera-390');
       await nd.page.setInputFiles('input[type=file]', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }); await nd.page.waitForFunction(() => /File này không gửi được/.test(document.body.innerText)); await shot(nd.page, 'c-wrong-type-390');
       await nd.page.setInputFiles('input[type=file]', webm); await nd.page.waitForSelector('[data-act=send]'); await late(nd.page.getByRole('button', { name: 'Gửi cho Coach Felix' })); await nd.page.waitForSelector('.sent');
       assert.equal(F.D.records.get('s_dung000001/w01').type, 'video/webm', 'a chosen file is sent with its own type');
       await nd.ctx.close();
-      const big = await ctxPage(nodev, base); await big.page.goto(url('Long')); await big.page.waitForSelector('h1');
+      const big = await ctxPage(nodev, base); await big.page.goto(url('Long')); await big.page.waitForSelector('h1'); await toWeek(big.page);
       await big.page.setInputFiles('input[type=file]', { name: 'long.m4a', mimeType: 'audio/x-m4a', buffer: Buffer.alloc(16 * 1024 * 1024, 1) }); await big.page.waitForFunction(() => /File lớn quá/.test(document.body.innerText)); await shot(big.page, 'c-too-big-390');
       await big.ctx.close(); await nodev.close();
     });
@@ -617,6 +722,8 @@ async function main() {
 
   await fixRoundRun(videoBytes);
   await adminRun(videoBytes);
+  await loopRun(videoBytes);
+  report();
 }
 
 /* =================== fix round (SPK-HW round 2): child notices, cancel, quiet reload, viewer, older recordings, drafts =================== */
@@ -629,33 +736,33 @@ async function fixRoundRun(videoBytes) {
     await T('Fix 1+2+5: notice after something was sent; picker next to "Quay lại bài khác"; picker types per task', async () => {
       const denied = await launch(['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--mute-audio', '--no-first-run']);
       const d = await ctxPage(denied, base, { perms: [] });
-      await d.page.goto(url('Khôi')); await d.page.waitForSelector('[data-act=again]');         // sent, not marked
+      await d.page.goto(url('Khôi')); await d.page.waitForSelector('h1'); await toWeek(d.page);         // sent, not marked
       assert.ok(await d.page.locator('.link[data-act=pick]').isVisible(), 'file picker must be offered in the sent state');
-      await d.page.locator('[data-act=again]').click(); await d.page.waitForSelector('.fix--warn[role=alert]');
+      await d.page.locator('[data-act=again]').click(); await d.page.waitForSelector('[data-act=retry]');
       assert.match(await text(d.page), /ổ khóa/, 'permission help must show although a recording was already sent');
-      assert.ok(await d.page.locator('.sent').isVisible(), 'the sent recording stays on screen under the notice');
+      assert.ok(await d.page.getByRole('button', { name: 'Về trang chính' }).isVisible(), 'a way back to what was already sent');
       await shot(d.page, 'c-sent-permission-refused-390');
       const [fc] = await Promise.all([d.page.waitForEvent('filechooser'), d.page.locator('[data-act=pick-help]').click()]);
       assert.equal(await d.page.evaluate(() => document.querySelector('input[type=file]').accept), 'video/*'); await fc.setFiles([]).catch(() => {});
       await d.ctx.close(); await denied.close();
-      const v = await ctxPage(browser, base); await v.page.goto(url('Vy')); await v.page.waitForSelector('[data-act=again]');
+      const v = await ctxPage(browser, base); await v.page.goto(url('Vy')); await v.page.waitForSelector('h1'); await toWeek(v.page);
       const [fc2] = await Promise.all([v.page.waitForEvent('filechooser'), v.page.locator('.link[data-act=pick]').click()]);
       assert.equal(await v.page.evaluate(() => document.querySelector('input[type=file]').accept), 'audio/*,video/mp4,.m4a,.mp3,.wav'); void fc2; await v.ctx.close();
     });
 
     await T('Fix 2: no recording API in a sent state offers the picker, not a dead button', async () => {
       const c = await browser.newContext({ viewport: { width: 390, height: 844 } }); await c.addInitScript(() => { delete window.MediaRecorder; Object.defineProperty(navigator, 'mediaDevices', { value: undefined }); });
-      const page = await c.newPage(); await page.goto(url('Khôi')); await page.waitForSelector('.sent');
-      assert.equal(await page.locator('[data-act=again]').count(), 0); const b = page.locator('.dock [data-act=pick]'); assert.equal(await b.count(), 1); assert.match(await b.innerText(), /Chọn file có sẵn/);
+      const page = await c.newPage(); await page.goto(url('Khôi')); await page.waitForSelector('h1'); await toWeek(page); await page.waitForSelector('.sent');
+      assert.equal(await page.locator('[data-act=again]').count(), 0); const b = page.locator('.foot [data-act=pick]'); assert.equal(await b.count(), 1); assert.match(await b.innerText(), /Chọn video có sẵn/);
       await page.setInputFiles('input[type=file]', webm); await page.waitForSelector('[data-act=send]'); await shot(page, 'c-sent-no-api-file-390'); await c.close();
     });
 
     await T('Fix 1: already_marked on send shows words only, no file button', async () => {
-      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Khôi')); await page.waitForSelector('[data-act=again]');
+      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Khôi')); await page.waitForSelector('h1'); await toWeek(page);
       await page.locator('[data-act=again]').click(); await page.waitForSelector('#clock'); await sleep(1500); await late(page.getByRole('button', { name: 'Dừng' })); await page.waitForSelector('[data-act=send]');
       const r = F.D.records.get('s_khoi000001/w02'); const was = r.mark; r.mark = { good: 'ok', fix: 'Nói chậm lại một chút.', level: null, correct10: null, weakest: null, band: null, marked_at: iso(Date.now()) };
       await late(page.getByRole('button', { name: 'Gửi cho Coach Felix' })); await page.waitForFunction(() => /chấm bài này rồi/.test(document.body.innerText));
-      assert.equal(await page.locator('.fix--warn [data-act=pick-help]').count(), 0); assert.equal(await page.locator('[data-act=pick]').count(), 0); await shot(page, 'c-already-marked-390');
+      assert.equal(await page.locator('.note--warn [data-act=pick-help]').count(), 0); assert.equal(await page.locator('[data-act=pick]').count(), 0); await shot(page, 'c-already-marked-390');
       r.mark = was; await ctx.close();
     });
 
@@ -663,7 +770,7 @@ async function fixRoundRun(videoBytes) {
       const c = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera', 'microphone'] });
       await c.addInitScript(() => { const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__gum = []; window.__streams = [];
         navigator.mediaDevices.getUserMedia = (cn) => new Promise((res, rej) => { window.__gum.push(() => real(cn).then(s => { window.__streams.push(s); res(s); }, rej)); }); });
-      const page = await c.newPage(); await page.goto(url('Minh')); await page.waitForSelector('[data-act=record]');
+      const page = await c.newPage(); await page.goto(url('Minh')); await page.waitForSelector('h1'); await toWeek(page);
       await page.locator('[data-act=record]').click(); await page.waitForSelector('#wait:not([hidden])');
       assert.match(await text(page), /Con bấm Cho phép để bắt đầu nhé/); assert.equal(await page.locator('#clock').innerText(), '0:00');
       assert.match(await page.locator('[data-act=stop]').innerText(), /Hủy bỏ/); await shot(page, 'c-waiting-permission-390');
@@ -679,7 +786,7 @@ async function fixRoundRun(videoBytes) {
 
     await T('Fix 4: a quiet reload does not rebuild a screen in use (recording, playing video)', async () => {
       const { ctx, page } = await ctxPage(browser, base); await ctx.addInitScript(() => { const real = Date.now.bind(Date); Date.now = () => real() + (window.__skew || 0); });
-      await page.goto(url('Khôi')); await page.waitForSelector('[data-act=again]');
+      await page.goto(url('Khôi')); await page.waitForSelector('h1'); await toWeek(page);
       await page.locator('[data-act=again]').click(); await page.waitForSelector('#clock'); await sleep(1500); await late(page.getByRole('button', { name: 'Dừng' })); await page.waitForSelector('[data-act=send]');
       await page.route('**/api/speaking/state', async r => { await sleep(2500); r.continue().catch(() => {}); });
       await late(page.getByRole('button', { name: 'Gửi cho Coach Felix' })); await page.waitForSelector('.sent');       // done() -> quiet reload starts (slow)
@@ -691,14 +798,14 @@ async function fixRoundRun(videoBytes) {
       await late(page.getByRole('button', { name: 'Dừng' })); await page.waitForSelector('[data-act=send]'); await page.unroute('**/api/speaking/state');
       // playing video: a reload that fires meanwhile must not rebuild it
       const q = await ctxPage(browser, base); await q.ctx.addInitScript(() => { const real = Date.now.bind(Date); Date.now = () => real() + (window.__skew || 0); });
-      await q.page.goto(url('Nam')); await q.page.waitForSelector('video.vp'); await q.page.evaluate(() => { const v = document.querySelector('video.vp'); window.__v = v; v.muted = true; v.loop = true; return v.play(); });
+      await q.page.goto(url('Nam')); await q.page.waitForSelector('h1'); await toWeek(q.page); await q.page.waitForSelector('video.vp'); await q.page.evaluate(() => { const v = document.querySelector('video.vp'); window.__v = v; v.muted = true; v.loop = true; return v.play(); });
       await sleep(600); await q.page.evaluate(() => { window.__skew = 120000; document.dispatchEvent(new Event('visibilitychange')); }); await sleep(800);
       const st = await q.page.evaluate(() => ({ same: window.__v.isConnected, playing: !window.__v.paused }));
       assert.deepEqual(st, { same: true, playing: true }, 'playing video was rebuilt'); await q.ctx.close(); await ctx.close();
     });
 
     await T('Fix 6: viewer in portrait puts the buttons in a row under the slide; in landscape beside it', async () => {
-      const { ctx, page } = await ctxPage(browser, base, { vp: [390, 844] }); await page.goto(url('Minh')); await page.waitForSelector('.tabs');
+      const { ctx, page } = await ctxPage(browser, base, { vp: [390, 844] }); await page.goto(url('Minh')); await page.waitForSelector('.row');
       await page.getByRole('button', { name: 'Bài học', exact: true }).click(); await page.locator('[data-lesson]:not([disabled])').first().click(); await page.waitForSelector('.vw'); await page.waitForSelector('.vw__cell img[src]'); await sleep(400);
       const geo = () => page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { track: r('.vw__track'), prev: r('.vw__nav--prev'), next: r('.vw__nav--next'), img: r('.vw__cell img') }; });
       let g = await geo(); assert.ok(g.prev.top >= g.track.bottom - 1 && g.next.top >= g.track.bottom - 1, 'portrait: buttons under the slide ' + JSON.stringify(g.prev));
@@ -711,7 +818,7 @@ async function fixRoundRun(videoBytes) {
     });
 
     await T('Fix 14: a real double tap on Record, Stop, Send and Cancel-sending does not cancel or send by accident', async () => {
-      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Lan')); await page.waitForSelector('[data-act=record]');
+      const { ctx, page } = await ctxPage(browser, base); await page.goto(url('Lan')); await page.waitForSelector('h1'); await toWeek(page);
       // A fast thumb: tap the button, and the very moment the next screen's button is there, tap again (well inside 700 ms). Layouts differ, so the second tap goes to the new button itself.
       const tapTwice = async (sel, next) => { await page.locator(sel).click(); await page.locator(next).click({ timeout: 5000 }).catch(() => {}); };
       await tapTwice('[data-act=record]', '[data-act=stop]'); await sleep(1500);
@@ -835,7 +942,7 @@ async function adminRun(videoBytes) {
 
     await T('A9: child records + sends, teacher marks (Talk Lab), child sees the fix', async () => {
       const c = await ctxPage(browser, base); const P = c.page;
-      await P.goto(url('Minh')); await P.waitForSelector('h1'); await P.getByRole('button', { name: 'Quay video' }).click(); await P.waitForSelector('#clock'); await sleep(2500); await late(P.getByRole('button', { name: 'Dừng' }));
+      await P.goto(url('Minh')); await P.waitForSelector('h1'); await toWeek(P); await P.getByRole('button', { name: 'Bắt đầu quay' }).click(); await P.waitForSelector('#clock'); await sleep(2500); await late(P.getByRole('button', { name: 'Dừng' }));
       await P.waitForSelector('[data-act=send]'); await late(P.getByRole('button', { name: 'Gửi cho Coach Felix' })); await P.waitForSelector('.sent');
       await A.reload(); await A.waitForSelector('.k'); assert.match(await A.locator('.k', { hasText: 'Minh' }).innerText(), /Mới nộp/);
       await A.locator('.k', { hasText: 'Minh' }).click(); await A.waitForSelector('#f-fix'); await A.waitForSelector('video.vid');
@@ -847,24 +954,24 @@ async function adminRun(videoBytes) {
       await shot(A, 'a-mark-filled-1280'); await btn(A, 'Lưu và gửi cho con').click(); await A.waitForSelector('.msg--ok');
       assert.deepEqual({ level: F.flags.lastMark.level, correct10: F.flags.lastMark.correct10, weakest: F.flags.lastMark.weakest, fix: F.flags.lastMark.fix }, { level: 'with_help', correct10: null, weakest: null, fix: 'Say “since June”, not “from June”.' });
       assert.match(await A.locator('.k', { hasText: 'Minh' }).innerText(), /Đã chấm/); await shot(A, 'a-marked-1280');
-      await P.reload(); await P.waitForSelector('.fix--good'); const t = await text(P);
+      await P.reload(); await P.waitForSelector('h1'); await toWeek(P); await P.waitForSelector('.note--good'); const t = await text(P);
       assert.match(t, /Say “since June”, not “from June”/); assert.match(t, /smell the smoke/); assert.match(t, /Có giúp/); assert.equal(await P.getByRole('button', { name: 'Quay lại bài khác' }).count(), 0);
       await shot(P, 'c-after-marking-390');
       // unmark gives the child the recording back
       A.once('dialog', d => d.accept()); await btn(A, 'Mở khóa cho con quay lại').click(); await A.waitForSelector('.msg--ok');
-      await P.reload(); await P.waitForSelector('.sent'); assert.ok(await P.getByRole('button', { name: 'Quay lại bài khác' }).isVisible());
+      await P.reload(); await P.waitForSelector('h1'); await toWeek(P); await P.waitForSelector('.sent'); assert.ok(await P.getByRole('button', { name: 'Quay lại bài khác' }).isVisible());
       await c.ctx.close();
     });
 
     await T('IELTS marking: correct n/10, weakest area; band only for mock; child sees it in English', async () => {
       const c = await ctxPage(browser, base); const P = c.page;
-      await P.goto(url('An')); await P.waitForSelector('h1'); await P.getByRole('button', { name: 'Start recording' }).click(); await P.waitForSelector('[data-act=send]', { timeout: 12000 }); await late(P.getByRole('button', { name: 'Send to Coach Felix' })); await P.waitForSelector('.sent');
+      await P.goto(url('An')); await P.waitForSelector('h1'); await toWeek(P); await P.getByRole('button', { name: 'Bắt đầu ghi âm' }).click(); await P.waitForSelector('[data-act=send]', { timeout: 12000 }); await late(P.getByRole('button', { name: 'Gửi cho Coach Felix' })); await P.waitForSelector('.sent');
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'An' }).first().click(); await A.waitForSelector('#f-c10'); await A.waitForSelector('audio.aud');
       assert.equal(await A.locator('#f-band').count(), 0, 'no band field for a lesson week'); assert.equal(await A.getByRole('button', { name: 'Chưa', exact: true }).count(), 0, 'IELTS has no Chưa/Có giúp/Tự làm');
       await A.locator('#f-good').fill('Clear structure.'); await A.locator('#f-fix').fill('Use “since”, not “from”.'); await A.locator('#f-c10').selectOption('7'); await A.getByRole('button', { name: 'Grammar' }).click();
       await shot(A, 'a-mark-ielts-1280'); await btn(A, 'Lưu và gửi cho con').click(); await A.waitForSelector('.msg--ok');
       assert.equal(F.flags.lastMark.correct10, 7); assert.equal(F.flags.lastMark.weakest, 'grammar'); assert.equal(F.flags.lastMark.level, null); assert.equal(F.flags.lastMark.band, null);
-      await P.reload(); await P.waitForSelector('.fix--good'); const t = await text(P); assert.match(t, /Correct sentences: 7\/10/); assert.match(t, /Weakest area: Grammar/); assert.match(t, /Use “since”, not “from”/); await shot(P, 'c-after-marking-ielts-390');
+      await P.reload(); await P.waitForSelector('h1'); await toWeek(P); await P.waitForSelector('.note--good'); const t = await text(P); assert.match(t, /Câu đúng: 7\/10/); assert.match(t, /Phần con cần luyện nhất: Ngữ pháp/); assert.match(t, /Use “since”, not “from”/); await shot(P, 'c-after-marking-ielts-390');
       await c.ctx.close();
     });
 
@@ -897,11 +1004,11 @@ async function adminRun(videoBytes) {
       await A.waitForFunction(() => /Đã mở tuần/.test(document.body.innerText), null, { timeout: 30000 });
       const w = F.D.plans['ielts-1'].find(x => x.id === 'w03'); assert.ok(w.opened_at && !w.slides_opened_at, 'mock: homework open, slides closed');
       assert.ok(await btn(A, 'Mở slide bài thi').isVisible()); await shot(A, 'a-mock-open-slides-1280');
-      const c = await ctxPage(browser, base); await c.page.goto(url('Vy')); await c.page.waitForSelector('h1'); await c.page.getByRole('button', { name: 'My lessons', exact: true }).click(); assert.equal(await c.page.locator('.card', { hasText: 'Mock test slides' }).count(), 0);
+      const c = await ctxPage(browser, base); await c.page.goto(url('Vy')); await c.page.waitForSelector('h1'); await c.page.getByRole('button', { name: 'Bài học', exact: true }).click(); assert.equal(await c.page.locator('.card', { hasText: 'Mock test slides' }).count(), 0);
       await btn(A, 'Mở slide bài thi').click(); await A.waitForFunction(() => /Đã mở slide bài thi/.test(document.body.innerText));
-      await c.page.reload(); await c.page.getByRole('button', { name: 'My lessons', exact: true }).click(); await c.page.waitForSelector('.card', { hasText: 'Mock test slides' }); await shot(c.page, 'c-mock-slides-opened-390');
+      await c.page.reload(); await c.page.getByRole('button', { name: 'Bài học', exact: true }).click(); await c.page.waitForSelector('.card', { hasText: 'Mock test slides' }); await shot(c.page, 'c-mock-slides-opened-390');
       // Vy sends the mock; band shows for a mock only
-      await c.page.getByRole('button', { name: 'This week', exact: true }).click(); await c.page.waitForSelector('h1'); await c.ctx.close();
+      await homeFrom(c.page); await c.page.waitForSelector('h1'); await c.ctx.close();
       F.D.records.set('s_vy00000001/w03', { v: 1, id: 'r_mock00000001', key: '', type: 'audio/webm', size: 10, duration_s: 70, sent_at: new Date().toISOString(), tries: 1, mark: null });
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Vy' }).click(); await A.waitForSelector('#f-band'); await shot(A, 'a-mark-mock-band-1280');
     });
@@ -962,12 +1069,186 @@ async function adminRun(videoBytes) {
   });
   await b2.close(); await E.close();
 
+}
+/* =================== SPK-LOOP: the whole redo loop with a stubbed machine (spec 6) =================== */
+async function loopRun(videoBytes) {
+  seen.clear(); const F = createFake({ set: 'loop', videoBytes }); const base = await F.listen(); console.log('fake loop server', base);
+  const url = (name) => base + '/bai-noi/#' + F.tokens[name];
+  const browser = await launch();
+  const open = async (name) => { const c = await ctxPage(browser, base); await c.page.goto(url(name)); await c.page.waitForSelector('.week'); await toWeek(c.page); return c; };
+  const recordOnce = async (p, button) => { await late(p.locator(button)); await p.waitForSelector('#clock'); await sleep(1700); await late(p.locator('[data-act=stop]')); await p.waitForSelector('[data-act=send]'); };
+  const send = (p) => late(p.locator('[data-act=send]'));
+  const fresh = (id) => F.D.records.delete(id + '/w09');
+  try {
+    await T('Loop video: try 1 misses one, try 2 meets all; sound copy goes with the check; week closed after', async () => {
+      const { ctx, page } = await open('Minh');
+      F.flags.judge = [[1, 0, 1], [1, 1, 1]];
+      await recordOnce(page, '[data-act=record]'); assert.match(await text(page), /Gửi rồi thì máy mới tính là một lượt/); await send(page);
+      await page.waitForSelector('.reslist'); let t = await text(page);
+      assert.match(t, /Được 2 trên 3 rồi/); assert.match(t, /Sửa một chỗ thôi/); assert.deepEqual(await page.locator('.tr mark').allInnerTexts(), ['In my opinion', 'For example']);
+      assert.ok(!/meaning|fix_en/.test(t)); assert.equal(F.flags.lastSrc, 'rec');
+      let c = F.flags.checks.at(-1); assert.ok(/^audio\//.test(c.type) && c.size > 100, 'video sends a sound copy: ' + JSON.stringify(c));
+      await eachWidth(page, 'l-result');
+      await recordOnce(page, '[data-act=again]'); await send(page); await page.waitForSelector('.badge--done');
+      t = await text(page); assert.match(t, /Xong bài tuần này/); assert.match(t, /Con đã làm thêm được: Give a reason with because/);
+      assert.equal(await page.locator('[data-act=record], [data-act=again]').count(), 0, 'closed: no record button'); await eachWidth(page, 'l-done');
+      await page.locator('[data-act=words]').click(); assert.equal(await page.locator('.tr').count(), 2); await ctx.close();
+    });
+
+    await T('Loop: 3 tries then "Cần giúp"; "lượt cuối" on the second result', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[0, 0, 0], [1, 0, 0], [1, 0, 1]];
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('.reslist'); assert.match(await text(page), /Mình thử thêm nhé/);
+      await recordOnce(page, '[data-act=again]'); await send(page); await page.waitForFunction(() => /Thử lại · lượt cuối/.test(document.body.innerText));
+      await recordOnce(page, '[data-act=again]'); await send(page); await page.waitForFunction(() => /đủ 3 lượt/.test(document.body.innerText));
+      assert.match(await text(page), /Lượt tốt nhất: được 2 trên 3/); assert.equal(await page.locator('[data-act=again]').count(), 0); await ctx.close();
+    });
+
+    await T('Loop: "Máy nghe sai" asks first, then ends the week; a failed machine never blames the child', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Khôi');
+      await page.locator('[data-act=wrong]').click(); await page.waitForSelector('.sheet'); await eachWidth(page, 'l-sheet'); await page.keyboard.press('Escape'); await page.waitForSelector('.sheet', { state: 'detached' });
+      await page.locator('[data-act=wrong]').click(); await page.locator('[data-act=confirm-wrong]').click(); await page.waitForSelector('.badge');
+      assert.equal(F.D.records.get('s_khoi000001/w09').loop.state, 'heard_wrong'); assert.match(await text(page), /Bài của con đã tới Coach Felix/); await ctx.close();
+      const m = await open('Minh'); F.flags.judge = ['fail']; await recordOnce(m.page, '[data-act=record]'); await send(m.page); await m.page.waitForSelector('.badge');
+      assert.match(await text(m.page), /Không phải lỗi của con/); await m.ctx.close();
+    });
+
+    await T('Loop: a try someone else is checking is watched through /state every 3 s, without sending the sound again', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.busy = 1;
+      let states = 0; page.on('request', q => { if (q.url().includes('/api/speaking/state')) states += 1; });
+      const before = F.flags.checks.length; await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('.spin'); const at = states; await sleep(7000);
+      assert.equal(await page.locator('.spin').count(), 1); assert.ok(states - at >= 2, 'polls state: ' + (states - at)); assert.equal(F.flags.checks.length - before, 1, 'one check call only');
+      // the other request finishes
+      const r = F.D.records.get('s_minh000001/w09'); r.loop.state = 'help';
+      await page.waitForSelector('.spin', { state: 'detached', timeout: 8000 }); assert.match(await text(page), /Bài tuần này đã xong/); assert.ok(!/đủ 3 lượt/.test(await text(page)));
+      const after = states; await sleep(4000); assert.ok(states - after <= 1, 'no more polling'); await ctx.close();
+    });
+
+    await T('Loop: retried video checks (busy_retry, 411, network) carry the same sound copy; no reload wording', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 0, 1]];
+      const sizes = [];
+      await page.route('**/api/speaking/check*', async r => { sizes.push(r.request().postDataBuffer()?.length || 0);
+        if (sizes.length === 2) return r.fulfill({ status: 411, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'length_required', message: 'Con tải lại trang rồi gửi lại nhé.' }) });
+        if (sizes.length === 3) return r.abort('failed'); return r.continue(); });
+      F.flags.conflict = 1;
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('[data-act=resend]', { timeout: 15000 });
+      assert.equal(sizes.length, 2, 'busy_retry was retried by itself'); assert.ok(!/tải lại/.test(await text(page))); assert.match(await text(page), /Đừng đóng trang này/);
+      await late(page.locator('[data-act=resend]')); await page.waitForFunction(() => /Mạng đang mất/.test(document.body.innerText));
+      await late(page.locator('[data-act=resend]')); await page.waitForSelector('.reslist');
+      assert.equal(sizes.length, 4); assert.ok(sizes[0] > 100 && sizes.every(n => n === sizes[0]), 'same sound copy every time: ' + sizes); await ctx.close();
+    });
+
+    await T('Loop: after a reload a pending video is reported (reason=reload) and the child records again', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 1, 1]];
+      await page.route('**/api/speaking/check*', r => r.abort('failed'));
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('[data-act=resend]');
+      await page.unroute('**/api/speaking/check*'); page.once('dialog', d => d.accept()); await page.reload(); await page.waitForSelector('.week'); await toWeek(page);
+      await page.waitForFunction(() => /Máy chưa nghe được lượt này/.test(document.body.innerText));
+      const c = F.flags.checks.at(-1); assert.equal(c.reason, 'reload'); assert.equal(c.size, 0); assert.match(await text(page), /Con quay lại nhé/);
+      assert.equal(F.D.records.get('s_minh000001/w09').loop.state, 'open'); await eachWidth(page, 'l-unheard');
+      await recordOnce(page, '[data-act=again]'); await send(page); await page.waitForSelector('.badge--done'); await ctx.close();
+    });
+
+    await T('Loop: the report after a reload fails too; "Cho máy nghe" still says reason=reload and the week stays open', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh');
+      await page.route('**/api/speaking/check*', r => r.abort('failed'));
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('[data-act=resend]');
+      page.once('dialog', d => d.accept()); await page.reload(); await page.waitForSelector('.week'); await toWeek(page);
+      await page.waitForSelector('[data-act=resend]'); await page.getByRole('button', { name: 'Về trang chính' }).click(); await toWeek(page);
+      await page.unroute('**/api/speaking/check*'); const before = F.flags.checks.length; await page.locator('[data-act=check]').click();
+      await page.waitForFunction(() => /Máy chưa nghe được lượt này/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
+      assert.equal(F.flags.checks.length - before, 1); assert.equal(F.flags.checks.at(-1).reason, 'reload');
+      assert.equal(F.D.records.get('s_minh000001/w09').loop.state, 'open'); await ctx.close();
+    });
+
+    await T('Loop: after 180 s of waiting, one more check with the sound takes over a dead claim', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 0, 1]]; F.flags.busy = 1;
+      const before = F.flags.checks.length; await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('.spin'); await sleep(1000);
+      await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 181000; });
+      await page.waitForSelector('.reslist', { timeout: 10000 }); const mine = F.flags.checks.slice(before);
+      assert.equal(mine.length, 2); assert.ok(mine[1].size > 100 && mine[1].size === mine[0].size, 'sound sent again'); await ctx.close();
+    });
+
+    await T('Loop: "Chờ lâu quá?" ends the week with no checked try', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.busy = 1;
+      await recordOnce(page, '[data-act=record]'); await send(page); await page.waitForSelector('.spin');
+      await page.locator('[data-act=slow]').waitFor({ state: 'visible', timeout: 32000 }); await page.locator('[data-act=slow]').click();
+      await page.waitForSelector('.badge'); assert.equal(F.D.records.get('s_minh000001/w09').loop.state, 'heard_wrong'); assert.match(await text(page), /Coach Felix sẽ tự nghe/); F.flags.busy = 0; await ctx.close();
+    });
+
+    await T('Loop: "Gửi lại" while still offline shows the offline message again', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh');
+      await recordOnce(page, '[data-act=record]');
+      await page.route('**/api/speaking/**', r => r.abort('failed')); await send(page); await page.waitForSelector('[data-act=resend]');
+      await page.evaluate(() => { document.querySelector('h1').dataset.old = '1'; });
+      await late(page.locator('[data-act=resend]')); await page.waitForFunction(() => !document.querySelector('h1[data-old]'));
+      assert.match(await text(page), /Mạng đang mất/); assert.ok(await page.locator('[data-act=resend]').isVisible()); await ctx.close();
+    });
+
+    await T('Loop: offline at upload and at check, "Gửi lại" resumes and never costs a second try', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh'); F.flags.judge = [[1, 0, 1]];
+      await recordOnce(page, '[data-act=record]');
+      await page.route('**/api/speaking/submit*', async r => { await r.fetch(); await r.abort('failed'); });      // the server stored it, the answer was lost
+      await send(page); await page.waitForSelector('[data-act=resend]'); assert.match(await text(page), /Mạng đang mất/); await eachWidth(page, 'l-offline');
+      await page.unroute('**/api/speaking/submit*'); await page.route('**/api/speaking/check*', r => r.abort('failed'));
+      await late(page.locator('[data-act=resend]')); await page.waitForFunction(() => /chỉ còn chờ máy nghe/.test(document.body.innerText));
+      await page.unroute('**/api/speaking/check*'); await late(page.locator('[data-act=resend]')); await page.waitForSelector('.reslist');
+      assert.equal(F.D.records.get('s_minh000001/w09').loop.tries.length, 1, 'one recording, one try'); assert.ok(F.flags.checks.at(-1).size > 100, 'the sound copy was kept in memory'); await ctx.close();
+    });
+
+    await T('Loop: a chosen video goes straight to Coach Felix; voice sends an empty check body', async () => {
+      fresh('s_minh000001'); const { ctx, page } = await open('Minh');
+      await page.setInputFiles('input[type=file]', { name: 'weekend.webm', mimeType: 'video/webm', buffer: videoBytes }); await page.waitForSelector('[data-act=send]');
+      assert.match(await text(page), /Máy không kiểm tra 3 điều/); await send(page); await page.waitForSelector('.badge'); assert.equal(F.flags.lastSrc, 'file'); await ctx.close();
+      const v = await open('An'); F.flags.judge = [[1, 1, 1]]; await recordOnce(v.page, '[data-act=record]'); await send(v.page); await v.page.waitForSelector('.badge--done');
+      assert.equal(F.flags.checks.at(-1).size, 0, 'audio: empty body'); await v.ctx.close();
+    });
+
+    await T('Loop: the camera refused and a try left unchecked both have a way forward', async () => {
+      const denied = await launch(['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--mute-audio', '--no-first-run']);
+      fresh('s_minh000001'); const d = await ctxPage(denied, base, { perms: [] }); await d.page.goto(url('Minh')); await d.page.waitForSelector('.week'); await toWeek(d.page);
+      await d.page.locator('[data-act=record]').click(); await d.page.waitForSelector('[data-act=retry]'); assert.ok(await d.page.locator('[data-act=pick-help]').isVisible()); await eachWidth(d.page, 'l-denied'); await d.ctx.close(); await denied.close();
+      const p = await open('Lan'); await p.page.waitForFunction(() => /Máy chưa nghe được lượt này/.test(document.body.innerText)); assert.ok(await p.page.locator('[data-act=again]').isVisible());
+      assert.equal(F.D.records.get('s_wait000001/w09').loop.state, 'open'); await p.ctx.close();
+    });
+
+    await T('Teacher: loop statuses, first and best side by side, one panel when they are the same, no marking while open', async () => {
+      const adm = await ctxPage(browser, base, { vp: [1280, 900] }); const A = adm.page; await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k');
+      const pick = async (n) => { await A.locator('.k', { hasText: n }).click(); await A.waitForFunction((x) => (document.querySelector('.col-m h2')?.textContent || '').startsWith(x), n); };
+      assert.match(await A.locator('.k', { hasText: 'Hoa' }).innerText(), /Cần giúp/);
+      await pick('Hoa'); assert.equal(await A.locator('.take').count(), 2); assert.equal(await A.locator('.take video').count(), 2); assert.match(await text(A), /Lượt tốt nhất \(3\)/); assert.equal(await A.locator('#rubric li').count(), 3);
+      await A.locator('.take summary').first().click(); assert.match(await A.locator('.take .txt').first().innerText(), /In my opinion/); await eachWidth(A, 'l-admin-help', { restore: [1280, 900] });
+      F.D.records.get('s_wrong00001/w09'); await pick('Bảo'); assert.equal(await A.locator('.take').count(), 1);
+      // a week that ended on a try which is neither first nor best: the marked one still plays
+      const r = F.D.records.get('s_help000001/w09'), third = r.loop.tries[2]; r.loop.state = 'heard_wrong'; r.loop.best = 1; Object.assign(r, { id: third.id, sent_at: third.sent_at });
+      await A.reload(); await A.waitForSelector('.k'); await pick('Hoa'); assert.equal(await A.locator('.take').count(), 2); assert.match(await text(A), /Bài thầy chấm \(lượt 3\)/); assert.equal(await A.locator('.take video').count(), 2);
+      await pick('Vy'); assert.match(await text(A), /Con chưa làm xong \(lượt 1\/3\)\. Thầy chấm bây giờ thì tuần này của con sẽ kết thúc\./); await shot(A, 'l-admin-open-1280');
+      await A.locator('#f-fix').fill('Give one reason with because.'); await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--ok');
+      assert.equal(F.D.records.get('s_vy00000001/w09').loop.state, 'help');
+      await A.waitForSelector('[data-act=unmark]'); assert.equal(await A.locator('[data-act=unmark]').innerText(), 'Bỏ chấm'); assert.match(await text(A), /Con vẫn xem được bài, tuần này không mở lại\./); await shot(A, 'l-admin-marked-1280');
+      const kid = await open('Vy'); const t = await text(kid.page); assert.match(t, /Bài tuần này đã xong/); assert.match(t, /Give one reason with because/); assert.ok(!/đủ 3 lượt/.test(t)); await eachWidth(kid.page, 'l-marked-early'); await kid.ctx.close();
+      await adm.ctx.close();
+    });
+
+    await T('Loop: 3 tries with nothing met never says "được 0"; the reminder list has the half-done child', async () => {
+      F.D.records.set('s_help000001/w09', loopRecord([72, 52, 56].map((sec, i) => makeTry(i + 1, 'video/webm', 4000, sec, judged([0, 0, 0]))), 'help'));
+      const k = await open('Hoa'); const t = await text(k.page); assert.match(t, /Coach Felix sẽ giúp con phần còn lại/); assert.ok(!/được 0 trên/.test(t)); assert.ok(!/chỉ con phần còn lại/.test(t), 'one promise, not two'); await eachWidth(k.page, 'l-help-none'); await k.ctx.close();
+      F.D.records.get('s_vy00000001/w09') && (F.D.records.get('s_vy00000001/w09').loop.state = 'open', F.D.records.get('s_vy00000001/w09').mark = null);
+      const adm = await ctxPage(browser, base, { vp: [1280, 900] }); const A = adm.page; await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k');
+      await A.locator('[data-view=remind]').click(); await A.waitForSelector('[data-act=copy-all]');
+      assert.match(await text(A), /Con đang làm dở bài tuần này \(còn 2 lượt\)\./); await shot(A, 'l-admin-remind-1280'); await adm.ctx.close();
+    });
+
+    await T('Loop: only our own host', async () => { assert.deepEqual([...seen].filter(o => o !== base), []); });
+  } finally { await browser.close(); await F.close(); }
+}
+
+function report() {
   const failed = results.filter(r => !r[1]);
   console.log('\n' + (results.length - failed.length) + '/' + results.length + ' e2e steps passed');
   process.exit(failed.length ? 1 : 0);
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+if (process.argv[1]?.endsWith('e2e.mjs')) main().catch(e => { console.error(e); process.exit(1); });
 
 /* =================== --real: the REAL screens against the REAL API (wrangler pages dev + local R2) =================== */
 // Nothing leaves this machine: a local Pages server, a local R2 bucket in a temp folder, a throwaway admin password, no Telegram keys.
@@ -1001,6 +1282,7 @@ async function realRun(videoBytes) {
   const link = async (name) => { const s = (await state()).students.find(x => x.name === name); return base + s.link_path; };
   const cid = async (name) => (await state()).classes.find(c => c.name === name).id;
   const kid = async (name) => { const c = await ctxPage(browser, base); await c.page.goto(await link(name)); await c.page.waitForSelector('h1, .big'); return c; };
+  const kidWeek = async (name) => { const c = await kid(name); await toWeek(c.page); return c; };
   const DOCA = 'DOCaaaaaaaaaaaaaaaaaaaaa', DOCB = 'DOCbbbbbbbbbbbbbbbbbbbbb', DOCM = 'DOCmmmmmmmmmmmmmmmmmmmmm';
   const steps = [['When', 'Last…'], ['What', 'Then…'], ['Why', 'Because…']].map(([label, starter]) => ({ label, starter }));
   const tk = (media, max_s, q) => ({ question: q, hint: 'Nói thật tự nhiên.', media, max_s, due: '2027-01-10', steps });
@@ -1048,26 +1330,26 @@ async function realRun(videoBytes) {
     });
 
     await T('R4 video: record, send, teacher marks, the child sees the fix', async () => {
-      const k = await kid('Minh'); const P = k.page;
-      assert.match(await P.locator('h1').innerText(), /rule at your school/); await P.getByRole('button', { name: 'Quay video' }).click(); await P.waitForSelector('#clock'); await sleep(3000); await late(P.getByRole('button', { name: 'Dừng' }));
+      const k = await kidWeek('Minh'); const P = k.page;
+      assert.match(await P.locator('h1').innerText(), /rule at your school/); await P.getByRole('button', { name: 'Bắt đầu quay' }).click(); await P.waitForSelector('#clock'); await sleep(3000); await late(P.getByRole('button', { name: 'Dừng' }));
       await P.waitForSelector('[data-act=send]'); await late(P.getByRole('button', { name: 'Gửi cho Coach Felix' })); await P.waitForSelector('.sent', { timeout: 30000 }); await shot(P, 'r-child-sent-390');
       await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k'); assert.match(await A.locator('.k', { hasText: 'Minh' }).innerText(), /Mới nộp/); await A.locator('.k', { hasText: 'Minh' }).click(); await A.waitForSelector('video.vid');
       await A.waitForFunction(() => { const v = document.querySelector('video.vid'); return v && v.readyState >= 1; }, null, { timeout: 15000 });
       await A.locator('#f-good').fill('You started inside the story.'); await A.locator('#f-fix').fill('Say "since June", not "from June".'); await A.locator('.seg button[data-v=with_help]').click(); await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--ok'); await shot(A, 'r-marked-1280');
-      await P.reload(); await P.waitForSelector('.fix'); const t = await text(P); assert.match(t, /since June/); assert.match(t, /You started inside the story/); assert.equal(await P.locator('[data-act=again]').count(), 0, 'locked after marking'); await k.ctx.close();
+      await P.reload(); await P.waitForSelector('h1'); await toWeek(P); await P.waitForSelector('.note--good'); const t = await text(P); assert.match(t, /since June/); assert.match(t, /You started inside the story/); assert.equal(await P.locator('[data-act=again]').count(), 0, 'locked after marking'); await k.ctx.close();
     });
 
     await T('R5 voice (IELTS): start the week, record, send, mark with correct sentences and weakest area', async () => {
       const ielts = await cid('IELTS One'); await A.goto(base + '/admin/speaking'); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Vy' }).click(); await A.waitForSelector('[data-act=start-week]'); await A.locator('[data-act=start-week]').click(); await A.waitForFunction(() => /Đã mở tuần/.test(document.body.innerText), null, { timeout: 30000 });
-      const k = await kid('Vy'); const P = k.page; await P.getByRole('button', { name: 'Start recording' }).click(); await P.waitForSelector('#clock'); await sleep(3500); await late(P.getByRole('button', { name: 'Stop' })); await P.waitForSelector('[data-act=send]');
-      await late(P.getByRole('button', { name: 'Send to Coach Felix' })); await P.waitForSelector('.sent', { timeout: 30000 });
+      const k = await kidWeek('Vy'); const P = k.page; await P.getByRole('button', { name: 'Bắt đầu ghi âm' }).click(); await P.waitForSelector('#clock'); await sleep(3500); await late(P.getByRole('button', { name: 'Dừng' })); await P.waitForSelector('[data-act=send]');
+      await late(P.getByRole('button', { name: 'Gửi cho Coach Felix' })); await P.waitForSelector('.sent', { timeout: 30000 });
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Vy' }).click(); await A.waitForSelector('audio.aud'); await A.locator('#f-fix').fill('Say "advised me not to".'); await A.locator('#f-c10').selectOption('7'); await A.locator('.seg button[data-v=grammar]').click(); await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--ok');
-      await P.reload(); await P.waitForSelector('.fix'); const t = await text(P); assert.match(t, /advised me not to/); assert.match(t, /7\/10/); assert.match(t, /Grammar/i); await shot(P, 'r-ielts-marked-390'); void ielts; await k.ctx.close();
+      await P.reload(); await P.waitForSelector('h1'); await toWeek(P); await P.waitForSelector('.note--next'); const t = await text(P); assert.match(t, /advised me not to/); assert.match(t, /7\/10/); assert.match(t, /Ngữ pháp/); await shot(P, 'r-ielts-marked-390'); void ielts; await k.ctx.close();
     });
 
     await T('R6 unlock: the child records again after the teacher unlocks', async () => {
       await A.reload(); await A.waitForSelector('.k'); await A.locator('.k', { hasText: 'Minh' }).click(); await A.waitForSelector('[data-act=unmark]'); A.once('dialog', d => d.accept()); await A.locator('[data-act=unmark]').click(); await A.waitForFunction(() => /Đã mở khóa/.test(document.body.innerText));
-      const k = await kid('Minh'); const P = k.page; await P.waitForSelector('[data-act=again]'); assert.match(await text(P), /Đã gửi/); await P.locator('[data-act=again]').click(); await P.waitForSelector('#clock'); await sleep(2500); await late(P.getByRole('button', { name: 'Dừng' }));
+      const k = await kidWeek('Minh'); const P = k.page; await P.waitForSelector('[data-act=again]'); assert.match(await text(P), /Đã gửi/); await P.locator('[data-act=again]').click(); await P.waitForSelector('#clock'); await sleep(2500); await late(P.getByRole('button', { name: 'Dừng' }));
       await P.waitForSelector('[data-act=send]'); await late(P.getByRole('button', { name: 'Gửi cho Coach Felix' })); await P.waitForSelector('.sent', { timeout: 30000 });
       const rec = (await api('student?id=' + await sid('Minh'))).records.find(r => r.week_id === 'w01'); assert.equal(rec.tries, 2); assert.ok(!rec.mark, 'the new recording is unmarked'); await k.ctx.close();
     });
@@ -1097,7 +1379,7 @@ async function realRun(videoBytes) {
       await A.locator('.k', { hasText: 'Minh' }).click(); await A.waitForSelector('.hist'); assert.match(await A.locator('h2').first().innerText(), /My hobby/); assert.match(await A.locator('.hist[data-hist=w01] small').innerText(), /Chưa chấm/);
       await A.locator('.hist[data-hist=w01]').click(); await A.waitForFunction(() => /Minh, School rules/.test(document.querySelector('h2')?.textContent || '')); await A.waitForSelector('video.vid'); await shot(A, 'r-older-week-1280');
       await A.locator('#f-fix').fill('Pause before the key sentence.'); await A.locator('[data-act=save]').click(); await A.waitForSelector('.msg--ok'); assert.equal((await api('student?id=' + await sid('Minh'))).records.find(r => r.week_id === 'w01').mark.fix, 'Pause before the key sentence.');
-      const k = await kid('Minh'); assert.match(await text(k.page), /Pause before the key sentence/); await k.ctx.close();
+      const k = await kid('Minh'); await k.page.getByRole('button', { name: 'Bài đã nộp', exact: true }).click(); assert.match(await text(k.page), /Pause before the key sentence/); await k.ctx.close();
     });
 
     await T('R10 privacy: a changed letter is refused; another child cannot see this recording', async () => {

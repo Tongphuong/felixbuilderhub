@@ -95,6 +95,18 @@ const navTabs = [
   .col-m select, .col-m input[type=text], .col-l input { min-height: 44px; } .inline input[type=text] { border: 1.5px solid #B9C2D0; border-radius: 10px; padding: 8px 14px; background: #fff; } input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; } .field label.filebtn, .filebtn { display: inline-flex; cursor: pointer; margin: 6px 0; font-weight: 800; } .col-m > .msg { margin: 0 0 16px; } .filebtn:focus-within { outline: 3px solid #2F5FD0; outline-offset: 2px; } .col-m select { padding: 6px 10px; border: 1.5px solid #B9C2D0; border-radius: 10px; background: #fff; }
   .empty { padding: 28px 0; color: #5E6B82; }
 
+  /* redo loop: chips, and the first try beside the best one */
+  .k span.help { font-size: 12.5px; font-weight: 800; background: #FDE9C8; color: #7A4A00; border-radius: 999px; padding: 2px 9px; }
+  .k .mut { color: #5E6B82; }
+  .tag.tag--warn { background: #FDE9C8; color: #7A4A00; } .tag.tag--good { background: #DDF3EA; color: #14573F; }
+  .takes { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 10px; } @container (min-width: 440px) { .takes { grid-template-columns: 1fr 1fr; } .takes--one { grid-template-columns: minmax(0, 460px); } }
+  .take { border: 1px solid #DFE3EA; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  .take h3 { margin: 0 0 8px; } .take .vid { border-radius: 12px; } .take > p { margin: 6px 0 0; }
+  .tk { list-style: none; padding: 0; margin: 8px 0; font-size: 14.5px; font-weight: 700; } .tk .y { color: #1B7A58; } .tk .n { color: #B5401B; }
+  .take summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 800; color: #5E6B82; gap: 6px; }
+  .take summary::before { content: '▸'; } .take details[open] summary::before { content: '▾'; }
+  .txt { margin: 0 0 8px; font-size: 14px; line-height: 1.55; } .take .lk { margin-top: auto; align-self: flex-start; }
+
   .hwk { background: #FDF3E7; border-radius: 12px; padding: 16px; margin-bottom: 22px; } .hwk p { margin: 6px 0; font-size: 15px; } .hwk .btn { margin-top: 8px; }
   .hist { display: block; width: 100%; min-height: 48px; padding: 8px 12px; margin-top: 6px; border: 1px solid #DFE3EA; border-radius: 10px; background: #fff; text-align: left; font: inherit; font-size: 15px; color: inherit; } .hist b { font-weight: 700; } .hist small { display: block; color: #5E6B82; } .hist small.new { color: #B5401B; font-weight: 800; } .hist:hover { background: #F3F5F9; } .hist.on { background: #1B2434; color: #fff; border-color: #1B2434; } .hist.on small { color: #E3E8F0; } .hist.on small.new { color: #FFB59A; }
   .decks { list-style: none; margin: 8px 0 0; padding: 0; } .decks li { padding: 8px 0; border-top: 1px solid #0001; font-size: 14.5px; }
