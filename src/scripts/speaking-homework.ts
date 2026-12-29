@@ -42,6 +42,7 @@ let sheet = false;             // "Máy nghe sai à?"
 let checkedNow = false;        // this visit's check or file send ended the week (wording of the end screen)
 let sentFile = false;
 const SLOW_MS = 25000;
+const AGAIN_MS = 3000;
 
 const picker = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true' }) as HTMLInputElement;
 document.body.appendChild(picker);
@@ -263,6 +264,7 @@ function renderTask() {
     h('p', { class: 'sub' }, loopWeek ? (task.media === 'audio' ? 'Thu âm' : 'Quay video') + ' trả lời bằng tiếng Anh. Con có tối đa ' + MAX_TRIES + ' lượt.' : C.due(task))];
   if (task.hint) body.push(h('p', { class: 'hint' }, task.hint));
   if (sentNote && r) body.push(h('p', { class: 'ok', role: 'status' }, sentNote));
+  if (!r && isInAppBrowser(navigator.userAgent)) body.push(inAppNotice());
   if (notice) body.push(h('section', { class: 'note note--warn', role: 'alert' }, h('p', {}, notice.text)));
   const lessons = (wk.lessons || []);
   if (!r && lessons.length) body.push(h('p', { class: 'lab sl' }, 'Slide bài học'), h('div', { class: 'slides' }, lessons.map((l: any) => {
@@ -361,11 +363,16 @@ function renderDone(wk: any) {
 }
 function renderHelp(wk: any) {
   const loop = wk.record.loop, rubric = rubricOf(wk), best = bestTry(loop);
-  const met = checkRows(rubric, best).filter((r: any) => r.met);
-  const more: Node[] = [h('p', { class: 'lab sl' }, 'Lượt tốt nhất: được ' + met.length + ' trên ' + rubric.length), meter(rubric, best), resList(rubric, best)];
+  const judged = best?.status === 'checked';
+  const met = judged ? checkRows(rubric, best).filter((r: any) => r.met) : [];
+  const more: Node[] = judged ? [h('p', { class: 'lab sl' }, 'Lượt tốt nhất: được ' + met.length + ' trên ' + rubric.length), meter(rubric, best), resList(rubric, best)] : [];
   if (met.length) more.push(h('section', { class: 'note' }, h('p', {}, 'Tuần này con đã làm được: ' + met.map((r: any) => r.label).join('; ') + '.')));
   if (wk.record.mark) more.push(...markBlock(wk.record.mark));
-  badgePage('send', 'Con đã cố gắng đủ ' + MAX_TRIES + ' lượt.', 'Lượt tốt nhất đã tới Coach Felix. Thầy sẽ nghe và chỉ con phần còn lại.', [btn('Về trang chính', '', goHome), wordsLink()], more);
+  // Coach Felix may mark before the three tries are used (that ends the week too): never claim three then.
+  const all = loop.tries.length >= MAX_TRIES;
+  const head = all ? 'Con đã cố gắng đủ ' + MAX_TRIES + ' lượt.' : 'Bài tuần này đã xong.';
+  const text = all ? 'Lượt tốt nhất đã tới Coach Felix. Thầy sẽ nghe và chỉ con phần còn lại.' : 'Coach Felix đã nhận bài của con.';
+  badgePage('send', head, text, [btn('Về trang chính', '', goHome), ...(judged ? [wordsLink()] : [])], more);
 }
 /** B: the week is over without a machine result ("Máy nghe sai", the machine failed, or a chosen video). */
 function renderStopped(wk: any, waited = false) {
@@ -667,11 +674,19 @@ async function runCheck() {
   stopWaiting(); const mine = checkRun;
   slowTimer = window.setTimeout(() => { slowDue = true; const b = document.getElementById('slow'); if (b) b.hidden = false; }, SLOW_MS);
   mode = 'checking'; focusNext = true; render();
-  const { status: st, body } = await api('/api/speaking/check?week=' + encodeURIComponent(p.weekId) + '&try=' + p.n,
-    p.sound ? { method: 'POST', body: p.sound, headers: { 'Content-Type': p.sound.type } } : { method: 'POST' });
-  const ok = st === 200 && body?.ok && body.record;
-  if (ok) { const w = weekById(p.weekId); if (w) w.record = body.record; }
-  if (mine !== checkRun) { if (ok) pend = null; return; }   // the child stopped waiting: keep the news, leave the screen alone
+  let st = 0, body: any = null, ok = false;
+  for (;;) {
+    ({ status: st, body } = await api('/api/speaking/check?week=' + encodeURIComponent(p.weekId) + '&try=' + p.n,
+      p.sound ? { method: 'POST', body: p.sound, headers: { 'Content-Type': p.sound.type } } : { method: 'POST' }));
+    ok = st === 200 && body?.ok && body.record;
+    if (ok) { const w = weekById(p.weekId); if (w) w.record = body.record; }
+    // Still 'pending' in an open week: another request is already listening to this try. Ask again shortly.
+    const loop = ok ? body.record.loop : null;
+    if (!(loop?.state === 'open' && loop.tries.find((t: any) => t.n === p.n)?.status === 'pending') || mine !== checkRun) break;
+    await new Promise(r => setTimeout(r, AGAIN_MS));
+    if (mine !== checkRun) return;
+  }
+  if (mine !== checkRun) { if (ok && pend === p) pend = null; return; }   // the child stopped waiting: keep the news, leave the screen alone
   stopWaiting();
   if (ok) { pend = null; discard(); checkedNow = true; go('task'); void loadState(true); return; }
   // The sound copy itself was refused: send the check without it, so the try still reaches Coach Felix.
@@ -684,7 +699,7 @@ function tooSlow() {
   const wk = weekById(recWeekId);
   stopWaiting();
   if (wk?.record?.loop?.tries?.some((t: any) => t.status === 'checked')) return void heardWrong(wk.id);
-  discard(); pend = null; mode = 'waited'; focusNext = true; render();
+  discard(); mode = 'waited'; focusNext = true; render();
 }
 async function heardWrong(weekId: string) {
   recWeekId = weekId; sheet = false;
@@ -733,7 +748,7 @@ picker.addEventListener('change', () => {
 });
 
 /* ---------- leaving with an unsent recording ---------- */
-window.addEventListener('beforeunload', e => { if (rec || pend || mode === 'record') { e.preventDefault(); e.returnValue = C.leaveAsk; } });
+window.addEventListener('beforeunload', e => { if (rec || mode === 'record' || (pend && (mode === 'checking' || mode === 'net'))) { e.preventDefault(); e.returnValue = C.leaveAsk; } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && mode === 'view' && !sheet && !document.documentElement.classList.contains('vw-open') && Date.now() - loadedAt > 60000) void loadState(true);
 });

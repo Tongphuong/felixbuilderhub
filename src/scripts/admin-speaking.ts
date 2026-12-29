@@ -176,7 +176,7 @@ function player(key0: string, url: string, audio: boolean, name: string): HTMLEl
 function loopLine(rec: any) {
   const loop = rec.loop, n = loop.tries.length;
   const [tag, tone, text] = loop.state === 'done' ? ['Xong ✓', 'good', 'Đạt hết ở lượt ' + (bestTry(loop)?.n || n) + '.']
-    : loop.state === 'help' ? ['Cần giúp', 'warn', 'Hết ' + n + ' lượt, còn điều chưa đạt.']
+    : loop.state === 'help' ? ['Cần giúp', 'warn', n >= 3 ? 'Hết ' + n + ' lượt, còn điều chưa đạt.' : 'Thầy chấm khi con mới làm ' + n + ' lượt.']
     : loop.state === 'heard_wrong' ? ['Máy nghe sai', 'plain', 'Con báo máy nghe sai ở lượt ' + n + '. Thầy tự nghe nhé.']
     : loop.state === 'no_check' ? ['Máy chưa chấm', 'plain', 'Thầy tự nghe bài này nhé.']
     : ['Đang làm', 'plain', 'Con mới xong ' + n + ' lượt, chưa hết bài.'];
@@ -187,9 +187,10 @@ function takes(s: any, week: any, rec: any, wid: string) {
   const first = tryByN(loop, loop.first || 1) || loop.tries[0];
   const best = bestTry(loop);
   const rubric = week.task?.rubric || [];
+  // The try being marked is the record itself: it plays from the record's own link, whichever try it is.
+  const marked = loop.tries.find((t: any) => t.id ? t.id === rec.id : t.sent_at === rec.sent_at) || null;
   const panel = (t: any, title: string) => {
-    // the server signs the first and best tries; the record's own link covers the try it points at
-    const url = t.media_url || (t.sent_at === rec.sent_at ? rec.media_url : null);
+    const url = t === marked ? rec.media_url : t.media_url;
     const rows = t.status === 'checked'
       ? h('ul', { class: 'tk' }, checkRows(rubric, t).map((r: any) => h('li', { class: r.met ? 'y' : 'n' }, (r.met ? '✓ ' : '✗ ') + r.label)))
       : h('p', { class: 'mut sm' }, t.status === 'pending' ? 'Máy chưa chấm lượt này.' : 'Máy không chấm được lượt này.');
@@ -205,10 +206,16 @@ function takes(s: any, week: any, rec: any, wid: string) {
       url ? h('a', { class: 'lk', href: url, download: 'bai-noi-' + (wid || '') + '-luot-' + t.n }, audio ? 'Tải bài nói về máy' : 'Tải video về máy') : null);
   };
   if (!first) return h('p', { class: 'empty' }, 'Chưa có lượt nào.');
-  const one = !best || best.n === first.n;
-  return h('div', { class: 'takes' + (one ? ' takes--one' : '') },
-    panel(first, one ? 'Lượt ' + first.n : 'Lượt đầu'),
-    one ? null : panel(best, (loop.state === 'open' ? 'Lượt mới nhất (' : 'Lượt tốt nhất (') + best.n + ')'));
+  const two = !!best && best.n !== first.n;
+  const shown = two ? [first, best] : [first];
+  // heard_wrong, no_check or a chosen video: the marked try may be neither the first nor the best one.
+  const extra = marked && !shown.includes(marked) ? marked : null;
+  const grid = h('div', { class: 'takes' + (two || extra ? '' : ' takes--one') },
+    panel(first, two || extra ? 'Lượt đầu' : 'Lượt ' + first.n),
+    two ? panel(best, (loop.state === 'open' ? 'Lượt mới nhất (' : 'Lượt tốt nhất (') + best.n + ')') : null,
+    extra ? panel(extra, 'Bài thầy chấm (lượt ' + extra.n + ')') : null);
+  if (marked) return grid;
+  return h('div', {}, player(s.id + '|' + wid + '|' + rec.sent_at, rec.media_url, audio, s.name), grid);
 }
 
 function markForm(s: any, c: any, week: any, rec: any) {
@@ -242,9 +249,9 @@ function markForm(s: any, c: any, week: any, rec: any) {
     }
   }
   const open = rec.loop?.state === 'open';
-  if (open) box.append(h('p', { class: 'msg', role: 'status' }, 'Con đang làm bài này. Thầy chấm sau khi con xong nhé.'));
+  if (open) box.append(h('p', { class: 'msg', role: 'status' }, 'Con chưa làm xong (lượt ' + rec.loop.tries.length + '/3) — thầy vẫn chấm được.'));
   const row = h('div', { class: 'inline', style: 'margin-top:20px' },
-    h('button', { type: 'button', class: 'btn', 'data-act': 'save', disabled: f.saving || open || null, onclick: () => void saveMark(s, week, rec, c) }, rec.mark ? 'Lưu lại và gửi cho con' : 'Lưu và gửi cho con'));
+    h('button', { type: 'button', class: 'btn', 'data-act': 'save', disabled: f.saving || null, onclick: () => void saveMark(s, week, rec, c) }, rec.mark ? 'Lưu lại và gửi cho con' : 'Lưu và gửi cho con'));
   if (rec.mark) row.append(h('button', { type: 'button', class: 'btn btn--o', 'data-act': 'unmark', onclick: () => void unmark(s, week, rec) }, 'Mở khóa cho con quay lại'));
   box.append(row);
   if (rec.mark) box.append(h('p', { class: 'mut sm' }, 'Đã chấm ' + whenVi(rec.mark.marked_at) + '. Con đang thấy lời nhận xét này.'));
