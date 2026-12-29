@@ -537,8 +537,14 @@ h1{color:#fff;font-size:2.125rem;text-shadow:0 0.1875rem 0 #0b2a4a55;line-height
 .mk-plan .lu .swap{padding:0 0.75rem}
 
 /* ================= R2L-ADMIN-TIDY: the story picker on the setup screen. New classes are pk-*. ================= */
-.pk-week{display:flex;flex-direction:column;gap:0.625rem;flex:none}
-.pk-more{flex:none;width:100%;background:var(--soft)}
+.pk-week{display:contents} /* the week cards stay direct children of the panel: they give a little height when it is short, as before */
+.pk-week.two{display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;flex:none}
+.pk-week.two .story{grid-template-columns:5rem minmax(0,1fr);gap:0 0.5rem;padding:0.25rem}
+.pk-week.two .story img{width:5rem;grid-row:1/span 2}
+.pk-week.two .story b{font-size:1.0625rem}
+.pk-week.two .story span{font-size:0.8125rem}
+.pk-week.two .story .chip{grid-column:2;justify-self:start}
+.pk-more{width:100%;background:var(--soft)}
 .pk-over{position:absolute;inset:0;z-index:20;background:#fff;display:flex;flex-direction:column;gap:0.75rem;padding:0.875rem 1.125rem 1rem}
 .pk-head{display:flex;align-items:center;justify-content:space-between;gap:0.75rem}
 .pk-head h2{font-size:1.75rem}

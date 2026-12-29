@@ -350,7 +350,9 @@ function renderSetup() {
   else if (!SU.stories.length) left = '<p class="msg">Chưa có truyện nào được duyệt. Vào “Game truyện” để duyệt trước.</p><a class="btn" href="/admin/osad-games">Mở Game truyện</a>';
   else {
     const now = SU.stories.find((s: any) => s.key === SU.sel && !week.includes(s.key));
-    left = `<div class="pk-week">${weekStories.length ? weekStories.map((w: any) => storyCard(w, 'Tuần này')).join('') : '<p class="vi">Lớp này chưa có truyện tuần này. Bấm “Chọn truyện khác”.</p>'}</div>${now ? storyCard(now, 'Đang chọn') : ''}<button class="btn pk-more" id="pkOpen" data-act="pk-open">📚 Chọn truyện khác</button>`;
+    const cards = weekStories.map((w: any) => storyCard(w, 'Tuần này')).concat(now ? [storyCard(now, 'Đang chọn')] : []);
+    // one card looks as before; two or more share the row so the players block below keeps its room
+    left = `${weekStories.length ? '' : '<p class="vi">Lớp này chưa có truyện tuần này. Bấm “Chọn truyện khác”.</p>'}<div class="pk-week${cards.length > 1 ? ' two' : ''}">${cards.join('')}</div><button class="btn pk-more" id="pkOpen" data-act="pk-open">📚 Chọn truyện khác</button>`;
   }
   const L = SU.load;
   let ready = '<span class="ready wait">Chọn một truyện để bắt đầu</span>';
