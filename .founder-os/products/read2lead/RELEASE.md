@@ -1,6 +1,15 @@
 # Release — Read2Lead
 
-## Current release — R2L-ADMIN-TIDY (prepared and released 2026-12-29)
+## Current release — SPK-LOOP (prepared 2026-12-29)
+
+- Task: SPK-LOOP — the weekly speaking homework becomes a redo loop (record → transcript → ticks on 3–4 weekly checks → one fix → again, until all pass or 3 tries), in the new dark "Phòng tối" look for every student page + hub home; marking page shows first try + best try.
+- Buffet approved: aea32331 — release check of main (merge of mark-loop 1e1484fb + steve-loop f34ed535), approve, no MUST/SHOULD, Pages only: yes — report _ops/outbox/speaking-loop/buffet-release-aea32331.md; lane reviews: mark-loop 1e1484fb approve (round 4, no findings), steve-loop f34ed535 approve (round 3, no MUST/SHOULD).
+- Phương said deploy: 2026-12-29 — "deploy, i'll test later"
+- Release: Pages only (push main); the Worker stays on 44948dc8 (admin-tidy-rc1) — nothing it runs or serves changed (Buffet: closure of 207 files unchanged, its 15 pages byte-identical). No Worker change, no data change (rubrics are loaded later, on his word, after the new screens are live).
+- Rollback: Pages back to the deployment for main 2494fcc7 (the R2L-ADMIN-TIDY release) in the Cloudflare dashboard, or `git revert` the loop merges and push. No data to undo: weeks without a rubric behave as before; tries stored by the loop stay in the private bucket and the old page ignores the extra fields.
+- Not checked before release: a real child's voice on a real phone (iPhone, two recorders at once), real Workers AI reply shapes, real Telegram alert — Phương tests later; Elon's pretend-child check needs the admin password.
+
+## Previous release — R2L-ADMIN-TIDY (prepared and released 2026-12-29)
 
 - Released 2026-12-29: Worker version 44948dc8-0eab-4c1e-8f08-977953cb0a20 uploaded then deployed at 100% (admin-tidy-rc1); main 2494fcc7 pushed → Pages. Probes: / /read2lead/ /r2l/start/ 200; /admin/codes, /admin/live, /api/admin/codes and POST cleanup 401 without login; new CSS classes.BWWNGcew + speaking.14B2DpNr 200; live admin-shared chunk escapes (&amp; &lt;), codes chunk has "Dọn dẹp", live chunk has "Chọn truyện khác". Worker tail 2 min: 0 requests, 0 errors. Cost USD 0.
 - Phương said deploy: 2026-12-29 — "go ahead".
