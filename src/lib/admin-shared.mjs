@@ -6,11 +6,8 @@
 /** HTML-escape a string for safe template-literal injection. */
 export function escapeHtml(s) {
   if (s == null) return '';
-  return String(s)
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+  const entity = { '\x26': '\x26amp;', '<': '\x26lt;', '>': '\x26gt;', '"': '\x26quot;', "'": '\x26#39;' };
+  return String(s).replace(/[\x26<>"']/g, (c) => entity[c]); // one pass, so an ampersand is never escaped twice
 }
 
 /** Format ISO date to dd/mm/yyyy in Vietnamese locale. */
